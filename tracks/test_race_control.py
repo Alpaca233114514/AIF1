@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from game import Game, ROOT, MARGIN
+from game import Game, ROOT
 from race_control import MIN_TICKS, RECOVERY_TICKS, VSC_SPEED, running
 from ladder_rules import points
 from verify import verify
@@ -61,7 +61,7 @@ class Traffic(unittest.TestCase):
     def test_missed_gate_no_undertaking_or_phantom_gate(self):
         g = Game(3,0)
         cp = g.checkpoints[0]
-        g.cars[0].update(s=cp["s"]-.45, left=cp["halfWidth"]-MARGIN-.01, v=10.)
+        g.cars[0].update(s=cp["s"]-.45, left=g.gate_limit(cp)-.01, v=10.)
         g.cars[1].update(s=cp["s"]-8, left=-3, v=95.)
         g.cars[2].update(s=cp["s"]-9, left=0, v=96.)
         g.step({**full(g),0:g.decode(0,"15 9")})
@@ -71,7 +71,7 @@ class Traffic(unittest.TestCase):
             self.assertTrue(g.control.yellow)
             self.assertTrue(all(c["passed"] == 0 for c in g.cars))
             self.assertLess(g.cars[2]["s"],g.cars[1]["s"])
-        for _ in range(20):
+        for _ in range(21):
             g.step(full(g))
         self.assertFalse(g.control.yellow)
         self.assertEqual([c["strikes"] for c in g.cars], [1,0,0])

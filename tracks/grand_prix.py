@@ -44,6 +44,8 @@ class GrandPrix(Game):
         self.max_ticks = 75000 if mode=="gp" else 2500*self.laps
         self.match_ms = budget.policy(mode=mode)["match_ms"]
         self.entry,self.exit,first,self.side,speed = LANES.get(key,(-220,250,-135,-1,80))
+        if self.physics == PHYSICS:
+            self.set_kerbs((self.entry,self.exit))
         self.boxes = [first+9*i for i in range(n)]
         if self.checkpoints[-1]["s"]>=self.length+self.entry or self.exit>=self.checkpoints[0]["s"]:
             raise ValueError("pit path overlaps corner checkpoints")
@@ -270,9 +272,7 @@ class GrandPrix(Game):
                               <self.control.gap(other,c)+(other["v"]-cap)*to_exit
                               <max(12,7+max(0.,cap-other["v"])**2/50)
                               for j,other in enumerate(self.cars))
-                if waiting and self.physics == PHYSICS:
-                    room = max(0.,goal-x-24)
-                elif waiting and x <= goal-24:
+                if waiting and x <= goal-24:
                     room = min(room,goal-x-24)
             p["release"] = waiting
             stopping = inbound or waiting or room < goal-x

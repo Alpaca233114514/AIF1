@@ -182,7 +182,7 @@ export function makeModel(track,pit=null,rails=true){
   for(const {s,phase,halfWidth} of track.checkpoints){
     const f=frame(s),h=phase==='apex'?3.5:2.45
     for(const sign of [-1,1]){
-      const x=sign*(halfWidth+.24)
+      const x=sign*(halfWidth+.24+(rails?(mon?.52:.94):0))
       box('Black',f,x,0,0,.46,h,.18)
       box('Checkpoint',f,x,.44,0,.38,h-.49,.21)
       const u=x-sign*.16,v=x+sign*.16

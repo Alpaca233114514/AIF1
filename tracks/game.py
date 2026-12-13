@@ -98,6 +98,9 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
+        self.bounds = [r[7]-MARGIN for r in self.rows]
+        if self.physics == PHYSICS:
+            self.set_kerbs()
         self.record_telemetry = self.recovery
         self.control = None
         if n > 1 and not (legacy or ghost):
@@ -126,6 +129,26 @@ class Game:
     def index(self, s):
         return math.floor(s / self.ds) % len(self.rows)
 
+    def set_kerbs(self, pit=None):
+        # 与两个模型的红白路肩分段一致，首尾渐收。 Match painted strips and taper the usable width.
+        n=len(self.rows)
+        width=.52 if self.track["id"] in ("monaco","baku") else .94
+        painted=[]
+        for i,r in enumerate(self.rows):
+            s=r[0] if r[0]<self.length/2 else r[0]-self.length
+            painted.append((not pit or not pit[0]-4<=s<=pit[1]+4) and
+                           (abs(r[8])>.0025 or abs(self.rows[i-8][8])>.005 or abs(self.rows[(i+8)%n][8])>.005))
+        for i,r in enumerate(self.rows):
+            steps=next((j for j in range(8) if not painted[i-1-j] or not painted[(i+j)%n]),8)
+            self.bounds[i]=r[7]-MARGIN+width*steps/8
+
+    def gate_limit(self,gate):
+        if self.physics != PHYSICS:
+            return gate["halfWidth"]-MARGIN
+        u=gate["s"]/self.ds
+        p=int(u)
+        return self.bounds[p]+(u-p)*(self.bounds[(p+1)%len(self.rows)]-self.bounds[p])
+
     def observe(self, i):
         c = self.cars[i]
         # 各车按前方限速规划制动。 Preview the lowest speed in each 10 m interval.
@@ -142,7 +165,10 @@ class Game:
                     dt=DT, car=cars[i], limits=limits, stride=5*self.ds, cars=cars,
                     halfWidth=self.rows[p][7], curvature=self.rows[p][8],
                     checkpointCount=len(self.checkpoints),
-                    nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=gate["halfWidth"]-MARGIN) if gate else None,
+                    nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=self.gate_limit(gate)) if gate else None,
+                    **(dict(layout=[[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
+                                    zip(self.rows,self.bounds,self.by_seat[i])])
+                       if not self.turn and self.physics==PHYSICS else {}),
                     preview=[[r[8], r[7], r[5]] for r in ahead], gates=list(self.gates), rules=self.rules,
                     step_ms=budget.STEP_MS, first_ms=budget.FIRST_MS, match_ms=budget.MATCH_MS)
 
@@ -182,7 +208,7 @@ class Game:
                 break
             fraction = (gate["s"]-start)/distance
             crossing = c["left"]+(requested_left-c["left"])*fraction
-            if abs(crossing) > gate["halfWidth"]-MARGIN+1e-9:
+            if abs(crossing) > self.gate_limit(gate)+1e-9:
                 return None
             count += 1
         return count
@@ -280,7 +306,7 @@ class Game:
                 distance = v*DT*factor
             else:
                 span = range(math.floor(s/self.ds),math.ceil((s+distance)/self.ds)+1)
-                bound = min(self.rows[j%len(self.rows)][7] for j in span)-MARGIN
+                bound = min(self.bounds[j%len(self.rows)] for j in span)
                 if slide or abs(left)>bound:
                     c["slides"] += 1
             end_left = max(-bound, min(left, bound))
@@ -306,6 +332,11 @@ class Game:
             # 持续顶墙时不能靠毫米级路宽变化挤过门。 Reject wall riding across a widening gate.
             if (not self.classic and count and count>c["passed"] and abs(left)>bound
                     and abs(c["left"])>=bound-.01 and abs(offset)>bound):
+                count = None
+            # 路肩拓宽时也禁止靠持续越界指令过门。 No wall riding through a widening kerb.
+            if (self.physics==PHYSICS and count and count>c["passed"] and
+                    abs(offset)>self.gate_limit(self.checkpoints[c["passed"]]) and
+                    abs(c["left"])>=self.rows[self.index(s)][7]-MARGIN and offset*c["left"]>0):
                 count = None
             if count is None:
                 reasons.add("gate")

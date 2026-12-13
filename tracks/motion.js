@@ -92,12 +92,15 @@ export function showTelemetry(frame,seat){
   set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
   const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
   if(trace?.scrub>0)labels.push('擦滑')
+  if(trace?.kerb)labels.push('压路肩')
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
 export function highlights(replay){
   const clips=[],lastAttack=new Map()
   const {frames,header,names}=replay
+  const apexes=header.checkpoints?.filter(g=>g.phase==='apex')||[]
+  const shown=new Set()
   for(let j=1;j<frames.length;j++){
     const frame=frames[j],time=frame.turn*header.dt
     frame.cars.forEach((c,i)=>{
@@ -109,6 +112,11 @@ export function highlights(replay){
         title='出站';lead=4.5
       }else if(c.overtake&&!old.overtake&&time-(lastAttack.get(i)??-99)>15){
         title='攻防';lead=1.7;lastAttack.set(i,time)
+      }else if(frame.telemetry?.[i]?.kerb && !c.completed){
+        const gate=apexes.find(g=>Math.abs(c.s-g.s)<10)
+        if(!gate||shown.has(gate.turn))return
+        shown.add(gate.turn)
+        title='T'+gate.turn+' 压路肩';lead=4.5
       }else return
       const at=Math.max(0,time-lead)
       const clock=Math.floor(at/60)+':'+String(Math.floor(at%60)).padStart(2,'0')

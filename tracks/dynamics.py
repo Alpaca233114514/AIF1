@@ -80,6 +80,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
     dist = work = electric = recovery = ay = 0.
     gas = pedal = drag_loss = scrub_loss = wheel_brake = 0.
     reasons = trace["reasons"]
+    guided = game.physics == "grip-3"
     slide = False
     h = dt/SUBSTEPS
     mass = machine.mass if machine else 800.
@@ -88,7 +89,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
     derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
     motor = normal*(1.65 if c["attack_ticks"] else 1.)
     grip = tyre.brake if tyre else (1-c.get("wear",0.))**2
-    for _ in range(SUBSTEPS):
+    for step in range(SUBSTEPS):
         s = c["s"]+dist
         p = game.index(s)
         row = game.rows[p]
@@ -104,7 +105,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
         resist = air+9.81*row[5]
         corner = tyre.corner[k>0]**2 if tyre else grip
         available = (2.08 if machine else 2.)*(9.81+down/mass)*corner
-        bend = speed2*k/ratio
+        bend = (speed2-side*side if guided else speed2)*k/ratio
         # 阻尼转向响应，横移必须消耗前进距离。 Damped turn-in with finite heading.
         want = clamp(19*(offset-left)-8*side,-11.,11.)
         change = clamp(want,-max(0.,available+bend),max(0.,available-bend))
@@ -120,10 +121,18 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
             # 直道极速由动力决定，胎况只缩短可用制动距离。 Avoid tyre-limiting straight speed.
             cap = game.guards[i][(p+1)%len(game.rows)]
             guard = cap*sqrt(grip) if cap<96 else 96.
-        off = abs(left)>row[7]-1.1+1e-8
+        if guided:
+            # 在能量域插值制动曲线，按实际偏移修正当前弯道半径。 Interpolate squared speed on the driven radius.
+            a=game.guards[i][p]
+            cap=sqrt(a*a+u*(cap*cap-a*a))
+            guard=min(96.,cap*sqrt(grip*ratio)) if cap<96 else 96.
+            if abs(left)+.94>row[7] and game.bounds[p]>row[7]-1.1:
+                trace["kerb"]=True
+        off = abs(left)>game.bounds[p]+1e-8
         late = v > guard+1.8 or usage > 1.08
         slide |= late or off
-        requested = (target-v)/h
+        # 目标是步末速度，避免第一子步猛刹后再补油。 Track the tick endpoint across remaining substeps.
+        requested = (target-v)/((SUBSTEPS-step)*h if guided else h)
         if late:
             if requested > -braking:
                 reasons.add("guard" if v > guard+1.8 else "saturation")

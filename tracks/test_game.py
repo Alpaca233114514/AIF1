@@ -18,7 +18,9 @@ class GameTests(unittest.TestCase):
                 c = dict(s=cp["s"]-1, passed=i, left=0.)
                 self.assertEqual(g._crossings(c, 1, 0), i+1)
                 self.assertEqual(g._crossings(c, .99, 0), i)
-                edge = cp["halfWidth"]-MARGIN
+                edge = g.gate_limit(cp)
+                self.assertGreaterEqual(edge,cp["halfWidth"]-MARGIN-1e-5)
+                self.assertLessEqual(edge,cp["halfWidth"]-MARGIN+.94001)
                 for sign in [-1, 1]:
                     c["left"] = sign*(edge-.1)
                     self.assertEqual(g._crossings(c, 2, sign*(edge+.1)), i+1)
@@ -30,7 +32,7 @@ class GameTests(unittest.TestCase):
     def test_missing_gate_requires_retry(self):
         g = Game(1, 0)
         c, cp = g.cars[0], g.checkpoints[0]
-        c.update(s=cp["s"]-.45, left=cp["halfWidth"]-MARGIN-.01, v=10.)
+        c.update(s=cp["s"]-.45, left=g.gate_limit(cp)-.01, v=10.)
         for _ in range(2):
             g.step({0: g.decode(0, "15 9")})
         self.assertEqual(c["misses"], 1)

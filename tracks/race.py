@@ -76,7 +76,7 @@ class Live:
             c = g.cars[i]
             # 在路缘预留消除横向惯性的距离。 Reserve room to settle lateral velocity at the kerb.
             p = g.index(c["s"])
-            edge = min(g.rows[(p+j)%len(g.rows)][7] for j in range(0,31,5))-1.45
+            edge = min(g.bounds[(p+j)%len(g.rows)] for j in range(1+int(.45*c["v"]/g.ds)))-.12
             drift = c["lateral_v"]*abs(c["lateral_v"])/20
             cmd["left"] = clamp(cmd["left"],-edge-min(0.,drift),edge-max(0.,drift))
         if g.multi:
