@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place} from './motion.js'
+import {pitGhost,releaseCar,motion,rig,place,powerStatus} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
+for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
+  assert.equal(powerStatus({attack_ticks:0,energy_kj}).percent,pct)
+}
 const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
@@ -46,11 +49,15 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   car.stripes=stripe.material
   car.add(body,stripe,shadow)
   const other=car.clone(),original=body.material
+  pitGhost(car,'grip-9',undefined,true)
+  assert.equal(body.material.opacity,.45)
+  pitGhost(car,'grip-9','TRACK',false)
+  assert.equal(body.material,original)
   for(const physics of [undefined,'grip-1','grip-2']){
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)

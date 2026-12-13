@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from arena import core
-from game import DT, Game, IDS, ROOT, carry_over
+from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
 from constructor import load_grid
 from grand_prix import race_class
 from dynamics import brake_limit, clamp
@@ -83,7 +83,7 @@ class Live:
     def reset(self, seed):
         self.close()
         self.controls = [(0.,0.,0.)]*self.humans
-        self.game = race_class(self.mode)(len(self.names), seed, self.designs)
+        self.game = race_class(self.mode)(len(self.names), seed, self.designs,track=PLAY_TRACKS[seed%len(PLAY_TRACKS)])
         self.replay = dict(header=self.game.header(), names=self.names, frames=[self.game.frame()])
         if self.humans:
             self.replay["human_seats"] = self.humans
@@ -151,7 +151,7 @@ def serve(live, port, html, auto_open):
         def do_GET(self):
             if self.path != "/" or self.headers.get("Host") != host:
                 return self.send_error(404)
-            self.reply(html.read_bytes().replace(b"<body>", b'<body data-live="1">', 1), "text/html; charset=utf-8")
+            self.reply(html.read_bytes().replace(b"<body", b'<body data-live="1"', 1), "text/html; charset=utf-8")
 
         def do_POST(self):
             if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://"+host
@@ -169,7 +169,7 @@ def serve(live, port, html, auto_open):
                         if live.game.turn%10 and not live.game.done:
                             out["frames"] = [*out["frames"],live.last_frame]
                 elif self.path == "/start":
-                    out = live.reset(IDS.index(data["track"]))
+                    out = live.reset(PLAY_TRACKS.index(data["track"]))
                 elif self.path == "/tick" and data["turn"] == live.game.turn:
                     out = live.tick(data["inputs"])
                 else:
@@ -192,7 +192,7 @@ def serve(live, port, html, auto_open):
 def qualify(commands, names, seed, designs):
     results = []
     for i, design in enumerate(designs):
-        result, replay = core.run_match(partial(Game, designs=[design]), [commands[i]], [names[i]], seed)
+        result, replay = core.run_match(partial(Game, designs=[design],track=PLAY_TRACKS[seed]), [commands[i]], [names[i]], seed)
         path = save(replay)
         car = result["stats"]["cars"][0]
         bot = result["bots"][0]
@@ -205,7 +205,7 @@ def qualify(commands, names, seed, designs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--track", choices=IDS, default=IDS[0])
+    parser.add_argument("--track", choices=PLAY_TRACKS, default=PLAY_TRACKS[0])
     parser.add_argument("--mode",choices=["sprint","short","gp"],default="sprint")
     entries = parser.add_mutually_exclusive_group()
     entries.add_argument("--car", type=Path, action="append", help="one design per seat, humans first")
@@ -216,7 +216,11 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Grip8.html"
+    viewer = ROOT.parent/"AIF1-UHD.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Grip9.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Grip8.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Grip7.html"
     if not viewer.is_file():
@@ -262,7 +266,7 @@ def main():
         parser.error("--weekend requires AI drivers and --car or --team entries")
     commands = [core.command_for(p.resolve(), RUNS/"build") for p in drivers]
     names = [f"P{i+1}" for i in range(args.humans)] + [p.stem for p in drivers]
-    seed = IDS.index(args.track)
+    seed = PLAY_TRACKS.index(args.track)
     if args.live or args.humans:
         if not args.viewer.is_file():
             parser.error(f"找不到观赛文件 {args.viewer}。在源码根目录运行 npm run build:race，或用 --viewer 指定已有 HTML")
@@ -280,7 +284,7 @@ def main():
             names = [names[i] for i in order]
             designs = [designs[i] for i in order]
             carry = [r["carry"] for r in grid]
-        result, replay = core.run_match(partial(race_class(args.mode), designs=designs, carry=carry), commands, names, seed)
+        result, replay = core.run_match(partial(race_class(args.mode), designs=designs, carry=carry,track=args.track), commands, names, seed)
         if grid:
             result["qualifying"] = grid
         result["replay"] = str(save(replay))

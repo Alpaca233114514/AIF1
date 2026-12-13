@@ -10,7 +10,7 @@ try{
   const gp=process.argv[3]==='short'
   const daily=['attack','pace','vector']
   for(const [h,drivers] of [[2,[]],[1,[]],[0,[]],...(gp?[[0,daily]]:[])]){
-    const server=spawn('python',['-X','utf8','tracks/race.py','--mode',gp?'short':'sprint','--live','--humans',String(h),'--no-browser','--viewer',process.argv[2]||'AIF1-Tracks.html',...drivers.map(name=>'tracks/drivers/'+name+'.py')],{windowsHide:true})
+    const server=spawn('python',['-X','utf8','tracks/race.py','--mode',gp?'short':'sprint','--live','--humans',String(h),'--no-browser','--viewer',process.argv[2]||'AIF1-UHD.html',...drivers.map(name=>'tracks/drivers/'+name+'.py')],{windowsHide:true})
     server.stderr.on('data',s=>console.log(String(s)))
     try{
       const url=String((await once(server.stdout,'data'))[0]).trim()
@@ -86,6 +86,11 @@ try{
           assert.equal(last[1].boost,1)
         }
         console.log('simulated standard gamepad',h,'OK')
+      }
+      if(h===1&&await page.locator('body').getAttribute('data-quality')==='uhd'){
+        await page.click('button[data-track=baku]')
+        await page.waitForSelector('body[data-track=baku]',{state:'attached',timeout:60000})
+        assert.equal(await page.evaluate(async()=> (await (await fetch('/session',{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})).json()).header.track),'baku')
       }
       assert.deepEqual(errors,[])
       console.log('live',h,'humans OK',cars.map(c=>c.v))

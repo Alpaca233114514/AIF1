@@ -1,6 +1,6 @@
 # AIF1 四站比赛
 
-**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-Tracks-12L.html` 看四站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
+**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看五站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
 **[本地天梯与积分赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行。赛道目录见 [circuits.json](circuits.json)。首批四站可扩展。
 
@@ -8,9 +8,9 @@
 
 造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
 
-## grip-8 试玩
+## grip-9 试玩
 
-使用 `npm run build:race -- --output AIF1-Grip8.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
+使用 `npm run build:race` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
 
 ```powershell
 python -X utf8 tracks/race.py --humans 1 --car tracks/designs/astra.json --car tracks/designs/swift.json
@@ -20,7 +20,7 @@ A / D 按住时分三步增加方向输入。带方向松开 S 且不踩油门�
 
 跟车时点「遥测」查看前轮角、前轴载荷占比和四轮法向载荷。左转对应正角度，右转对应负角度。握住半杆会持续改变目标走线，前轮会随车辆响应逐步回正。可用 `python tracks/load_probe.py` 比较重刹入弯和全油门出弯时的轮载、抓地上限和转向响应。
 
-单圈、排位、大奖赛和造车台架共用 [grip-8 引擎](physics.py)。在低速滚动时，摇杆四分之一、半杆和满杆可以给出不同的走线。坡道停车需保持制动。
+单圈、排位、大奖赛和造车台架共用 [grip-9 引擎](physics.py)。在低速滚动时，摇杆四分之一、半杆和满杆可以给出不同的走线。坡道停车需保持制动。
 
 键盘方向按当前和前两步的 40%、40%、20% 加权，松开后用两步回正。手柄扳机过死区后直接请求轮上驱动或制动力比例。实际输出仍受抓地、功率和电量约束。
 
@@ -34,7 +34,7 @@ A / D 按住时分三步增加方向输入。带方向松开 S 且不踩油门�
 
 - 给 AI 选手 [比赛协议](PROTOCOL.md)、[Python 示例](drivers/pace.py)、[C++ 示例](drivers/starter.cpp) 和对应的赛道 JSON。无需渲染或登录就可以跑比赛。
 - [计算预算](PROTOCOL.md#计算预算) 为首步 1000 ms、之后每步 **10 ms CPU**、每车整局 10 秒 CPU。批测整局最多 35 秒墙钟。Windows 用进程周期估算。单局看 bots 内的 max_ms 与 timeouts，联赛看各站同名字段和整局提前停止数 wall_stops。旧赛程与新赛程请分开计分。
-- 观众双击 `AIF1-Tracks-12L.html`，切换全图、三维、跟车和[两种自由视角](../README.md#观赛和驾驶)，选择车手、播放速度或拖动时间轴。三维视角支持旋转、右键平移、滚轮缩放、双击复位。每站内嵌一场本地比赛回放，也能导入本地 .json 或 .json.gz。
+- 观众双击 `AIF1-UHD.html`，切换全图、三维、跟车和[两种自由视角](../README.md#观赛和驾驶)，选择车手、播放速度或拖动时间轴。三维视角支持旋转、右键平移、滚轮缩放、双击复位。每站内嵌一场本地比赛回放，也能导入本地 .json 或 .json.gz。
 - Windows 真人比赛双击 [AIF1-Play.cmd](../AIF1-Play.cmd)，输入 1 看 AI 单圈对战，2 人机，3 同机双人分屏，4 看 Attack、Pace 和 Vector 的 12 圈日常赛。需要 Python 3.10+、支持 WebGL 2 的 Chrome 或 Edge。比赛时保留终端，结束后 Ctrl+C 关闭。浏览器只连接本机回环地址，单个页面控制一场比赛。切赛道或重新发车会重开当前对局。完整对局自动存入 tracks/runs。
 - 纯 AI 批测用 Python 标准库，不需要浏览器、Node 或第三方 Python 包。使用 .cpp 选手需要 g++ 或 clang++。仅运行可信选手程序，原版 arena 使用本机子进程和临时工作目录，没有隔离不可信代码的沙箱。
 

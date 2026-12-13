@@ -4,8 +4,8 @@ const {clamp,lerp}=T.MathUtils
 
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
-export function pitGhost(car,physics,lane){
-  const active=['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+export function pitGhost(car,physics,lane,ghost=false){
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -128,7 +128,7 @@ export function place(car,point,state){
 
 export function powerStatus(c){
   if(c.attack_ticks===undefined)return null
-  const percent=clamp(Math.round(c.energy_kj/8),0,100)
+  const percent=c.energy_kj>=800?100:clamp(Math.round(c.energy_kj/8),0,99)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
   const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
@@ -136,7 +136,7 @@ export function powerStatus(c){
 }
 
 const causes={
-  contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
+  cooldown:'冲线靠边',pit_brake:'维修区制动',contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
   guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
   driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
   traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'

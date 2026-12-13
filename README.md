@@ -1,12 +1,12 @@
 # AIF1 · AI 方程式赛车
 
-在本机设计赛车、编写车手、跑排位和正赛。四站包括上海、摩纳哥、巴塞罗那和迈阿密。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
+在本机设计赛车、编写车手、跑排位和正赛。四站天梯包括上海、摩纳哥、巴塞罗那和迈阿密。五站 UHD 回放与本地驾驶另含巴库。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
 
 ## 快速试跑
 
 ### 只看比赛
 
-登录 GitHub，进入 [main 分支的构建记录](https://github.com/Alpaca233114514/AIF1/actions/workflows/ci.yml?query=branch%3Amain)，打开最近一次成功的运行，在页面底部的 Artifacts 下载 `AIF1-Replay`（保留 30 天）。解压后用 Chrome 或 Edge 打开 `AIF1-Tracks-12L.html`，可离线切换四站、选车和跟车。将 HTML 放到源码根目录并安装 Python 3.10+ 后，Windows 用户还可以用 [AIF1-Play.cmd](AIF1-Play.cmd) 进入实时驾驶。
+登录 GitHub，进入 [main 分支的构建记录](https://github.com/Alpaca233114514/AIF1/actions/workflows/ci.yml?query=branch%3Amain)，打开最近一次成功的运行，在页面底部的 Artifacts 下载 `AIF1-Replay`（保留 30 天）。解压后用 Chrome 或 Edge 打开 `AIF1-UHD.html`，可离线切换四站、选车和跟车。将 HTML 放到源码根目录并安装 Python 3.10+ 后，Windows 用户还可以用 [AIF1-Play.cmd](AIF1-Play.cmd) 进入实时驾驶。
 
 ### 自己跑一场
 
@@ -96,7 +96,7 @@ go build -trimpath ./cmd/aif1
 
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
-本地独立构建可指定新文件名，已有同名文件会保留。HD 和 [UHD](circuit-hd/README.md#uhd) 另含巴库表演赛。
+本地独立构建可指定新文件名，已有同名文件会保留。默认构建[五站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。
 
 ```powershell
 npm run build:race -- --output AIF1-Vector.html
@@ -104,7 +104,7 @@ npm run build:race -- --hd --output AIF1-Vector-HD.html
 npm run build:race -- --uhd --output AIF1-Vector-UHD.html
 ```
 
-从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑四场三车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-Tracks-12L.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
+从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑五场三车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-UHD.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
 
 ```powershell
 npm ci --ignore-scripts
@@ -128,9 +128,9 @@ npm run test:tracks
 npm test
 npm run test:studio
 node tracks/test-camera.mjs
-node tracks/test-cockpit.mjs AIF1-Tracks-12L.html
-node tracks/test-view.mjs AIF1-Tracks-12L.html
-node tracks/test-live.mjs AIF1-Tracks-12L.html short
+node tracks/test-cockpit.mjs AIF1-UHD.html
+node circuit-hd/test-view.mjs AIF1-UHD.html
+node tracks/test-live.mjs AIF1-UHD.html short
 ```
 
 图形测试需要先执行上面的安装和构建步骤。详见[完整换位赛复现流程](tracks/README.md#复现与核验)和 [GitHub Actions 配置](.github/workflows/ci.yml)。

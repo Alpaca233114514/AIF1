@@ -280,7 +280,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
     dot.renderOrder=4+i
@@ -449,7 +449,7 @@ function render(){
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
   const gp=!!replay.header.mode
-  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
   standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
@@ -460,15 +460,15 @@ function render(){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
     if(car.stripes){
       car.stripes.color.set(compoundColor[a[i].compound])
-      pitGhost(car,replay.header.physics,a[i].lane)
     }
+    pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
     place(car,point,state)
     const chosen=i===focus
-    car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
-    const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
+    car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
+    const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
     dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
     dot.material.color.setHex(chosen?0xffffff:0x14161d)
