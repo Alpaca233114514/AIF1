@@ -31,6 +31,19 @@ python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attac
 python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py --workers 3
 ```
 
+### 用 Nova 跑换位赛
+
+[Nova](tracks/drivers/nova.cpp) 是可选的 C++17 车手。它在首帧按整圈曲率和不同抓地力规划走线与制动点，在正常行驶时向前试跑 3.3 秒，按出弯速度、滑胎和越界风险选择动作。12 圈赛中，统一规格车通常在第 5 圈由中性胎换硬胎。[Nova N2](tracks/designs/nova.json) 的轮胎磨损较快，计划在第 4、8 圈换硬胎。
+
+在仓库根目录用 g++ 编译。相对路径可以避开部分 MinGW 版本对中文目录的限制。下方两场测试分别是统一规格车对阵 Vector 的四站单圈换位赛，以及 Vector 驾驶 Astra、Nova 驾驶 N2 的巴塞罗那 12 圈赛。交换发车位时要同时交换两份 `--car` 和两位车手的顺序。
+
+```powershell
+New-Item -ItemType Directory -Force tmp | Out-Null
+g++ -std=c++17 -O2 -static -s tracks/drivers/nova.cpp -o tmp/nova.exe
+python -X utf8 tracks/league.py tmp/nova.exe tracks/drivers/vector.py --workers 2
+python -X utf8 tracks/race.py --mode short --track barcelona --car tracks/designs/astra.json --car tracks/designs/nova.json tracks/drivers/vector.py tmp/nova.exe
+```
+
 ![巴库站 UHD 跟车视角，右下角为车速与能量，左下角为路线和下一道检查门](docs/baku-hud.jpg)
 
 ## 自选赛道和赛制
