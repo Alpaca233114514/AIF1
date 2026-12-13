@@ -1,4 +1,4 @@
-"""Compare parameter search and a change of driving line on sprint-3."""
+"""Compare parameter search and a change of driving line on the current race engine."""
 import argparse
 import gzip
 import json
@@ -7,11 +7,12 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from itertools import combinations, product
-from functools import partial
 from statistics import mean
 
 from arena import core
-from game import Game, IDS, ROOT, RULES
+from game import Game, IDS, ROOT, PHYSICS
+from race_control import SPRINT
+from drivers.pace import RacingLine, race_line
 from line_probe import drive
 from verify import verify
 
@@ -21,11 +22,17 @@ ATTACK = (.986, 28, 14, False)
 
 
 def lap(seed, params, trace=False, design=None):
-    game = Game(1, seed, [design] if design is not None else None,classic=True)
+    game = Game(1, seed, [design] if design is not None else None)
     car = game.cars[0]
     samples = []
-    while not game.done:
-        order = drive(game.observe(0), *params)
+    plan = RacingLine(game.observe(0),params[0]) if params==ATTACK else None
+    while not game.done and car["finish"] is None:
+        obs = game.observe(0)
+        if plan:
+            target,offset,boost = race_line(obs,params[0],plan)
+            order = dict(v=target,left=offset,boost=boost)
+        else:
+            order = drive(obs,*params)
         s, v, left = car["s"], car["v"], car["left"]
         game.step({0: order})
         # 按里程对齐，同一弯道不受时间差影响。 Align by distance, not by tick.
@@ -84,7 +91,7 @@ def duel(job):
             cmd += [str(ROOT / "line_probe.py"), str(factor), str(brake), str(margin),
                     "inside" if steer else "hold"]
         commands.append(cmd)
-    result, replay = core.run_match(partial(Game,classic=True), commands, names, seed)
+    result, replay = core.run_match(Game, commands, names, seed)
     path = out / f"{IDS[seed]}-{names[0]}-{names[1]}.json.gz"
     with gzip.open(path, "xt", encoding="utf-8") as stream:
         json.dump(replay, stream, separators=(",", ":"))
@@ -118,15 +125,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--workers", type=int, default=2)
     args = ap.parse_args()
-    if RULES != "sprint-3":
-        ap.error("review experiment assumptions for this ruleset")
     out = ROOT / "runs" / datetime.now().strftime("diversity-%Y%m%d-%H%M%S-%f")
     out.mkdir(parents=True)
     print(out, flush=True)
     with ProcessPoolExecutor(args.workers) as pool:
         groups, best, drivers = search(pool)
         print("Selected", best, drivers, flush=True)
-        report = dict(rules=RULES, train=[IDS[i] for i in TRAIN], test=[IDS[i] for i in TEST],
+        report = dict(rules=SPRINT,physics=PHYSICS, train=[IDS[i] for i in TRAIN], test=[IDS[i] for i in TEST],
                       search=groups, best=best, drivers=drivers, solo=solo(drivers))
         report["paired"] = paired(pool, out, best, drivers)
     with (out / "report.json").open("x", encoding="utf-8") as stream:

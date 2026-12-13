@@ -259,11 +259,13 @@ class Bot:
 def play_turn(game, bots, orders, humans=0, match_deadline=float("inf")):
     """Use the same input frame, timing and fault handling in live and batch races."""
     turn = game.turn
-    for i, bot in enumerate(bots, humans):
+    active = [(i,bot) for i,bot in enumerate(bots,humans)
+              if not hasattr(game,"driver_active") or game.driver_active(i)]
+    for i, bot in active:
         if not bot.dead:
             bot.send(game.encode(i))
     faults = []
-    for i, bot in enumerate(bots, humans):
+    for i, bot in active:
         line = bot.receive(turn, match_deadline)
         if line is not None:
             try:
@@ -275,6 +277,9 @@ def play_turn(game, bots, orders, humans=0, match_deadline=float("inf")):
     # 整局截止时不结算半步。 Discard the entire incomplete tick at the match deadline.
     if time.perf_counter() >= match_deadline:
         return None
+    for i,bot in active:
+        if bot.dead and hasattr(game,"retire"):
+            game.retire(i)
     frame = game.step(orders)
     if faults:
         frame["faults"] = faults

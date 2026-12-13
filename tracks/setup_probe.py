@@ -1,4 +1,4 @@
-"""Measure convergence of free setups with fixed hardware in constructor-2."""
+"""Measure convergence of free setups with fixed hardware on the current race engine."""
 import argparse
 import gzip
 import json
@@ -13,7 +13,7 @@ from statistics import mean
 from arena import core
 from constructor import FIELDS, normalize
 from diversity import ATTACK, lap
-from game import Game, IDS, ROOT
+from game import Game, IDS, ROOT, PHYSICS
 from verify import verify
 
 MODELS = ("astra", "swift", "apex")
@@ -84,7 +84,7 @@ def cross_test(job):
 def confirm(job):
     out, name, seed, car, expected = job
     command = [sys.executable, "-X", "utf8", str(ROOT / "drivers" / "attack.py")]
-    result, replay = core.run_match(partial(Game, designs=[car],classic=True), [command], ["attack"], seed)
+    result, replay = core.run_match(partial(Game, designs=[car]), [command], ["attack"], seed)
     path = out / f"{name}-{IDS[seed]}.json.gz"
     with gzip.open(path, "xt", encoding="utf-8") as stream:
         json.dump(replay, stream, separators=(",", ":"))
@@ -92,7 +92,7 @@ def confirm(job):
     bot = result["bots"][0]
     c = result["stats"]["cars"][0]
     if (result["match_wall_exceeded"] or bot["dead"] or bot["faults"] or c["misses"]
-            or c["finish"] != expected or replay["header"]["rules"] != "constructor-2"):
+            or c["finish"] != expected or replay["header"]["physics"] != PHYSICS):
         raise RuntimeError(f"check replay {path}")
     return bot["max_ms"]
 
@@ -136,7 +136,7 @@ def main():
     out = ROOT / "runs" / datetime.now().strftime("setup-%Y%m%d-%H%M%S-%f")
     out.mkdir(parents=True)
     print(out, flush=True)
-    report = dict(rules="constructor-2", budget=args.budget, axes=[".".join(k) for k in AXES], models={})
+    report = dict(rules="constructor-4", physics=PHYSICS, budget=args.budget, axes=[".".join(k) for k in AXES], models={})
     with ProcessPoolExecutor(args.workers) as pool:
         for model, design in designs.items():
             jobs = [(design, s, i, setup(d),args.budget) for s in range(len(IDS)) for i,d in enumerate(designs.values())]

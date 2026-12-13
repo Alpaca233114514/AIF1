@@ -1,4 +1,4 @@
-"""Controlled variants for the sprint-3 diversity experiment."""
+"""Controlled variants for the driving-line experiment."""
 import json
 import math
 import sys

@@ -77,8 +77,9 @@ function keys(i){
   const value=j=>pad.buttons[j]?.value||0
   const dead=(v,d)=>Math.min(1,Math.max(0,(v-d)/(1-d)))
   const x=pad.axes[0]||0
-  return {gas:gas?1:dead(value(7),.04), brake:brake?1:dead(value(6),.04),
-          left:left||value(14)>.5?1:dead(-x,.14),right:right||value(15)>.5?1:dead(x,.14),
+  const digital=left||right||value(14)>.5||value(15)>.5
+  return {gas:gas?1:dead(value(7),.04), brake:brake||dead(value(6),.04),
+          left:digital?left||value(14)>.5:dead(-x,.10),right:digital?right||value(15)>.5:dead(x,.10),
           boost:boost||value(0)>.5}
 }
 function disconnect(index){
@@ -280,7 +281,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -448,7 +449,7 @@ function render(){
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
   const gp=!!replay.header.mode
-  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
   standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
@@ -459,15 +460,15 @@ function render(){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
     if(car.stripes){
       car.stripes.color.set(compoundColor[a[i].compound])
-      pitGhost(car,replay.header.physics,a[i].lane)
     }
+    pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
     place(car,point,state)
     const chosen=i===focus
-    car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
-    const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
+    car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
+    const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
     selectDot(dot,chosen,ctrl.getDistance(),car,cam)
     if(following(mode)&&(split?i<2:chosen)){
@@ -541,7 +542,8 @@ function loop(t){
   if(live)pollPads()
   if(playing&&live){
     if(!pending&&t>=nextTick){
-      nextTick=t+replay.header.dt*1000
+      const step=replay.header.dt*1000
+      nextTick=Math.max(nextTick+step,t+.75*step)
       tick()
     }
     now=Math.min(duration,now+Math.max(0,t-last)*.001)

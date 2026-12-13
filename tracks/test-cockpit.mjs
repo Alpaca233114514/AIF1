@@ -20,6 +20,10 @@ try{
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
     return page.screenshot({path:dir+'/'+name+'.jpg',quality:93})
   }
+  if(await page.locator('body').getAttribute('data-track')!=='shanghai'){
+    await page.click('button[data-track=shanghai]')
+    await page.waitForSelector('body[data-track=shanghai]',{state:'attached',timeout:60000})
+  }
   await snap('opening')
   await mode('chase')
   // The focused colour must remain visible above the rest of the grid.
@@ -50,6 +54,11 @@ try{
   assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
   await page.click('#details')
   assert.ok(await page.isVisible('#throttle'))
+  if(await page.evaluate(()=>['grip-6','grip-7','grip-8','grip-9','grip-10'].includes(window.replays.shanghai.header.physics))){
+    assert.ok(await page.isVisible('#loads'))
+    assert.match(await page.textContent('#steering'),/前轮 -?\d+\.\d{2}°/)
+    assert.equal(await page.locator('#loads b').count(),4)
+  }
   await snap('details')
   await page.click('#guide')
   await page.click('#details')

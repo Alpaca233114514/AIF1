@@ -2,7 +2,7 @@
 
 ## UHD
 
-根目录运行 `npm run build:race -- --uhd` 生成 `AIF1-UHD.html`，双击即可离线播放。UHD 是独立画质档，按窗口及屏幕像素比绘制，像素比上限与 HD 同为 2。在 3840 × 2160、像素比 1 的窗口中按原生 4K 绘制。普通版与 HD 构建命令保持不变。
+根目录运行 `npm run build:race` 生成 `AIF1-UHD.html`，双击即可离线播放。UHD 是独立画质档，按窗口及屏幕像素比绘制，像素比上限与 HD 同为 2。在 3840 × 2160、像素比 1 的窗口中按原生 4K 绘制。四站兼容页使用 `--standard`，五站 HD 使用 `--hd`。
 
 UHD 增加路肩倒角、护网斜撑、信号灯遮光罩、树枝和透空叶片、分层窗框与城塔细节。沥青纹理升到 2048 × 1024。跟车近景的日光投影覆盖宽度从 210 米缩小到 80 米，每个阴影像素覆盖约 6.25 厘米，HD 约为 10.25 厘米。赛车底板和轮胎共用一张接触阴影贴图，赛车可见网格保持原精度。玻璃、车漆等保留环境反射，其他表面按材质简化光照。远处树叶不投射逐叶阴影。跟车时按画面高度剔除远处护网、反光片等小部件，连续护栏仍保留。
 
@@ -11,7 +11,7 @@ UHD 增加路肩倒角、护网斜撑、信号灯遮光罩、树枝和透空叶�
 用同一批回放对照三个档位。将 `$races` 设为构建打印的目录，输出文件名需尚未占用。
 
 ```powershell
-npm run build:race -- --replays $races --output tmp/base.html
+npm run build:race -- --standard --replays $races --output tmp/base.html
 npm run build:race -- --hd --replays $races --output tmp/hd.html
 npm run build:race -- --uhd --replays $races --output tmp/uhd.html
 node circuit-hd/verify.mjs tmp/uhd.html

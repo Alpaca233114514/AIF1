@@ -1,7 +1,7 @@
 """Local F1 race direction. Flags report hazards, never drive the cars."""
 from math import floor
 
-from race_control import EPS, IMPACT_SPEED, RaceControl, running
+from race_control import RaceControl, running
 
 
 class SportingControl(RaceControl):
@@ -59,77 +59,6 @@ class SportingControl(RaceControl):
             if reason=="rear_end":
                 self.warn(i,self.game.cars[i],reason)
         self.touching.add(pair)
-
-    def resolve(self,i,front,v,left,ds,traces):
-        # 只在实体接触时消除法向相对速度。 Resolve contact at body dimensions without a safety gap.
-        old=self.previous[i]
-        cars=self.game.cars
-        for j in reversed(front):
-            lead=self.previous[j]
-            after=cars[j]
-            gap=self.gap(lead,old)
-            length=(old["length"]+lead["length"])*.5
-            width=(old["width"]+lead["width"])*.5
-            if gap<length-EPS or gap>length+ds:
-                continue
-            advance=after["s"]-lead["s"]
-            room=max(0.,gap-length+advance)
-            if ds<=room+EPS:
-                continue
-            start=old["left"]-lead["left"]
-            end=left-after["left"]
-            # 在纵向车身首次重叠时检查横向间隙。 A completed pull-out before overlap is legal.
-            fraction=max(0.,gap-length)/max(EPS,ds-advance)
-            side=start+(end-start)*fraction
-            if side*end>0 and min(abs(side),abs(end))>=width-EPS:
-                continue
-            clear_fault=(abs(start)<width-.2 and abs(after["left"]-lead["left"])<.1 and
-                         old["v"]-lead["v"]>=IMPACT_SPEED and lead["v"]>2 and
-                         after["finish"] is None and j not in self.zones)
-            self.contact(i,j,old["s"]+room,"rear_end" if clear_fault else "contact")
-            traces[i]["reasons"].add("contact")
-            traces[j]["reasons"].add("contact")
-            ds=room
-            v=min(v,after["v"] if running(after) else v)
-        return v,left,ds
-
-    def sides(self,moves,traces):
-        # 并排车先各自积分，确有交叠才结算碰撞。 Test both predicted paths before constraining lateral motion.
-        pairs=[]
-        for pos,i in enumerate(self.active):
-            a=self.previous[i]
-            for j in self.active[:pos]:
-                b=self.previous[j]
-                size=(a["length"]+b["length"])*.5
-                start=self.gap(a,b)
-                if abs(start)>=size-EPS:
-                    continue
-                width=(a["width"]+b["width"])*.5
-                closing=abs(a["left"]-b["left"])-abs(moves[i][1]-moves[j][1])
-                if closing>EPS:
-                    at=max(0.,abs(a["left"]-b["left"])-width)/closing
-                    if abs(start+at*(moves[i][2]-moves[j][2]))>=size:
-                        continue
-                pairs.append((i,j,width) if a["left"]>b["left"] else (j,i,width))
-        for _ in range(len(pairs)+1):
-            changed=False
-            for i,j,width in pairs:
-                a,b=moves[i],moves[j]
-                overlap=width-(a[1]-b[1])
-                if overlap<=EPS:
-                    continue
-                changed=True
-                ai=max(0.,self.previous[i]["left"]-a[1])
-                bj=max(0.,b[1]-self.previous[j]["left"])
-                part=overlap*ai/max(EPS,ai+bj)
-                a[1]+=part
-                b[1]-=overlap-part
-                for seat in (i,j):
-                    self.game.cars[seat]["lateral_v"]=0.
-                    traces[seat]["reasons"].add("contact")
-                self.contact(i,j,self.previous[i]["s"],"contact")
-            if not changed:
-                break
 
     def zone(self,s):
         matches=[]
@@ -197,14 +126,19 @@ class SportingControl(RaceControl):
             if c["finish"] is not None:
                 c["flag"]="CHEQUERED"
                 continue
-            queued=c["v"]<2 and any(j!=i and 0<self.gap(g.cars[j],c)<9 and
+            queued=c["v"]<2 and any(j!=i and (not g.current_physics or running(g.cars[j])) and 0<self.gap(g.cars[j],c)<9 and
                                     abs(g.cars[j]["left"]-c["left"])<2 for j in self.active)
             self.slow[i]=self.slow[i]+1 if c["v"]<2 and not queued else 0
             self.stationary[i]=self.stationary[i]+1 if self.slow[i] and c["v"]<.2 else 0
             if self.slow[i]>=5:
                 self.hazard(i,c["s"],"stopped",True)
             if self.stationary[i]>=100:
-                c.update(flag="RETIRED",reason="stopped",v=0.)
+                c.update(flag="RETIRED",reason="stopped")
+                if not g.current_physics:
+                    c["v"] = 0.
+                else:
+                    self.new.pop(i,None)
+                    self.zones.pop(i,None)
                 self.slow[i]=0
         self.contacts=self.touching
         for key,z in list(self.zones.items()):
