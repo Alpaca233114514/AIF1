@@ -18,7 +18,18 @@ cd AIF1
 python -X utf8 quicktest.py
 ```
 
-Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让内置的 pace 和 attack 在上海跑一圈，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
+Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让 Attack 和 [Vector](tracks/drivers/vector.py) 在上海跑一圈，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
+
+### 观看 Vector 从第三位发车
+
+用下方的[离线构建命令](#观赛和驾驶)生成观赛文件，打开后点「跟车」。Attack、Pace 和 Vector 均使用 Astra，比赛为 12 圈。Vector 在首帧从公开赛道数据估算下压力，按不同抓地水平规划制动点，并在并排时给对手留出车宽。默认中性胎起步，第 5 圈进站换硬胎。人机模式默认对手也是 Vector。
+
+Windows 双击 [AIF1-Play.cmd](AIF1-Play.cmd) 选 4，可实时观看三位车手驾驶统一规格车跑 12 圈日常赛。下面两条命令分别跑上海 12 圈和四站单圈换位赛。
+
+```powershell
+python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py
+python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py --workers 3
+```
 
 ![上海站 HD 跟车视角，左上角为排名，右下角为轮胎和进站信息](docs/shanghai.jpg)
 
@@ -68,12 +79,12 @@ go build -trimpath ./cmd/aif1
 本地独立构建可指定新文件名，已有同名文件会保留。HD 和 [UHD](circuit-hd/README.md#uhd) 另含巴库表演赛。
 
 ```powershell
-npm run build:race -- --output AIF1-Racing.html
-npm run build:race -- --hd --output AIF1-Racing-HD.html
-npm run build:race -- --uhd --output AIF1-UHD.html
+npm run build:race -- --output AIF1-Vector.html
+npm run build:race -- --hd --output AIF1-Vector-HD.html
+npm run build:race -- --uhd --output AIF1-Vector-UHD.html
 ```
 
-从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑四场双车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-Tracks-12L.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
+从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑四场三车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-Tracks-12L.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
 
 ```powershell
 npm ci --ignore-scripts
@@ -81,7 +92,7 @@ npm run build:race
 python -X utf8 tracks/race.py --mode short --humans 1
 ```
 
-Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机或双人分屏。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
+Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
 - `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1.html`。
 - `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，目录中应含四站的 `回放/*.json.gz`。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。

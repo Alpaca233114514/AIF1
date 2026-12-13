@@ -137,6 +137,12 @@ export function showTelemetry(frame,seat){
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
+export function defaultDriver(replay){
+  if(replay.humans)return 0
+  const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
+  return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
+}
+
 export function highlights(replay){
   const clips=[],lastAttack=new Map()
   const {frames,header,names}=replay

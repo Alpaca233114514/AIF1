@@ -33,7 +33,7 @@ def main():
         demo = project / "tmp" / datetime.now().strftime("viewer-%Y%m%d-%H%M%S-%f")
         base = demo / "short"
         print(f"回放目录 {base}", flush=True)
-        run(demo, ["short"], FIRST_SEASON, 2, showcase=True)
+        run(demo, ["short"], FIRST_SEASON, showcase=True)
     if not (base / "回放").is_dir():
         parser.error(f"找不到 {base / '回放'}")
     command = ["node", folder / "pack.mjs", base.resolve(), output.resolve()]

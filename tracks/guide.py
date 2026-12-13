@@ -3,18 +3,18 @@ import json
 import sys
 
 import game
-from drivers.pace import RacingLine, race_line
+from drivers.vector import Vector
 
 
 def guide(track):
     race=game.Game(1,0,track=track)
-    plan=RacingLine(race.observe(0),.949)
+    plan=Vector(race.observe(0))
     car=race.cars[0]
     path=[]
     while not race.done:
-        v,left,boost=race_line(race.observe(0),.949,plan)
+        order=plan.drive(race.observe(0))
         old=car.copy()
-        frame=race.step({0:dict(v=v,left=left,boost=boost)})
+        frame=race.step({0:order})
         trace=frame["telemetry"][0]
         # 等距重采样实跑轨迹，颜色取轮上制动和牵引。 Resample actual motion, colouring by pedal use.
         while len(path)<len(race.rows) and len(path)*race.ds<=car["s"]:

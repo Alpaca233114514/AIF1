@@ -11,20 +11,26 @@ from verify import verify
 from workshop import PRESETS
 
 
-def run(folder, modes, tracks, size, *, showcase=False):
+def showcase_grid():
+    names = ["Attack", "Pace", "Vector"]
+    return names, [name.lower()+".py" for name in names], [PRESETS[0]]*len(names)
+
+
+def run(folder, modes, tracks, size=4, *, showcase=False):
     folder.mkdir(parents=True,exist_ok=False)
-    names = ["Attack","Pace","Starter","Reserve","Rush","Smooth","Rookie","Save"][:size]
-    drivers = (["attack.py","pace.py","starter.cpp","reserve.py"]*2)[:size]
     if showcase:
-        drivers[:2] = reversed(drivers[:2])
-        names[:2] = reversed(names[:2])
+        names, drivers, designs = showcase_grid()
+    else:
+        names = ["Attack","Pace","Starter","Reserve","Rush","Smooth","Rookie","Save"][:size]
+        drivers = (["attack.py","pace.py","starter.cpp","reserve.py"]*2)[:size]
+        designs = [PRESETS[i%3] for i in range(size)]
     commands = [core.command_for(ROOT/"drivers"/d,folder/"build") for d in drivers]
     report = []
     for mode in modes:
         path = folder/mode/"回放"
         path.mkdir(parents=True)
         for track in tracks:
-            game = partial(GrandPrix,mode=mode,designs=[PRESETS[i%3] for i in range(size)])
+            game = partial(GrandPrix,mode=mode,designs=designs)
             result,replay = core.run_match(game,commands,names,IDS.index(track))
             ticks = verify(replay)
             target = path/(track+".json.gz")
@@ -38,7 +44,7 @@ def run(folder, modes, tracks, size, *, showcase=False):
                        classified=[c["classified"] for c in cars],stops=[c["stops"] for c in cars],
                        completed=[c["completed"] for c in cars],finish=[c["finish"] for c in cars],
                        penalty_s=[c["penalty_s"] for c in cars],adjusted_time=[c["adjusted_time"] for c in cars],
-                       order=[names[i] for i in sorted(range(size),key=lambda i:-result["score"][i])],
+                       order=[names[i] for i in sorted(range(len(names)),key=lambda i:-result["score"][i])],
                        bytes=target.stat().st_size)
             report.append(row)
             print(json.dumps(row),flush=True)

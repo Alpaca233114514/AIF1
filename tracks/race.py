@@ -185,7 +185,9 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Sporting.html"
+    viewer = ROOT.parent/"AIF1-Vector.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Sporting.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Racing.html"
     if not viewer.is_file():
@@ -203,9 +205,9 @@ def main():
         parser.error("--db requires --team")
     drivers = args.players
     if not drivers and args.humans < 2:
-        drivers = [ROOT/"drivers"/"pace.py"]
+        drivers = [ROOT/"drivers"/"vector.py"]
         if not args.humans:
-            drivers.append(ROOT/"drivers"/"attack.py")
+            drivers.insert(0, ROOT/"drivers"/"attack.py")
     if not 1 <= len(drivers)+args.humans <= 22:
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):

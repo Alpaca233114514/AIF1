@@ -1,5 +1,5 @@
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags} from 'motion'
+import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -332,7 +332,7 @@ async function choose(id,custom){
     dots.push(dot)
     group.add(dot,car)
   })
-  $('#driver').selectedIndex=live?0:Math.max(0,replay.names.indexOf('Attack'))
+  $('#driver').selectedIndex=defaultDriver(replay)
   const clips=live?[]:highlights(replay),jump=$('#clips')
   jump.hidden=!clips.length
   jump.replaceChildren(new Option('精彩片段',''),...clips.map((clip,j)=>new Option(clip.label,j)))

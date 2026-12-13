@@ -13,6 +13,7 @@ import game
 import verify
 from arena import core
 from grand_prix import GrandPrix, LANES
+from gp_probe import showcase_grid
 from workshop import PRESETS
 
 
@@ -27,12 +28,13 @@ def main():
         with gzip.open(target, "rt", encoding="utf-8") as f:
             print(verify.verify(json.load(f)), "ticks reproduced")
         return
-    drivers = ["attack.py", "pace.py", "starter.cpp", "reserve.py"]
-    names = ["Attack", "Pace", "Starter", "Reserve"]
     if modern:
-        drivers,names = drivers[1::-1],names[1::-1]
+        names, drivers, grid = showcase_grid()
+    else:
+        drivers = ["attack.py", "pace.py", "starter.cpp", "reserve.py"]
+        names = ["Attack", "Pace", "Starter", "Reserve"]
+        grid = [PRESETS[i % len(PRESETS)] for i in range(len(names))]
     commands = [core.command_for(tracks / "drivers" / d, tracks.parent / "tmp" / "baku-build") for d in drivers]
-    grid = [PRESETS[i % len(PRESETS)] for i in range(len(names))]
     race = partial(GrandPrix, mode="short", legacy_six=not modern, designs=grid)
     result, replay = core.run_match(race, commands, names, 0)
     print(verify.verify(replay), "ticks reproduced")

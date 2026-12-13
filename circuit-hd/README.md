@@ -64,6 +64,6 @@ node circuit-hd/verify.mjs circuit-hd/preview-new.html circuit-hd/models-new
 node circuit-hd/test-view.mjs circuit-hd/preview-new.html
 ```
 
-巴库演示脚本会复算已有回放，缺少回放时调用项目的 Python 与 C++ 车手生成六圈演示，需要 Python 3.10+ 及 g++ 或 clang++。本次离线版其余四站沿用 tmp/gp-demo-final/short 的四车六圈回放。上述构建命令默认生成缺少的车模和其余四站的双车回放。若已构建普通版，可在 `--hd` 后追加 `--replays tmp/viewer-日期时间/short`，路径用上次构建时打印的目录。核验脚本直接读取已打包文件，对照赛道数据、主路面边界和检查门，并可将 GLB 导出到第二个参数指定的目录。浏览器测试的可选第二个参数用于导入摩纳哥回放，需要文件名含 monaco。
+新构建的五站演示均为 Attack、Pace 和 Vector 驾驶相同 Astra 的 12 圈比赛，使用 Python 3.10+。直接运行不带参数的巴库脚本仍保留旧六圈演示，生成旧回放需要 g++ 或 clang++。若已构建普通版，可在 `--hd` 后追加 `--replays tmp/viewer-日期时间/short`，路径用上次构建时打印的目录。核验脚本直接读取已打包文件，对照赛道数据、主路面边界和检查门，并可将 GLB 导出到第二个参数指定的目录。浏览器测试的可选第二个参数用于导入摩纳哥回放，需要文件名含 monaco。
 
 沿用[赛道数据许可](../tracks/source/LICENSE.md)与[项目资产署名](../README.md#来源与许可)。完整署名保留在离线文件中。

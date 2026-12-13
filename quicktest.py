@@ -10,7 +10,7 @@ def main():
         sys.exit("AIF1 requires Python 3.10 or later.")
     root = Path(__file__).resolve().parent
     python = [sys.executable, "-X", "utf8"]
-    print("Shanghai | 1 lap | pace vs attack", flush=True)
+    print("Shanghai | 1 lap | attack vs vector", flush=True)
     race = subprocess.run(
         [*python, "tracks/race.py", "--track", "shanghai"],
         cwd=root, stdout=subprocess.PIPE,
@@ -23,7 +23,7 @@ def main():
     result = json.loads(race.stdout)
     print("Replay:", result["replay"], flush=True)
     cars = result["stats"]["cars"]
-    if result["names"] != ["pace", "attack"] or len(cars) != 2:
+    if result["names"] != ["attack", "vector"] or len(cars) != 2:
         sys.exit("Expected both built-in drivers.")
     for name, car in zip(result["names"], cars):
         if car["flag"] != "CHEQUERED" or car["finish"] is None:
