@@ -13,6 +13,7 @@ files += ["tracks/"+name for name in (
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
+    "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",
     "arena/bt.py","arena/core.py","arena/budget.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
 files += ["tracks/"+track+".json" for track in IDS]

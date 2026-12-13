@@ -1,0 +1,31 @@
+{
+  "car_name": "Nova N2",
+  "front_wing": {
+    "width": 1.88,
+    "chord": 0.36,
+    "angle": 15
+  },
+  "rear_wing": {
+    "width": 1.2,
+    "chord": 0.48,
+    "angle": 17
+  },
+  "floor": {
+    "channel_depth": 0.12,
+    "diffuser_angle": 12
+  },
+  "suspension": {
+    "stiffness": 65,
+    "ride_height": 0.044,
+    "damping": 0.6
+  },
+  "power_unit": {
+    "power_kw": 795,
+    "boost_kw": 60,
+    "deploy": 100
+  },
+  "cooling": {
+    "intake_area": 0.15,
+    "core_depth": 0.09
+  }
+}
