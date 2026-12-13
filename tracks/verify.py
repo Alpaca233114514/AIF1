@@ -17,6 +17,9 @@ def verify(doc, expand=False):
         raise ValueError("missing starting state")
     args = len(doc["names"]), IDS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
+    humans = doc.get("human_seats",0)
+    if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics!=PHYSICS):
+        raise ValueError("invalid human seats")
     recovery = physics in ("grip-2","grip-3","grip-4","grip-5",PHYSICS)
     if "mode" in h:
         g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
@@ -47,13 +50,18 @@ def verify(doc, expand=False):
             raise ValueError(f"invalid turn {turn}")
         orders = {}
         for i, a in enumerate(actions):
-            if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit"}:
+            if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal"}:
                 raise ValueError(f"invalid action at {turn}")
             if a:
                 if "v" not in a or "left" not in a:
                     raise ValueError(f"incomplete action at {turn}")
                 extra = f' {a["pit"]}' if "pit" in a else ""
                 orders[i] = g.decode(i, f'{a["v"]} {a["left"]} {a.get("boost", 0)}'+extra)
+                if i<humans or "pedal" in a:
+                    pedal = a.get("pedal")
+                    if i>=humans or type(pedal) not in (int,float) or not -1<=pedal<=1:
+                        raise ValueError(f"invalid pedal at {turn}")
+                    orders[i]["pedal"] = pedal
         actual = g.step(orders)
         if expand:
             output.append(actual)

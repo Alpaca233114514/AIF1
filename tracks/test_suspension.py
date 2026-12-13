@@ -5,7 +5,8 @@ import unittest
 from constructor import Machine
 from game import Game
 from load_probe import sample
-from race import keyboard
+from race import Live, keyboard, pedals
+from verify import verify
 from steering import FRONT, WHEELBASE
 from suspension import Suspension
 from workshop import PRESETS
@@ -85,3 +86,45 @@ class SuspensionTests(unittest.TestCase):
         old = Game(1,0,physics="grip-5")
         self.assertTrue(old.axles)
         self.assertNotIn("wheel_load",old.cars[0])
+
+    def test_trigger_force_and_stationary_release(self):
+        for speed in (60,200,300):
+            for gas in (0.,.01,.1,.25,.5,.75,.9,1.):
+                live = Live([],["P1"],1,0)
+                c = live.game.cars[0]
+                c.update(s=3700.,v=speed/3.6,left=0.,passed=39)
+                keys = dict(left=0.,right=0.,gas=gas,brake=0.,boost=False)
+                trace = live.tick([keys])["frame"]["telemetry"][0]
+                self.assertAlmostEqual(trace["throttle"],gas,delta=.001)
+                self.assertEqual(trace["brake"],0.)
+        live = Live([],["P1"],1,0)
+        for brake in (True,False):
+            keys = dict(left=False,right=False,gas=False,brake=brake,boost=False)
+            frame = live.tick([keys])["frame"]
+            self.assertEqual(frame["telemetry"][0]["throttle"],0.)
+            self.assertEqual(frame["cars"][0]["v"],0.)
+
+    def test_alternating_keys_have_no_integrated_bias(self):
+        for period in range(1,7):
+            state = (0.,0.,0.)
+            total = 0.
+            for i in range(20*period+2):
+                active = i<20*period
+                left = (i//period)%2==0
+                keys = dict(left=active and left,right=active and not left,brake=False,gas=True)
+                smooth,state = pedals(keys,state)
+                total += smooth["left"]-smooth["right"]
+            self.assertAlmostEqual(total,0.)
+
+    def test_pedal_record_is_human_only(self):
+        live = Live([],["P1"],1,0)
+        live.tick([dict(left=.5,right=0.,gas=.5,brake=0.,boost=False)])
+        doc = live.replay
+        doc["result"] = dict(**live.game.result(),match_wall_exceeded=True,
+                             wall_ms=35000,limits={"match_wall_ms":35000})
+        self.assertEqual(verify(doc),1)
+        with self.assertRaisesRegex(ValueError,"invalid pedal"):
+            verify(dict(doc,human_seats=0))
+        doc["frames"][1]["actions"][0]["pedal"] = 1.1
+        with self.assertRaisesRegex(ValueError,"invalid pedal"):
+            verify(doc)

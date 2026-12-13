@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 files = ["CONSTRUCTOR.md","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["tracks/"+name for name in (
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","dynamics.py","steering.py","suspension.py","race.py",
-    "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","gp_probe.py","strategy_probe.py","GP.md",
+    "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",

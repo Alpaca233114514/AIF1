@@ -181,7 +181,9 @@ export function showTelemetry(frame,seat){
   const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
   const set=(id,value)=>{document.getElementById(id).textContent=value}
   const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
-  set('target','目标 '+target+' km/h')
+  set('target',Number.isFinite(action?.pedal)?
+    (action.pedal<0?'制动请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
+    '目标 '+target+' km/h')
   for(const key of ['throttle','brake']){
     const meter=document.getElementById(key),value=trace?.[key]
     const pct=Number.isFinite(value)?Math.round(clamp(value,0,1)*100)+'%':'—'

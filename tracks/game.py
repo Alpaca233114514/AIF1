@@ -259,7 +259,7 @@ class Game:
             for i in active:
                 cmd=orders.get(i,{})
                 moves[i]=list(dynamics.drive(self,i,previous,active,cmd.get("v",0.),
-                    cmd.get("left",previous[i]["left"]),cmd.get("boost"),False,DT,traces[i]))
+                    cmd.get("left",previous[i]["left"]),cmd.get("boost"),False,DT,traces[i],cmd.get("pedal")))
             rc.sides(moves,traces)
         for pos, i in enumerate(active):
             c = self.cars[i]
@@ -315,7 +315,7 @@ class Game:
                     v,left,distance,slide,boost=moves[i]
                 else:
                     v,left,distance,slide,boost = dynamics.drive(
-                        self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT,trace)
+                        self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT,trace,cmd.get("pedal"))
                 if trace["brake"] and cmd.get("v",v) < c["v"]:
                     reasons.add("driver")
             if rc and not self.sporting:
@@ -433,9 +433,12 @@ class Game:
                     traces[i]["reasons"].add("vsc")
                 c["v"] = min(c["v"], VSC_SPEED)
         if not self.classic:
-            for c in self.cars:
+            for i,c in enumerate(self.cars):
                 if not c["v"]:
                     c["lateral_v"] = 0.
+                    if self.suspended:
+                        dynamics.reset_turn(c)
+                        self.suspensions[i].reset(c)
                 if rc and not self.sporting and rc.yellow:
                     c.update(straight=False,attack_ticks=0,overtake=False)
         self.turn += 1

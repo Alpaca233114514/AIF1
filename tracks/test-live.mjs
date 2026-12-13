@@ -62,7 +62,9 @@ try{
         const check=()=>page.evaluate(async()=>await (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json())
         const analog=await check(),a=analog.frames[1].actions[0]
         assert.equal(a.boost,1)
-        assert.ok(a.v>.75&&a.v<.85&&a.left>1.92&&a.left<1.98)
+        assert.ok(a.left>1.92&&a.left<1.98)
+        assert.ok(Math.abs(a.pedal-(.5-.04)/.96)<1e-6)
+        assert.ok(Math.abs(analog.frames[1].telemetry[0].throttle-a.pedal)<.001)
         if(h===2)assert.ok(analog.frames[1].actions[1].left>-2)
         await page.evaluate(()=>{
           const p=simPads[0];p.buttons[9].pressed=false;p.buttons[6].value=.5;p.axes[0]=.09

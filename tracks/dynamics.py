@@ -95,7 +95,7 @@ def control(game, i, previous, active, target, request, yellow):
     return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0)
 
 
-def drive(game, i, previous, active, target, offset, request, yellow, dt, trace):
+def drive(game, i, previous, active, target, offset, request, yellow, dt, trace, pedal_input=None):
     c = game.cars[i]
     machine = game.machines[i] if game.machines else None
     tyre = game.rubber[i] if game.multi else None
@@ -237,6 +237,12 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
             thrust = min(thrust,rear)
             if suspension:
                 sr = min(1.,rear*sr/max(.001,thrust))
+            # 玩家踏板指定轮上力比例，AI 仍指定目标速度。 Human pedals request wheel force, AI targets speed.
+            if pedal_input is not None:
+                wheel_force = (thrust if pedal_input>0 else braking)*pedal_input
+                requested = max(wheel_force,-v/h)-resist
+            elif suspension and not v and not target:
+                requested = -resist
             force = clamp(requested+resist,-braking*brake_room,thrust*sr)
             if suspension:
                 suspension.drive = force
