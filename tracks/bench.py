@@ -7,6 +7,7 @@ from steering import WHEELBASE
 
 class TestTrack:
     multi = False
+    progressive_grip = True
     control = None
     suspended = combined = axles = recovery = sporting = True
     ds = 2.

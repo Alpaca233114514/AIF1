@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIF1 · 原画集</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101116;color:#f7f7fa;font:15px Arial,"Microsoft YaHei",sans-serif}
+body>header,main{max-width:1700px;margin:auto;padding:0 4vw}body>header{padding-top:34px}
+h1{display:flex;align-items:center;gap:18px;font-size:22px;margin:0 0 24px}em{letter-spacing:-2px;font:italic 1000 36px Arial;border-left:8px solid #ef4345;padding-left:12px}
+a,button{color:inherit;font:inherit;cursor:pointer;border:0;text-decoration:none}a{font-size:14px}
+h1 a{margin-left:auto;color:#c1c2ce;font-weight:400}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:20px}
+button,.link{background:#252631;padding:10px 16px;border-radius:8px}button[aria-pressed=true],button:hover,.link:hover{background:#f6f6fa;color:#19191d}
+input{margin-left:auto;min-width:0;border:1px solid #464654;border-radius:8px;padding:10px 12px;background:#191a21;color:inherit;font:inherit}
+main{display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(365px,100%),1fr));padding-bottom:34px}
+article{min-width:0}article button{width:100%;padding:0;overflow:hidden;display:block;border-radius:10px;background:#20222b}
+img{display:block;object-fit:contain;width:100%;aspect-ratio:2;transition:transform .22s}article button:hover img{transform:scale(1.025)}
+.portrait{aspect-ratio:1;background:#d7d9dd}footer{display:flex;gap:12px;padding:11px 0;align-items:center}
+strong{margin-right:auto}span{color:#aaaebf;font-size:13px}footer a{border-bottom:1px solid #797b85}
+dialog{border:0;background:#171820;color:white;max-width:96vw;max-height:96dvh;padding:12px;border-radius:14px}
+dialog::backdrop{background:#05050af0}dialog img{width:auto;max-height:78dvh;max-width:90vw;aspect-ratio:auto;margin:auto}dialog footer{flex-wrap:wrap;padding-bottom:0}
+@media(max-width:720px){body>header{padding-top:18px}input{width:100%}button,.link{padding:8px 11px}h1{margin-bottom:14px}nav{font-size:14px}}
+</style>
+<header><h1><em>AIF1</em>原画集<a href="来源.txt">作品来源 ↗</a></h1>
+<nav><button>主力壁纸</button><button>扩展壁纸</button><button>军需官</button><input type="search" placeholder="搜索全部角色" aria-label="搜索全部角色"></nav></header>
+<main></main>
+<dialog><img alt=""><footer><strong></strong><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><a class="link" target="_blank" rel="noopener">打开原图 ↗</a><button id="close">关闭</button></footer></dialog>
+<script>
+const data=/*DATA*/[]
+const dialog=document.querySelector('dialog'),main=document.querySelector('main'),search=document.querySelector('input')
+const tabs=[...document.querySelectorAll('nav button')]
+let list,index,active=0
+function preview(i){
+  index=(i+list.length)%list.length
+  const c=list[index]
+  const image=dialog.querySelector('img')
+  image.src=c.file
+  image.alt=c.name
+  dialog.querySelector('strong').textContent=c.name
+  dialog.querySelector('a').href=c.file
+  if(!dialog.open)dialog.showModal()
+}
+function render(){
+  const q=search.value.trim().toLowerCase()
+  list=data.filter(c=>q?c.name.toLowerCase().includes(q):c.group===active)
+  tabs.forEach((b,i)=>b.setAttribute('aria-pressed',!q&&i===active))
+  main.replaceChildren()
+  if(!list.length)main.textContent='没有找到匹配的角色'
+  list.forEach((c,i)=>{
+    const a=document.createElement('article')
+    a.innerHTML='<button><img loading="lazy" alt=""></button><footer><strong></strong><span></span><a target="_blank" rel="noopener">打开原图 ↗</a></footer>'
+    const image=a.querySelector('img')
+    image.src=c.file
+    image.alt=c.name
+    if(c.group===2)image.className='portrait'
+    a.querySelector('strong').textContent=c.name
+    a.querySelector('span').textContent=c.width+' × '+c.height
+    a.querySelector('a').href=c.file
+    a.querySelector('button').onclick=()=>preview(i)
+    main.append(a)
+  })
+}
+tabs.forEach((b,i)=>{
+  b.textContent+=' · '+data.filter(c=>c.group===i).length
+  b.onclick=()=>{search.value='';active=i;render()}
+})
+document.querySelector('#close').onclick=()=>dialog.close()
+document.querySelector('#prev').onclick=()=>preview(index-1)
+document.querySelector('#next').onclick=()=>preview(index+1)
+dialog.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft')preview(index-1)
+  if(e.key==='ArrowRight')preview(index+1)
+})
+search.oninput=render
+render()
+</script></html>

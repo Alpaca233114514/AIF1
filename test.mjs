@@ -22,7 +22,8 @@ try {
   for(const key of ['gemini','gpt','claude']){
     await page.click('[data-team="'+key+'"]')
     await page.waitForSelector('#studio[data-team="'+key+'"]')
-    const path=await page.locator('#download').getAttribute('href')
+    const {teams}=await import('./liveries.js')
+    const path='models/'+teams[key].no+'-'+key+'.glb'
     for(const angle of (key==='gemini'?['hero','left','right','top','back']:['hero','left'])){
       await page.click('[data-view="'+angle+'"]')
       await page.screenshot({path:'tmp/check/'+key+'-'+angle+'.png'})
@@ -63,6 +64,22 @@ try {
       assert.ok(meta.wraps>0&&meta.triangles>100000)
     }
   }
+  const check=await page.evaluate(async()=>{
+    const {createCar,teams}=await import('./car.js')
+    const {car,setLivery,paint}=await createCar()
+    car.position.set(1,2,3)
+    const mesh=car.getObjectByName('WHEEL_LF')
+    await setLivery('gemini')
+    let disposed=false
+    paint.map.addEventListener('dispose',()=>{disposed=true})
+    const pending=setLivery('sol')
+    await setLivery('sonnet')
+    const stale=await pending
+    const final=car.userData.livery
+    await setLivery(null)
+    return [Object.keys(teams).length,disposed,stale,final,paint.map,car.position.toArray(),car.getObjectByName('WHEEL_LF')===mesh]
+  })
+  assert.deepEqual(check,[25,true,false,'sonnet',null,[1,2,3],true])
   await page.setViewportSize({width:390,height:800})
   await page.click('[data-view="hero"]')
   await page.screenshot({path:'tmp/check/mobile.png'})
