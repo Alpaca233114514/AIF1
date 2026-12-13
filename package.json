@@ -12,6 +12,11 @@
     "pack:show": "node pack-show.mjs",
     "test:show": "node test-show.mjs"
   },
-  "dependencies": { "three": "0.180.0" },
-  "devDependencies": { "playwright-core": "1.56.1" }
+  "dependencies": {
+    "mediabunny": "1.66.7",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
 }
