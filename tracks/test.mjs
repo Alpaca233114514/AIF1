@@ -202,7 +202,18 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      assert.equal(car.s,lengths[id])
+      if(header.physics==='grip-9'){
+        // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
+        const official=result.stats.cars[i]
+        assert.equal(official.s,lengths[id])
+        assert.equal(official.finish,car.finish)
+        assert.deepEqual(official.splits,car.splits)
+        const crossing=frames.findIndex(f=>f.cars[i].finish!=null)
+        assert.ok(crossing>0&&crossing<frames.length-1)
+        assert.ok(frames[crossing-1].cars[i].s<lengths[id]&&frames[crossing].cars[i].s>=lengths[id])
+        assert.ok(frames.slice(crossing).every(f=>f.cars[i].ghost&&f.cars[i].finish===official.finish))
+        assert.ok(car.s>lengths[id]&&car.v===0&&Math.abs(car.left)>2)
+      }else assert.equal(car.s,lengths[id])
       assert.equal(car.passed,header.checkpoints.length)
       assert.equal(car.misses,0)
       assert.equal(car.splits.length,3)
