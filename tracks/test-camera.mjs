@@ -13,6 +13,8 @@ for(const pose of [straight,turn]){
     assert.ok(Math.abs(eye.distanceTo(point.p)-Math.hypot(8.8,2.85))<1e-8)
     const ray=target.clone().sub(eye).normalize()
     assert.ok(Math.abs(ray.y+.128)<.002)
+    ray.y=0
+    assert.ok(ray.normalize().distanceTo(pose(null,s-1.5).forward)<1e-8)
     const [other,center]=chaseView(pose,null,point,s,offset)
     assert.ok(Math.abs(other.distanceTo(center)-offset.length())<1e-8)
     assert.deepEqual(point.p,pose(null,s).p)

@@ -3,10 +3,9 @@ import {Vector3 as V} from 'three'
 const up=new V(0,1,0)
 export const following=mode=>mode==='chase'||mode==='orbit'
 
-// 按里程平滑朝向，拖动进度条与正常播放得到同一机位。 Spatial smoothing also works after a seek.
-export function chaseView(pose,track,{p,forward},s,orbit){
-  const direction=pose(track,s-10).forward.addScaledVector(forward,2)
-    .add(pose(track,s+4).forward).normalize()
+// 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.
+export function chaseView(pose,track,{p},s,orbit){
+  const direction=pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
   const grade=direction.y
   direction.y=0
   direction.normalize()
