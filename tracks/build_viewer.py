@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 import subprocess
 
-from game import ROOT, FIRST_SEASON
+from game import ROOT, FIRST_SEASON, IDS
 from gp_probe import run
 
 
@@ -13,7 +13,7 @@ def main():
     quality = parser.add_mutually_exclusive_group()
     quality.add_argument("--standard",action="store_true",help="build the legacy four-circuit page")
     quality.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
-    quality.add_argument("--uhd", action="store_true", help="build the five-circuit UHD viewer")
+    quality.add_argument("--uhd", action="store_true", help="build the nine-circuit UHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -35,7 +35,7 @@ def main():
         demo = project / "tmp" / datetime.now().strftime("viewer-%Y%m%d-%H%M%S-%f")
         base = demo / "short"
         print(f"回放目录 {base}", flush=True)
-        run(demo, ["short"], FIRST_SEASON, showcase=True)
+        run(demo, ["short"], FIRST_SEASON if args.standard else IDS, showcase=True)
     if not (base / "回放").is_dir():
         parser.error(f"找不到 {base / '回放'}")
     command = ["node", folder / "pack.mjs", base.resolve(), output.resolve()]

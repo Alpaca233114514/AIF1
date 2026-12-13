@@ -137,7 +137,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
-  const theme=baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid'
+  const accents={monza:'Lane',silverstone:'Blue',suzuka:'Red',spa:'Grid'}
+  const theme=accents[id]??(baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid')
   const frames=samples.map(([s,x,y,z,tx,ty,tz,w,k])=>{
     const p=new V(x,y,z),l=new V(tz,0,-tx).normalize(),t=new V(tx,ty,tz).normalize()
     const pos=(u,h=0,v=0)=>vec(p,[l,u],[up,h],[t,v])
@@ -209,6 +210,12 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
     const b=frames[(i+1)%n]
     const band=(color,x,y,h=0,r=h)=>quad(color,a.pos(x,h),b.pos(x,h),b.pos(y,r),a.pos(y,r))
     const w=a.w
+    // 桥跨下方不封到地面，给下层赛道留净空。 Keep the lower road clear beneath the bridge.
+    const bridge=id==='suzuka'&&Math.abs(a.s-4925)<38
+    if(bridge){
+      band('Concrete',-w-limit-.24,w+limit+.24,-.9)
+      for(const x of [-12,-6,0,6,12])band('Steel',x-.3,x+.3,-1.2)
+    }
     const v=i*8/n*Math.round(length/8),end=(i+1)*8/n*Math.round(length/8)
     quad('Asphalt',a.pos(-w),b.pos(-b.w),b.pos(b.w),a.pos(w),tex(0,v/8,1,end/8))
     const ra=wear[i],rb=wear[(i+1)%n]
@@ -267,7 +274,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
       if(rails)guardrail(quad,box,a,b,sign,w+wall(a,limit),b.w+wall(b,limit),i)
       edge('White',limit,limit+.24,layer)
       edge('Steel',limit+.24,limit+.24,layer,-.38)
-      quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
+      if(bridge)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
+      else quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
         b.pos(sign*(b.w+wall(b,limit+.24)),ground-b.p.y),a.pos(sign*(w+wall(a,limit+.24)),ground-a.p.y))
       if(baku&&a.s>2540&&a.s<2930){
         const extent=sign<0&&a.s<2780?13:5.1
@@ -340,7 +348,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
     A:'0601204146 0343',B:baku?'0006 003041423303 3344453606':'00063045443303 0030414233',C:'41010006064645',E:'40000646 0333',
     F:'400006 0333',G:'4101000606464323',H:'0006 4046 0343',I:'0040 2026 0646',K:'0006 400346',L:'000646',
     M:'0600234046',N:'06004640',O:'100105163645413010',R:'06003041423303 2346',
-    S:'400003434606',T:'0040 2026',U:'000516364540',Y:'002340 2326',
+    P:'06003041423303',V:'0014263440',Z:'00400646',S:'400003434606',T:'0040 2026',U:'000516364540',Y:'002340 2326',
     0:'100105163645413010',1:'012026 0646',5:'400003434606'
   }
   function lettering(f,word,x,y,z,h,key='White'){
@@ -465,6 +473,56 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
       }
     }
   }
+  if(id==='silverstone'){
+    // 折面翼顶沿维修楼延伸。 Folded roof along the pit building.
+    const f=frame(0)
+    const roof=(j,x)=>f.pos(x,10.6+Math.abs(Math.sin(j*Math.PI/5))*(x===-15?8:2),j*15)
+    for(let j=-10;j<10;j++){
+      for(const x of [-39,-15])beam('Rib',roof(j,x),roof(j+1,x),.21)
+      quad('Roof',roof(j,-39),roof(j,-15),roof(j+1,-15),roof(j+1,-39))
+      beam('White',roof(j,-15),f.pos(-18,9,j*15),.17)
+      beam('Blue',roof(j,-15),roof(j+1,-15),.29)
+      beam('Steel',roof(j,-15),roof(j,-39),.14)
+    }
+  }
+  if(id==='monza'||id==='spa'){
+    const f=frame(id==='monza'?720:1305)
+    const stripes=id==='monza'?['Lane','White','Red']:['Black','Grid','Red']
+    for(const sign of [-1,1]){
+      box('Concrete',f,sign*17,-4,0,2,11,5)
+      beam('Steel',f.pos(17*sign,6,0),f.pos(9*sign,8,0),.36)
+    }
+    box('Panel',f,0,6,0,37,2.6,4)
+    for(const [i,key] of stripes.entries())box(key,f,(1-i)*12,6,-2,12,.38,.16)
+    lettering(f,city,0,6.74,-2.12,1.55)
+    for(let j=-18;j<18;j++){
+      beam('Trim',f.pos(j,8.6,-2),f.pos(j,9.8,-2),.05)
+      beam('Trim',f.pos(j,9.8,-2),f.pos(j+1,9.8,-2),.07)
+    }
+  }
+  if(id==='suzuka'){
+    const f=frame(5430),x=78
+    for(const sign of [-1,1]){
+      const hub=f.pos(x+sign*2,39,0)
+      for(const z of [-14,14])beam('White',hub,f.pos(x+sign*7,-12,z),.64)
+      const rim=j=>f.pos(x+sign*2,39+30*Math.cos(j*Math.PI/24),30*Math.sin(j*Math.PI/24))
+      for(let j=0;j<48;j++){
+        beam('White',rim(j),rim(j+1),.2)
+        beam('Red',hub,rim(j),.08)
+        if(j%2===0&&sign===1){
+          const y=39+30*Math.cos(j*Math.PI/24),z=30*Math.sin(j*Math.PI/24)
+          box('DarkGlass',f,x,y-2,z,3.6,2.1,2.4)
+          box(['Grid','Red','Blue'][j/2%3],f,x,y-2,z,3.7,.9,2.5)
+        }
+      }
+    }
+    for(const s of [4893,4957]){
+      const pier=frame(s)
+      box('Concrete',pier,0,-16,0,29,15.1,2.4)
+      box('Red',pier,0,-1.7,0,29,.42,2.5)
+    }
+  }
+  const grandstand=({monza:[805,1],silverstone:[2990,1],suzuka:[1040,-1],spa:[920,1]})[id]
   if(sha){
     for(const s of [-106,116]){
       const f=frame(s)
@@ -564,7 +622,13 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
         }
       }
     }
-    if(!sha&&!mia&&!baku)for(let s=1110;s<=1350;s+=32)stand(frame(s),1)
+    if(!sha&&!mia&&!baku){
+      const [start,side]=grandstand??[1110,1]
+      for(let s=start;s<=start+240;s+=32){
+        const f=frame(s)
+        if(!accents[id]||clear(f,side*(f.w+limit+13),9))stand(f,side)
+      }
+    }
   }
   function block(x,z,h,w,d){
     const paint=mon?['Stone','Cloud','OchreWall','Sand']:['Skyline','Cloud','Trim','Stone']
@@ -624,7 +688,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
   }else{
     const cx=(x0+x1)/2,cz=(z0+z1)/2
     const ridge=Array.from({length:128},(_,j)=>{
-      const a=j*Math.PI/64,h=(sha?23:70)*(1.3+.38*Math.cos(7*a)+.31*Math.sin(13*a)+rand()*.27)
+      const a=j*Math.PI/64,h=(sha||id==='silverstone'||id==='monza'?23:id==='spa'?135:70)*(1.3+.38*Math.cos(7*a)+.31*Math.sin(13*a)+rand()*.27)
       return [0,1,2].map(k=>new V(cx+Math.cos(a)*((x1-x0)*.72+k*78),ground+(k===0?-12:k===1?h*.52:h),cz+Math.sin(a)*((z1-z0)*.72+k*78)))
     })
     for(const [j,a] of ridge.entries()){
@@ -698,7 +762,10 @@ export function makeModel(track,pit=null,rails=true,uhd=false){
     const f=frame(s+rand()*5)
     for(const sign of [-1,1]){
       if(mon&&(s>1450||rand()>.38))continue
-      if(!mon&&!mia&&!sha&&s>1070&&s<1390&&sign===1)continue
+      if(id==='barcelona'&&s>1070&&s<1390&&sign===1)continue
+      if(id==='silverstone'&&rand()<.84)continue
+      if(id==='suzuka'&&Math.abs(s-4925)<55)continue
+      if(grandstand&&sign===grandstand[1]&&s>grandstand[0]-30&&s<grandstand[0]+270)continue
       if(pit&&sign===pit.side&&s<pit.exit+12)continue
       if(mia&&rand()>.84)continue
       const x=sign*(f.w+limit+6+rand()*(mon?3:11))

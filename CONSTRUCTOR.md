@@ -63,11 +63,11 @@ python -X utf8 tracks/race.py --weekend --track shanghai --car tracks/designs/as
 python -X utf8 tracks/league.py --car tracks/designs/swift.json --car tracks/designs/apex.json tracks/drivers/attack.py tracks/drivers/attack.py --workers 2
 ```
 
-每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时四站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
+每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时八站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
 
 - `race.py --weekend` 为 AI 车手逐个单车计时。每位车手必须有效完赛，然后按用时升序发车，完全相同暂按报名顺序。排位与正赛复用相同车手、相同设计和调校。输出中 qualifying 按发车位排序，entry 为从 0 开始的报名序号，正赛 stats.cars 按发车位排列。以正赛成绩决定胜负。
-- `league.py` 是轮换发车位的四站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
+- `league.py` 是轮换发车位的八站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
 - 用 `python -X utf8 tracks/verify.py 回放路径` 复算记录。车手协议和运行时限见 [PROTOCOL.md](tracks/PROTOCOL.md)。[同质化实验](tracks/CONVERGENCE.md) 记录了目前的局限。
 - 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，grip-5 起播放器同样映射车身高度及翼片的翼展、弦长和攻角，其他部件沿用统一车模。AI 包不含图形资源。
 
-本地裁判沿用 [meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的调度和车手进程模块，改动包括时限、计时和按车手冻结设计，见 [MIT 许可](tracks/arena/LICENSE)。四站坐标源自 [f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits)，见 [MIT 许可](tracks/source/LICENSE.md)。
+本地裁判沿用 [meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的调度和车手进程模块，改动包括时限、计时和按车手冻结设计，见 [MIT 许可](tracks/arena/LICENSE)。八站坐标源自 [f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits)，见 [MIT 许可](tracks/source/LICENSE.md)。

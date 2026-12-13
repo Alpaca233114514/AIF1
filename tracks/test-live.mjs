@@ -103,9 +103,13 @@ try{
         console.log('simulated standard gamepad',h,'OK')
       }
       if(h===1&&await page.locator('body').getAttribute('data-quality')==='uhd'){
-        await page.click('button[data-track=baku]')
-        await page.waitForSelector('body[data-track=baku]',{state:'attached',timeout:60000})
-        assert.equal(await page.evaluate(async()=> (await (await fetch('/session',{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})).json()).header.track),'baku')
+        for(const id of ['baku','monza','silverstone','suzuka','spa']){
+          await page.click('button[data-track="'+id+'"]')
+          await page.waitForSelector('body[data-track="'+id+'"]',{state:'attached',timeout:60000})
+          const header=await page.evaluate(async()=> (await (await fetch('/session',{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})).json()).header)
+          assert.equal(header.track,id)
+          assert.equal(header.physics,'grip-9')
+        }
       }
       assert.deepEqual(errors,[])
       console.log('live',h,'humans OK',cars.map(c=>c.v))

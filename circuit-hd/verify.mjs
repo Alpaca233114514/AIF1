@@ -1,3 +1,4 @@
+import {additions,checkLayout} from '../tracks/check-layout.mjs'
 import assert from 'node:assert/strict'
 import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
@@ -12,7 +13,8 @@ const unpack=key=>{
 }
 const output=process.argv[3]
 if(output)await mkdir(output,{recursive:true})
-const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412,baku:6003}
+const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412,baku:6003}
+if(!html.includes('id="pkg-monza"'))for(const key in additions)delete lengths[key]
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 for(const [id,len] of Object.entries(lengths)){
   const t=JSON.parse(await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')), rows=t.samples
@@ -48,35 +50,7 @@ for(const [id,len] of Object.entries(lengths)){
     assert.ok(eight[8]>.07&&nine[8]<-.04&&ten[2]>eight[2]+2.5)
     assert.ok(doc.meshes.some(m=>m.name==='Limestone'))
   }
-  let meters=0,turn=0
-  const edges=[]
-  for(const [i,a] of rows.entries()){
-    const b=rows[(i+1)%rows.length], p=xyz(a,1),q=xyz(b,1),dir=xyz(a,4)
-    const d=p.distanceTo(q)
-    assert.ok(d>1.97&&d<2.01)
-    assert.ok(Math.abs(a[0]-meters)<.012)
-    assert.ok(Math.abs(dir.length()-1)<.00002&&Math.abs(a[8])*a[7]<1)
-    const l=new V(dir.z,0,-dir.x).normalize()
-    edges.push([p.clone().addScaledVector(l,-a[7]),p.clone().addScaledVector(l,a[7])])
-    turn+=a[8]*d
-    meters+=d
-  }
-  assert.ok(Math.abs(meters-len)<.01)
-  assert.ok(Math.abs(turn-(['miami','baku'].includes(id)?1:-1)*2*Math.PI)<.08)
-  function orient(a,b,c){return (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)}
-  const seg=edges.flatMap(([a,b],i)=>[[a,edges[(i+1)%rows.length][0]],[b,edges[(i+1)%rows.length][1]]])
-  const tiles=new Map()
-  for(const [a,b] of seg){
-    for(let x=Math.floor(Math.min(a.x,b.x)/10);x<=Math.floor(Math.max(a.x,b.x)/10);x++){
-      for(let z=Math.floor(Math.min(a.z,b.z)/10);z<=Math.floor(Math.max(a.z,b.z)/10);z++){
-        const key=x+','+z
-        if(!tiles.has(key))tiles.set(key,[])
-        const tile=tiles.get(key)
-        for(const [c,d] of tile)assert.ok(orient(a,b,c)*orient(a,b,d)>=0||orient(c,d,a)*orient(c,d,b)>=0,'crossing edges')
-        tile.push([a,b])
-      }
-    }
-  }
+  const {meters,edges}=checkLayout(t)
   for(const mesh of doc.meshes){
     const attr=mesh.primitives[0].attributes
     const mat=doc.materials[mesh.primitives[0].material]

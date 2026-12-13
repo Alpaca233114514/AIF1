@@ -1,12 +1,12 @@
 # AIF1 · AI 方程式赛车
 
-在本机设计赛车、编写车手、跑排位和正赛。四站天梯包括上海、摩纳哥、巴塞罗那和迈阿密。五站 UHD 回放与本地驾驶另含巴库。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
+在本机设计赛车、编写车手、跑排位和正赛。八站天梯包括上海、摩纳哥、巴塞罗那、迈阿密和[蒙扎、银石、铃鹿、斯帕](tracks/GP-CIRCUITS.md)。九站 UHD 回放与本地驾驶另含巴库。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
 
 ## 快速试跑
 
 ### 只看比赛
 
-登录 GitHub，进入 [main 分支的构建记录](https://github.com/Alpaca233114514/AIF1/actions/workflows/ci.yml?query=branch%3Amain)，打开最近一次成功的运行，在页面底部的 Artifacts 下载 `AIF1-Replay`（保留 30 天）。解压后用 Chrome 或 Edge 打开 `AIF1-UHD.html`，可离线切换四站、选车和跟车。将 HTML 放到源码根目录并安装 Python 3.10+ 后，Windows 用户还可以用 [AIF1-Play.cmd](AIF1-Play.cmd) 进入实时驾驶。
+登录 GitHub，进入 [main 分支的构建记录](https://github.com/Alpaca233114514/AIF1/actions/workflows/ci.yml?query=branch%3Amain)，打开最近一次成功的运行，在页面底部的 Artifacts 下载 `AIF1-Replay`（保留 30 天）。解压后用 Chrome 或 Edge 打开 `AIF1-UHD.html`，可离线切换赛道、选车和跟车。将 HTML 放到源码根目录并安装 Python 3.10+ 后，Windows 用户还可以用 [AIF1-Play.cmd](AIF1-Play.cmd) 进入实时驾驶。
 
 ### 自己跑一场
 
@@ -24,7 +24,7 @@ Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `pyt
 
 用下方的[离线构建命令](#观赛和驾驶)生成观赛文件，打开后点「跟车」。Attack、Pace 和 Vector 均使用 Astra，比赛为 12 圈。Vector 在首帧从公开赛道数据估算下压力，按不同抓地水平规划制动点，并在并排时给对手留出车宽。默认中性胎起步，第 5 圈进站换硬胎。人机模式默认对手也是 Vector。
 
-Windows 双击 [AIF1-Play.cmd](AIF1-Play.cmd) 选 4，可实时观看三位车手驾驶统一规格车跑 12 圈日常赛。下面两条命令分别跑上海 12 圈和四站单圈换位赛。
+Windows 双击 [AIF1-Play.cmd](AIF1-Play.cmd) 选 4，可实时观看三位车手驾驶统一规格车跑 12 圈日常赛。下面两条命令分别跑上海 12 圈和八站单圈换位赛。
 
 ```powershell
 python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py
@@ -35,7 +35,7 @@ python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py 
 
 [Nova](tracks/drivers/nova.cpp) 是可选的 C++17 车手。它在首帧按整圈曲率和不同抓地力规划走线与制动点，在正常行驶时向前试跑 3.3 秒，按出弯速度、滑胎和越界风险选择动作。12 圈赛中，统一规格车通常在第 5 圈由中性胎换硬胎。[Nova N2](tracks/designs/nova.json) 的轮胎磨损较快，计划在第 4、8 圈换硬胎。
 
-在仓库根目录用 g++ 编译。相对路径可以避开部分 MinGW 版本对中文目录的限制。下方两场测试分别是统一规格车对阵 Vector 的四站单圈换位赛，以及 Vector 驾驶 Astra、Nova 驾驶 N2 的巴塞罗那 12 圈赛。交换发车位时要同时交换两份 `--car` 和两位车手的顺序。
+在仓库根目录用 g++ 编译。相对路径可以避开部分 MinGW 版本对中文目录的限制。下方两场测试分别是统一规格车对阵 Vector 的八站单圈换位赛，以及 Vector 驾驶 Astra、Nova 驾驶 N2 的巴塞罗那 12 圈赛。交换发车位时要同时交换两份 `--car` 和两位车手的顺序。
 
 ```powershell
 New-Item -ItemType Directory -Force tmp | Out-Null
@@ -60,7 +60,7 @@ python -X utf8 tracks/race.py --track monaco --mode short
 | 想做什么 | 从这里开始 |
 | --- | --- |
 | 写 AI 车手 | [选手协议](tracks/PROTOCOL.md) · [Python](tracks/drivers/pace.py) · [C++17](tracks/drivers/starter.cpp)，C++ 需要 g++ 或 clang++ |
-| 比较策略 | [四站换位赛](tracks/README.md) · [轮胎、进站与大奖赛](tracks/GP.md) |
+| 比较策略 | [八站换位赛](tracks/README.md) · [轮胎、进站与大奖赛](tracks/GP.md) |
 | 改车和调校 | [造车手册](CONSTRUCTOR.md) · [三份预设](tracks/designs) · [设计趋同实验](tracks/CONVERGENCE.md) |
 | 办赛和计分 | [资格天梯与杯赛](tracks/LADDER.md) · [赛道目录](tracks/circuits.json) |
 | 键盘或手柄驾驶 | [操作说明](tracks/README.md#手柄与键盘) · [HD 赛道](circuit-hd/README.md) |
@@ -96,7 +96,7 @@ go build -trimpath ./cmd/aif1
 
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
-本地独立构建可指定新文件名，已有同名文件会保留。默认构建[五站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。
+本地独立构建可指定新文件名，已有同名文件会保留。默认构建[九站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。
 
 ```powershell
 npm run build:race -- --output AIF1-Vector.html
@@ -104,7 +104,7 @@ npm run build:race -- --hd --output AIF1-Vector-HD.html
 npm run build:race -- --uhd --output AIF1-Vector-UHD.html
 ```
 
-从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑五场三车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-UHD.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
+从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑九场三车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-UHD.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
 
 ```powershell
 npm ci --ignore-scripts
@@ -115,7 +115,7 @@ python -X utf8 tracks/race.py --mode short --humans 1
 Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
 - `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1.html`。
-- `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，目录中应含四站的 `回放/*.json.gz`。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
+- `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，九站包需要目录内有八站的 `回放/*.json.gz`，巴库回放缺失时自动生成。只提供原四站回放时仍可构建五站包。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
 - 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。没有私有贴图时，车库自动用车队配色和车号生成涂装。已有 GLB 会保留，打包前请确认其来源。
 
 ## 本地验证

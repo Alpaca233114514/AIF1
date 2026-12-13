@@ -229,7 +229,7 @@ function pose(t,s,offset=0){
 }
 async function load(id){
   const [data,glb,demo]=await Promise.all([unpack(id+'.json'),unpack(id),
-    uhd?unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes))):null])
+    unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
   if(uhd)uhd.scenery(model)
@@ -294,10 +294,10 @@ async function choose(id,custom){
   while(cache.size>2){
     const [key,old]=cache.entries().next().value
     cache.delete(key)
-    if(uhd)replays[key]=null
+    replays[key]=null
     old.then(releaseCircuit,()=>{})
   }
-  if(uhd)replays[id]=next.demo
+  replays[id]=next.demo
   replay=custom||replays[id]
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
@@ -313,6 +313,7 @@ async function choose(id,custom){
   $('#round').textContent=(uhd?'AIF1 UHD':'AIF1')+'   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
   $('p').textContent=track.name
+  document.querySelector('nav [data-track="'+id+'"]').scrollIntoView({inline:'nearest',block:'nearest'})
   $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
   $('#sectors').innerHTML=track.sectors.map((len,i)=>'<div class="row" style="--c:'+colors[i]+'">S'+(i+1)+'　'+(len/1000).toFixed(3)+' km</div>').join('')
   document.querySelectorAll('[data-track]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.track===id))
@@ -362,10 +363,10 @@ async function choose(id,custom){
     $('#labels').append(el)
   }
   shot=id==='baku'&&!custom?1:0
-  if(shot&&mode==='model')seekBaku(shot)
+  if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(id==='baku'&&!live)seekBaku(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
@@ -378,11 +379,15 @@ const shots={
   monaco:[['港湾',2140,-58,-46,38],['隧道',1510,-37,0,2.8]],
   barcelona:[['一号弯',813,-44,-14,13],['山坡看台',1220,-42,-10,8]],
   miami:[['一号弯',337,-41,-9,12],['体育场',0,-118,110,91]],
+  monza:[['第一减速弯',942,-31,-46,45],['阿斯卡里',4020,-73,-36,37]],
+  silverstone:[['科普斯弯',3080,-65,-27,23],['马格茨连弯',3740,-103,-54,58]],
+  suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
+  spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
-function seekBaku(i){
+function seekShot(i){
   const seat=$('#driver').selectedIndex
-  const s=i===1?track.turns[7]-7:i===2?track.turns[8]+10:0
+  const s=track.id==='baku'?(i===1?track.turns[7]-7:track.turns[8]+10):shots[track.id][i-1]?.[1]
   const frame=i&&replay.frames.find(f=>f.cars[seat].s>=s)
   setPlay(false)
   now=frame?frame.turn*replay.header.dt:0
