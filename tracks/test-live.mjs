@@ -22,7 +22,7 @@ try{
       const errors=[]
       page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
       page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))})
-      await page.goto(url)
+      await page.goto(url,{timeout:60000})
       await page.waitForSelector('body[data-track=shanghai]',{state:'attached'})
       await page.keyboard.down('w')
       await page.keyboard.down('ShiftLeft')
@@ -66,6 +66,8 @@ try{
       await page.waitForSelector('body[data-track=monaco]',{state:'attached'})
       assert.match(await page.textContent('#play'),/发车/)
       if(h){
+        // 切站后先等新一帧清零，避免读取上一站的计时。 Wait for the new track's clock before starting.
+        await page.waitForFunction(()=>document.querySelector('time').textContent==='0:00.0')
         await page.evaluate(count=>{
           window.simPads=Array.from({length:count},(_,index)=>({
             index,connected:true,mapping:'standard',axes:[index?-.7:.57,0],
@@ -84,7 +86,8 @@ try{
         await page.evaluate(()=>{
           const p=simPads[0];p.buttons[9].pressed=false;p.buttons[6].value=.5;p.axes[0]=.09
         })
-        await page.waitForTimeout(370)
+        await page.waitForFunction(turn=>parseFloat(document.querySelector('time').textContent.split(':')[1])>=(turn+3)/10,
+          analog.frames.at(-1).turn)
         const brakingFrames=(await check()).frames,braked=brakingFrames.at(-1)
         assert.ok(braked.cars[0].v<analog.frames.at(-1).cars[0].v)
         assert.equal(braked.actions[0].left,brakingFrames.at(-2).cars[0].left)
