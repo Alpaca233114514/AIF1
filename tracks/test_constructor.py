@@ -130,7 +130,7 @@ class Ledger(unittest.TestCase):
             self.act("tune")
             self.assertEqual(self.act("weekend",track=track)["tests"],18)
         state=self.act("advance")
-        self.assertEqual([state["locked"][k]["rear_wing"]["angle"] for k in IDS],[12,13,14,15])
+        self.assertEqual([state["locked"][k]["rear_wing"]["angle"] for k in IDS],list(range(12,12+len(IDS))))
         with self.assertRaises(ValueError):
             self.act("build")
 

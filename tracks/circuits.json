@@ -2,5 +2,9 @@
   "shanghai": "balanced",
   "monaco": "technical",
   "barcelona": "downforce",
-  "miami": "speed"
+  "miami": "speed",
+  "monza": "speed",
+  "silverstone": "downforce",
+  "suzuka": "technical",
+  "spa": "balanced"
 }
