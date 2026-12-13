@@ -22,10 +22,11 @@ class RacingLine:
         short=smooth([r[0] for r in rows],round(19/ds))
         wide=smooth(short,round(155/ds))
         line=[]
+        margin = .43 if "yaw" in obs["car"] else .16
         for i,(a,b,r) in enumerate(zip(short,wide,rows)):
             peak=max((short[j%n] for j in range(i-28,i+29)),key=abs)
             turn=a-.70*peak if a*peak>0 and abs(a)>.003 else a-2*b
-            line.append((r[1]-.16)*math.tanh(400*turn))
+            line.append((r[1]-margin)*math.tanh(400*turn))
         self.room=[r[1] for r in rows]
         # 沿预定走线逆推刹车点。 Back-propagate the speed envelope along the planned radius.
         def envelope(offsets):
@@ -77,9 +78,9 @@ class RacingLine:
 def race_line(obs, factor, plan=None):
     c = obs["car"]
     speed = c["v"]
-    grip = min(1.,obs["brake"]/min(46.,20.+.0045*speed**2))
+    grip = min(1.,obs.get("brake_grip",obs["brake"]/min(46.,20.+.0045*speed**2)))
     if plan:
-        if "total_laps" not in obs:
+        if "total_laps" not in obs and "physics" not in obs:
             grip *= (1-c.get("wear",0.))**2
         safe,line,room=plan.sample(c,grip)
     else:

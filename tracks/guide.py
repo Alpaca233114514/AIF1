@@ -33,7 +33,4 @@ def guide(track):
 
 if __name__=="__main__":
     key=sys.argv[1]
-    if key=="baku":
-        game.ROOT=game.ROOT.parent/"circuit-hd"/"baku"
-        game.IDS=(key,)
     print(json.dumps(guide(key),separators=(",",":")))

@@ -20,14 +20,45 @@ try{
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
     return page.screenshot({path:dir+'/'+name+'.jpg',quality:93})
   }
+  if(await page.locator('body').getAttribute('data-track')!=='shanghai'){
+    await page.click('button[data-track=shanghai]')
+    await page.waitForSelector('body[data-track=shanghai]',{state:'attached',timeout:60000})
+  }
   await snap('opening')
   await mode('chase')
+  // The focused colour must remain visible above the rest of the grid.
+  const driver=page.locator('#driver')
+  const original=await driver.evaluate(el=>el.selectedIndex)
+  const count=await driver.locator('option').count()
+  for(const seat of new Set([original,(original+1)%count])){
+    await driver.selectOption({index:seat})
+    await page.waitForFunction(seat=>{
+      const selected=document.querySelector('#board .selected')
+      if(selected?.querySelector('span').textContent!==document.querySelector('#driver').options[seat].text.slice(0,14))return false
+      const color=parseInt(selected.style.getPropertyValue('--car-color').slice(1),16)
+      const map=document.querySelector('#map')
+      const data=map.getContext('2d').getImageData(0,0,map.width,map.height).data
+      let pixels=0
+      for(let i=0;i<data.length;i+=4){
+        if(((data[i]<<16)|(data[i+1]<<8)|data[i+2])===color)pixels++
+      }
+      return pixels>115 && pixels<220
+    },seat)
+  }
+  const colors=await page.locator('#board>div').evaluateAll(rows=>rows.map(r=>r.style.getPropertyValue('--car-color')))
+  assert.equal(new Set(colors).size,count)
+  await driver.selectOption({index:original})
   await page.locator('#seek').evaluate(el=>{el.value=47.1;el.dispatchEvent(new Event('input'))})
   await snap('chase')
   await page.click('#guide')
   assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
   await page.click('#details')
   assert.ok(await page.isVisible('#throttle'))
+  if(await page.evaluate(()=>['grip-6','grip-7','grip-8','grip-9','grip-10'].includes(window.replays.shanghai.header.physics))){
+    assert.ok(await page.isVisible('#loads'))
+    assert.match(await page.textContent('#steering'),/前轮 -?\d+\.\d{2}°/)
+    assert.equal(await page.locator('#loads b').count(),4)
+  }
   await snap('details')
   await page.click('#guide')
   await page.click('#details')

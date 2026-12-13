@@ -1,0 +1,372 @@
+"""Current track-space simulator. Units are metres, seconds, radians, N, kW and kJ."""
+from dataclasses import dataclass
+from math import atan, ceil, floor, sqrt
+
+from contacts import Contacts, Motion
+from dynamics import CAPACITY, SUBSTEPS, clamp, control, power_limit, settle
+from race_control import running
+from steering import FRONT, WHEELBASE, reset_turn, turn
+from suspension import TRACK, road_height
+from tyres import Tyres
+import pit
+
+
+@dataclass(frozen=True)
+class TyreWork:
+    loads: tuple
+    slip: tuple
+    lateral: float
+    braking: float
+    drive: float
+
+
+def attitude(c):
+    fl,fr,rl,rr = c["stroke_mm"]
+    c.update(heave=(fl+fr+rl+rr)/4000, pitch=atan((fl+fr-rl-rr)/(2000*WHEELBASE)),
+             roll=atan((fr+rr-fl-rl)/(2000*TRACK)))
+
+
+def reset(c, suspension):
+    reset_turn(c)
+    suspension.reset(c)
+    c.update(lateral_v=0.,ay=0.)
+    attitude(c)
+
+
+def aero(c, machine, v, bump, draft):
+    drag, down = machine.forces(v,bump) if machine else (.84*v*v,1.44*v*v)
+    bias = .6*v*v*machine.aero_bias if machine else 0.
+    loss = .65*c["aero_damage"]
+    scale = (1-loss)*(1-.12*draft)*(.70 if c["straight"] else 1.)
+    c["aero_front"] = clamp(FRONT*down+bias,0.,down)*scale
+    c["aero_rear"] = down*scale-c["aero_front"]
+    return drag*(1+loss)*(1-.14*draft)*(.78 if c["straight"] else 1.), down*scale
+
+
+def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
+    machine = game.machines[i] if game.machines else None
+    tyre, suspension = game.rubber[i], game.suspensions[i]
+    mass = suspension.mass
+    target, offset = command.get("v",0.), command.get("left",c["left"])
+    pedal = command.get("pedal")
+    last = c.get("line_target",offset)
+    v, left, side = c["v"], c["left"], c["lateral_v"]
+    base_kw = machine.power-machine.motor if machine else 620.
+    normal = machine.motor*machine.deploy if machine else 100.
+    motor = normal*(1.65 if c["attack_ticks"] else 1.)
+    derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
+    dist = work = electric = recovery = ay = 0.
+    gas = pressure = drag_loss = scrub_loss = 0.
+    lateral_work = braking_work = drive_work = slide_f = slide_r = 0.
+    loads = [0.]*4
+    reasons = trace["reasons"]
+    slide = False
+    h = dt/SUBSTEPS
+    for step in range(SUBSTEPS):
+        s = c["s"]+dist
+        p = game.index(s)
+        row = game.rows[p]
+        k = row[8]+(s/game.ds%1)*(game.rows[(p+1)%len(game.rows)][8]-row[8])
+        ratio = clamp(1-left*k,.8,1.2)
+        bump = game.bumps[p] if machine else 0.
+        drag, down = aero(c,machine,v,bump,draft)
+        resist = (drag+120)/mass+9.81*row[5]
+        mu = machine.grip(bump) if machine else 2.
+        front,rear = suspension.step(c,h,mu,tyre.grip,road_height(game,s,left) if route is None else (0.,)*4)
+        front,rear = max(.001,front),max(.001,rear)
+        for j,load in enumerate(suspension.loads):
+            loads[j] += load/SUBSTEPS
+
+        braking = min(46.,mu*(9.81+down/mass))*tyre.brake
+        requested = (target-v)/((SUBSTEPS-step)*h)
+        deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
+        kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
+        thrust = min(rear,thrust*(1-.72*c["slip"]))
+        if game.progressive_grip and route is None:
+            # 外轮越过路肩后牵引渐降。 Reduce drive progressively as the outside tyres leave the kerb.
+            outside = clamp((abs(left)-game.bounds[p]-.16)/.8,0.,1.)
+            thrust *= 1-.32*outside*clamp((v-12.)/14.,0.,1.)
+        # 零速指令允许坡道驻车，松开踏板时仍能溜车。 Hold on a grade only with a stop or brake request.
+        demand = requested+resist if target else min(0.,requested+resist)
+        if pedal is not None:
+            demand = (thrust if pedal>0 else braking)*pedal
+        stop = max(0.,v/h-resist)
+        longitudinal = clamp(demand,-min(braking,stop,front+rear),thrust)
+        if game.progressive_grip and longitudinal>0.:
+            # 给已经建立的后轴侧向力留出余量。 Preserve the existing rear cornering force before applying torque.
+            reserve = sqrt(max(0.,rear*rear-c["fy_rear"]**2))
+            if reserve<longitudinal:
+                reasons.add("grip")
+                longitudinal = reserve
+        look = (s+.105*v)/game.ds
+        j = floor(look)%len(game.rows)
+        ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
+        goal = last+(offset-last)*(step+1)/SUBSTEPS
+        guidance = None
+        if route is not None:
+            goal,guidance = route.sample(s,v,ratio)
+            offset = goal
+        side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h,
+                                       combined=True,longitudinal=longitudinal,guidance=guidance)
+        force = clamp(longitudinal,-front*sf-rear*sr,rear*sr)
+        suspension.drive = force
+        if abs(force-longitudinal)>1e-6:
+            reasons.add("grip")
+        ay += lateral/SUBSTEPS
+        lateral_work += abs(lateral)/SUBSTEPS
+        braking_work += max(0.,-force)/SUBSTEPS
+        drive_work += max(0.,force)/SUBSTEPS
+        if route is None and abs(left)+.94>row[7] and game.bounds[p]>row[7]-1.1 and abs(left)-.94<row[7]+.94:
+            trace["kerb"] = True
+        off = route is None and abs(left)>game.bounds[p]+1e-8
+        if off:
+            reasons.add("off")
+        overload = max(c["slip_front"],c["slip_rear"])
+        slide |= overload>.08 or (off and v>0.)
+        slide_f += (1. if off and v else c["slip_front"])/SUBSTEPS
+        slide_r += (1. if off and v else c["slip_rear"])/SUBSTEPS
+        if game.progressive_grip:
+            # 护栏冲击的恢复独立于轮胎瞬态侧偏。 Wall impacts recover separately from tyre saturation.
+            if c.get("wall_slip",0.)>0.:
+                c["wall_slip"] = max(0.,c["wall_slip"]-h/3)
+            c["slip"] = max(overload,c["slip"]-h/.65,c.get("wall_slip",0.))
+            if overload>.08:
+                reasons.add("slip")
+            elif c["slip"]>.08 and demand>0:
+                reasons.add("traction_recovery")
+        else:
+            c["slip"] = max(overload,c["slip"]-h/3)
+            if c["slip"] and demand>0:
+                reasons.add("slip")
+        scrub = min(36.,loss)+(min(6.,.6*v) if off else 0.)
+        v1 = clamp(v+h*(force-resist-scrub),0.,96.)
+        if route is not None:
+            route.peak = max(route.peak,v,v1)
+        if v1<1e-10:
+            v1 = 0.
+        throttle = max(0.,force)/max(.01,thrust)
+        gas += throttle
+        pressure += max(0.,-force)/braking
+        drag_loss += resist
+        scrub_loss += scrub
+        used = deployment*throttle*h
+        recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
+        c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
+        work += kw*throttle*h
+        electric += used
+        recovery += recovered
+        side1 = clamp(side1*v1/v,-v1,v1) if v else 0.
+        lateral_step = .5*(side+side1)*h
+        left += lateral_step
+        dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
+        v,side = v1,side1
+
+    if "slip" in reasons:
+        reasons.discard("traction_recovery")
+    suspension.publish(c)
+    attitude(c)
+    forces = TyreWork(tuple(loads),(slide_f,slide_r),lateral_work,braking_work,drive_work)
+    trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pressure/SUBSTEPS,4),
+                 brake_n=round(braking_work*mass),resist=round(drag_loss/SUBSTEPS,4),
+                 scrub=round(scrub_loss/SUBSTEPS,4))
+    if pressure and target<c["v"]:
+        reasons.add("driver" if route is None else "pit_brake")
+    if machine:
+        c.update(power_kw=work/dt,derate=derate,temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))
+    c.update(lateral_v=side,ay=ay,line_target=offset,slip_front=slide_f,slip_rear=slide_r,
+             boost=round(c["energy_kj"]/(normal*dt),5),regen_kw=recovery/dt,
+             deployment_kw=electric/dt,overtake=bool(electric and c["attack_ticks"]))
+    return Motion(v,left,dist,slide,int(electric>0)),forces
+
+
+class PhysicsEngine:
+    def __init__(self, game):
+        self.game = game
+        self.parking = {}
+        self.parked = []
+        game.rubber = [Tyres(2) for _ in game.cars]
+        for c,t in zip(game.cars,game.rubber):
+            attitude(c)
+            if not game.multi and c.get("wear"):
+                t.life = [1-c["wear"]]*4
+                t.refresh()
+
+    def step(self, orders, previous, active, traces, dt):
+        g = self.game
+        rc = g.control
+        if rc:
+            rc.begin(previous,active)
+        states, moves, work = {}, {}, {}
+        # 所有自由轨迹从同一快照出发。 Predict every free path before resolving any contact.
+        for i in active:
+            c = states[i] = g.cars[i].copy()
+            cmd = orders.get(i,{})
+            draft,boost = control(g,i,previous,active,cmd.get("v",0.),cmd.get("boost"),False,c)
+            moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i])
+        events = []
+        transitions = g.ghost_times(active,moves,previous) if rc and g.current_physics else None
+        contacts = Contacts(rc,events,transitions) if rc else None
+        bounds = {i:self.constrain(previous[i],states[i],moves[i],traces[i]) for i in active}
+        if contacts:
+            contacts.sides(moves,traces,states,bounds)
+        for pos,i in enumerate(active):
+            ds = self.commit(i,previous[i],states[i],moves[i],work[i],contacts,active[:pos],traces,dt)
+            if transitions and ds!=moves[i].distance:
+                # 受阻可能取消本步冲线，后车须使用实际轨迹。 A blocked leader may no longer cross this tick.
+                moves[i].distance = ds
+                transitions = contacts.ghost_at = g.ghost_times(active,moves,previous)
+        for event in events:
+            rc.contact(*event)
+        if g.multi:
+            g.complete_tick(previous,False,traces)
+        if rc:
+            rc.review(traces)
+        for i,c in enumerate(g.cars):
+            if getattr(g,"current_physics",False) and not running(c):
+                c["ghost"] = True
+                if not running(previous[i]) and i not in self.parking:
+                    c.update(straight=False,attack_ticks=0,overtake=False,deployment_kw=0.,regen_kw=0.,ax=0.)
+                    if "power_kw" in c:
+                        c["power_kw"] = 0.
+                if c["finish"] is not None:
+                    if previous[i]["finish"] is None:
+                        self.parking[i] = g.turn
+                    elif i in self.parking:
+                        self.park(i,traces[i],dt)
+                    continue
+            if not running(c) or not c["v"]:
+                c["v"] = 0.
+                reset(c,g.suspensions[i])
+
+    def constrain(self,old,c,motion,trace):
+        g = self.game
+        s = old["s"]
+        span = range(floor(s/g.ds),ceil((s+motion.distance)/g.ds)+1)
+        lo = -min(g.right_walls[j%len(g.rows)] for j in span)
+        hi = min(g.walls[j%len(g.rows)] for j in span)
+        if old.get("lane","TRACK")!="TRACK":
+            lo,hi = pit.walls(g,old,motion.distance,lo,hi)
+        if not lo<=motion.left<=hi:
+            motion.left = clamp(motion.left,lo,hi)
+            trace["reasons"].update(("wall","edge"))
+            trace["impact_mps"] = abs(c["lateral_v"])
+        return lo,hi
+
+    def impact(self,i,c,v,trace):
+        normal = trace["impact_mps"]
+        c["slip"] = max(c["slip"],min(1.,normal/4.))
+        if self.game.progressive_grip:
+            c["wall_slip"] = max(c.get("wall_slip",0.),min(1.,normal/4.))
+        trace["impact_mps"] = round(normal,3)
+        c["aero_damage"] = min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
+        reset(c,self.game.suspensions[i])
+        return max(0.,sqrt(max(0.,v*v-normal**2))-.4*normal)
+
+    def commit(self,i,old,c,motion,work,contacts,front,traces,dt):
+        g = self.game
+        trace = traces[i]
+        reasons = trace["reasons"]
+        s = old["s"]
+        v,left,ds = motion.speed,motion.left,motion.distance
+        if motion.slide or "wall" in reasons:
+            c["slides"] += 1
+        if "wall" in reasons:
+            if contacts:
+                contacts.report(i,None,s,"wall",trace["impact_mps"])
+            v = self.impact(i,c,v,trace)
+        if contacts:
+            speed,left,ds = contacts.resolve(i,front,v,left,ds,traces)
+            if speed<v:
+                for key in ("lateral_v","yaw_rate","fy_front","fy_rear"):
+                    c[key] *= speed/v
+                v = speed
+        if abs(left)-.94>g.rows[g.index(s+ds)][7]:
+            reasons.add("track_limits")
+        count = g._crossings(c,ds,left)
+        if count is None:
+            reasons.add("gate")
+            c["misses"] += 1
+            ds,v,left = 0.,0.,old["left"]
+        else:
+            c["passed"] = count
+        c.update(v=v,left=left)
+        self.publish(i,old,c,motion,work,ds,trace,dt)
+        c = g.cars[i]
+        if g.multi:
+            g.check_entry(i,ds,old["v"])
+            if c["lane"]=="IN":
+                c.update(straight=False,attack_ticks=0,overtake=False)
+            g.peak[i] = max(g.peak[i],v)
+        g.advance(i,ds)
+        return ds
+
+    def publish(self,i,old,c,motion,work,ds,trace,dt):
+        g = self.game
+        v,reasons = c["v"],trace["reasons"]
+        travel = settle(c,old,ds,g.rows[g.index(old["s"])][8],dt)
+        # 轮胎按碰撞前实际做功结算一次。 Charge tyre work once, independently of impact resets.
+        t = g.rubber[i]
+        scrub = g.machines[i].scrub if g.machines else 1.
+        t.update(travel,motion.speed,0.,0.,work.slip,motion.boost,scrub,getattr(g,"scale",1.),
+                 work.loads,forces=work,progressive=g.progressive_grip)
+        if "wall" in reasons or "contact" in reasons or not v:
+            trace.update(tyre_slip=list(work.slip),tyre_load=[round(x,2) for x in work.loads])
+        if g.multi or g.machines:
+            c["wear"] = min(1. if g.multi else .12,1-min(t.life))
+        if "line_target" not in c:
+            g.cars[i].pop("line_target",None)
+        g.cars[i].update(c)
+
+    def park(self,i,trace,dt):
+        g = self.game
+        old = g.cars[i]
+        c = old.copy()
+        c.update(straight=False,attack_ticks=0,overtake=False)
+        # 靠向维修区对侧，留出路宽收窄的余量。 Aim away from the pit exit, allowing for a narrowing.
+        side = -getattr(g,"side",-1)
+        edge = min(g.bounds[g.index(c["s"]+d)] for d in range(0,25,3))-.65
+        near = side*c["left"]>=edge-.35
+        # 幽灵车共用路肩，驶过已占用的停车位置。 Roll past occupied shoulder positions.
+        along = c["s"]%g.length
+        clear = all(not -11.<along-x<6.5 for x in self.parked)
+        timeout = g.turn-self.parking[i]>110+12*len(self.parked)
+        target = 0. if (near and clear) or timeout else 10.
+        command = dict(v=target,left=side*edge)
+        route = None
+        if c.get("lane","TRACK")!="TRACK":
+            # 在维修区冲线的赛车留在隔离带内。 Finish in the pit lane without crossing the divider.
+            route = pit.Route(g,i)
+            route.start = route.end = pit.offset(g)
+            target = command["v"] = 0.
+        motion,work = integrate(g,i,c,command,0.,False,dt,trace,route)
+        speed = motion.speed
+        self.constrain(old,c,motion,trace)
+        if "wall" in trace["reasons"]:
+            speed = self.impact(i,c,speed,trace)
+        c.update(v=speed,left=motion.left,s=old["s"]+motion.distance)
+        trace["reasons"].discard("driver")
+        trace["reasons"].add("cooldown")
+        self.publish(i,old,c,motion,work,motion.distance,trace,dt)
+        if not speed and not target:
+            self.parked.append(c["s"]%g.length)
+            reset(g.cars[i],g.suspensions[i])
+            del self.parking[i]
+
+    def pit_step(self,i,trace,dt):
+        g = self.game
+        old = g.cars[i]
+        c = old.copy()
+        c.update(straight=False,attack_ticks=0,overtake=False)
+        route = pit.Route(g,i)
+        command = route.command(c,dt)
+        trace["reasons"].add("pit")
+        trace["pit_target"] = round(command["v"],4)
+        motion,work = integrate(g,i,c,command,0.,False,dt,trace,route)
+        self.constrain(old,c,motion,trace)
+        speed = self.impact(i,c,motion.speed,trace) if "wall" in trace["reasons"] else motion.speed
+        c.update(v=speed,left=motion.left)
+        if motion.slide:
+            c["slides"] += 1
+        self.publish(i,old,c,motion,work,motion.distance,trace,dt)
+        g.advance(i,motion.distance)
+        return route.peak

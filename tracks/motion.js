@@ -4,8 +4,8 @@ const {clamp,lerp}=T.MathUtils
 
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
-export function pitGhost(car,physics,lane){
-  const active=(physics==='grip-3'||physics==='grip-4')&&['IN','SERVICE','OUT'].includes(lane)
+export function pitGhost(car,physics,lane,ghost=false){
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -52,7 +52,7 @@ export function releaseCar(car){
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }
 
-export function rig(car){
+export function rig(car,design){
   const get=name=>car.getObjectByName(name)
   car.parts={
     body:get('BODY'),steering:get('STEER_BASE'),
@@ -60,6 +60,17 @@ export function rig(car){
     wings:['WING_REAR_1','WING_REAR_2','FRONTWINGMOVING_FL_1','FRONTWINGMOVING_FL_2',
       'FRONTWINGMOVING_FR_1','FRONTWINGMOVING_FR_2'].map(get)
   }
+  if(design){
+    car.parts.body.position.y=design.suspension.ride_height-.04
+    car.parts.wings.forEach((part,j)=>{
+      const front=j>=2,wing=front?design.front_wing:design.rear_wing
+      const scale=wing.width/(front?1.8:1)
+      part.position.x*=scale
+      part.scale.set(scale,1,wing.chord/(front?.28:.36))
+      part.userData.trim=T.MathUtils.degToRad(wing.angle-(front?18:24))
+    })
+  }
+  car.parts.ride=car.parts.body.position.y
 }
 
 // 有界 Hermite 插值让停车和起步时的速度连续。 Limit tangents to prevent overshoot at a stop.
@@ -78,6 +89,9 @@ export function motion(a,b,seconds,t){
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
+          heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
+          stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
+          yaw:a.yaw===undefined?null:k('yaw'),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
 
@@ -86,24 +100,35 @@ export function place(car,point,state){
   const {speed,side,travel,ax,ay,wing}=state
   const normal=forward.clone().cross(left)
   const steer=state.steer??Math.atan(3.4*curve)
-  const yaw=Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer
+  const yaw=state.yaw??(Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer)
   car.position.copy(p).addScaledVector(normal,.019)
   car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
   car.rotateY(yaw)
   const parts=car.parts
-  parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
-  parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
+  if(state.heave!=null){
+    parts.body.position.y=parts.ride-state.heave
+    parts.body.rotation.x=state.pitch
+    parts.body.rotation.z=state.roll
+  }else if(state.stroke){
+    const [fl,fr,rl,rr]=state.stroke
+    parts.body.position.y=parts.ride-(fl+fr+rl+rr)/4
+    parts.body.rotation.x=Math.atan((fl+fr-rl-rr)/6.8)
+    parts.body.rotation.z=Math.atan((fr+rr-fl-rl)/3.24)
+  }else{
+    parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
+    parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
+  }
   parts.steering.rotation.z=steer*7
   parts.wheels.forEach((wheel,j)=>{
     const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
     wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
   })
-  parts.wings.forEach((part,j)=>part.rotation.x=wing*(j<2?-.27:-.14))
+  parts.wings.forEach((part,j)=>part.rotation.x=(part.userData.trim??0)+wing*(j<2?-.27:-.14))
 }
 
 export function powerStatus(c){
   if(c.attack_ticks===undefined)return null
-  const percent=clamp(Math.round(c.energy_kj/8),0,100)
+  const percent=c.energy_kj>=800?100:clamp(Math.round(c.energy_kj/8),0,99)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
   const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
@@ -111,7 +136,7 @@ export function powerStatus(c){
 }
 
 const causes={
-  contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
+  traction_recovery:'牵引恢复',cooldown:'冲线靠边',pit_brake:'维修区制动',contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
   guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
   driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
   traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'
@@ -157,11 +182,20 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty){
   penalty.hidden=!alerts.length
 }
 
+export function interventions(trace){
+  // 正常滚动也有轮胎损耗。 Scrub work alone does not imply sliding.
+  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
+  if(trace?.kerb)labels.push('压路肩')
+  return labels
+}
+
 export function showTelemetry(frame,seat){
   const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
   const set=(id,value)=>{document.getElementById(id).textContent=value}
   const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
-  set('target','目标 '+target+' km/h')
+  set('target',Number.isFinite(trace?.pit_target)?'通道目标 '+Math.round(trace.pit_target*3.6)+' km/h':Number.isFinite(action?.pedal)?
+    (action.pedal<0?'制动请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
+    '目标 '+target+' km/h')
   for(const key of ['throttle','brake']){
     const meter=document.getElementById(key),value=trace?.[key]
     const pct=Number.isFinite(value)?Math.round(clamp(value,0,1)*100)+'%':'—'
@@ -170,15 +204,26 @@ export function showTelemetry(frame,seat){
   }
   const side=x=>Number.isFinite(x)?(Math.abs(x)<.05?'0.0':(x<0?'右':'左')+Math.abs(x).toFixed(1)):'—'
   set('offset','走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
+  const loads=document.getElementById('loads')
+  loads.hidden=!car.wheel_load
+  if(car.wheel_load){
+    const [fl,fr,rl,rr]=car.wheel_load
+    const pct=Math.round((fl+fr)*100/(fl+fr+rl+rr))
+    set('steering','前轮 '+(car.steer*180/Math.PI).toFixed(2)+'°')
+    set('balance','前轴 '+pct+'%')
+    loads.style.setProperty('--front',pct+'%')
+    for(const [j,cell] of [...loads.querySelectorAll('b')].entries())
+      cell.textContent=(car.wheel_load[j]/1000).toFixed(2)
+  }
   set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
-  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
-  if(trace?.scrub>0)labels.push('擦滑')
-  if(trace?.kerb)labels.push('压路肩')
+  const labels=interventions(trace)
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
 export function defaultDriver(replay){
   if(replay.humans)return 0
+  const requested=new URLSearchParams(globalThis.location?.search).get('driver')
+  if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
 }

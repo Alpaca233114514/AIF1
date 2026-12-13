@@ -9,10 +9,9 @@ here = Path(__file__).resolve().parent
 tracks = here.parents[1] / "tracks"
 sys.path.insert(0, str(tracks))
 
-import game
 import verify
 from arena import core
-from grand_prix import GrandPrix, LANES
+from grand_prix import GrandPrix
 from gp_probe import showcase_grid
 from workshop import PRESETS
 
@@ -20,10 +19,6 @@ from workshop import PRESETS
 def main():
     modern = len(sys.argv)>1
     target = Path(sys.argv[1]) if modern else here / "baku.json.gz"
-    # 仅在演示子进程内扩展赛道。 The exhibition never updates the race catalog.
-    game.ROOT = here
-    game.IDS = verify.IDS = ("baku",)
-    LANES["baku"] = (-245, 246, 24, 1, 80)
     if target.exists():
         with gzip.open(target, "rt", encoding="utf-8") as f:
             print(verify.verify(json.load(f)), "ticks reproduced")
@@ -35,7 +30,7 @@ def main():
         names = ["Attack", "Pace", "Starter", "Reserve"]
         grid = [PRESETS[i % len(PRESETS)] for i in range(len(names))]
     commands = [core.command_for(tracks / "drivers" / d, tracks.parent / "tmp" / "baku-build") for d in drivers]
-    race = partial(GrandPrix, mode="short", legacy_six=not modern, designs=grid)
+    race = partial(GrandPrix, track="baku", mode="short", legacy_six=not modern, designs=grid)
     result, replay = core.run_match(race, commands, names, 0)
     print(verify.verify(replay), "ticks reproduced")
     print([(name, car["completed"], car["finish"]) for name, car in zip(names, result["stats"]["cars"])])

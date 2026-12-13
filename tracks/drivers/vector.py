@@ -1,4 +1,4 @@
-"""Vector, a standalone grip-4 driver for sprint and multi-lap races."""
+"""Vector, a standalone driver for sprint and multi-lap races."""
 import json
 from math import floor, sqrt, tanh
 import sys
@@ -33,6 +33,10 @@ class Vector:
         self.caution = 96.
         self.previous = {}
         self.passing = {}
+        if "wheel_load" in obs["car"]:
+            # 拖刹时后轮卸载，预留入弯余量。 Leave rear grip in reserve during trail braking.
+            self.pace = .987
+            self.braking = .89
         if "total_laps" not in obs:
             self.pace += .015
             self.braking += .03
@@ -155,7 +159,11 @@ class Vector:
             return 0
         if not c["stops"] and obs["lap"] >= round(.41 * obs["total_laps"]):
             return 3
-        if c["wear"] > .87:
+        # 进站窗口前估算能否再跑一圈。 Project wear through the following lap.
+        distance = c["tyres"]["distance"]
+        rate = c["wear"]/max(distance,obs["length"])
+        next_entry = c["pit"]["entry_distance"]+obs["length"]
+        if c["wear"] > .87 or (next_entry < obs["length"]+250 and c["wear"]+rate*next_entry > .96):
             for i, name in ((3, "HARD"), (2, "MEDIUM"), (1, "SOFT")):
                 if c["available_sets"][name]:
                     return i
@@ -167,8 +175,8 @@ class Vector:
         if c.get("lane", "TRACK") != "TRACK" or c["finish"] is not None:
             return dict(v=0., left=0., boost=0, pit=0)
         p = c["s"] / self.ds
-        if "tyres" in c:
-            grip = obs["brake"] / min(46., 20 + .0045 * speed**2)
+        if "tyres" in c or "physics" in obs:
+            grip = obs.get("brake_grip",obs["brake"] / min(46., 20 + .0045 * speed**2))
         else:
             grip = (1 - c.get("wear", 0.))**2
         grip *= 1 - .32 * c.get("aero_damage", 0.)

@@ -11,11 +11,13 @@ from gp_probe import run
 def main():
     parser = argparse.ArgumentParser()
     quality = parser.add_mutually_exclusive_group()
+    quality.add_argument("--standard",action="store_true",help="build the legacy four-circuit page")
     quality.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
     quality.add_argument("--uhd", action="store_true", help="build the five-circuit UHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    args.uhd = not (args.hd or args.standard)
     project = ROOT.parent
     folder = project / "circuit-hd" if args.hd or args.uhd else ROOT
     default = project / "AIF1-UHD.html" if args.uhd else (

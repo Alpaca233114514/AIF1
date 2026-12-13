@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,marker} from 'hud'
+import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap} from 'hud'
 import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
@@ -77,8 +77,9 @@ function keys(i){
   const value=j=>pad.buttons[j]?.value||0
   const dead=(v,d)=>Math.min(1,Math.max(0,(v-d)/(1-d)))
   const x=pad.axes[0]||0
-  return {gas:gas?1:dead(value(7),.04), brake:brake?1:dead(value(6),.04),
-          left:left||value(14)>.5?1:dead(-x,.14),right:right||value(15)>.5?1:dead(x,.14),
+  const digital=left||right||value(14)>.5||value(15)>.5
+  return {gas:gas?1:dead(value(7),.04), brake:brake||dead(value(6),.04),
+          left:digital?left||value(14)>.5:dead(-x,.10),right:digital?right||value(15)>.5:dead(x,.10),
           boost:boost||value(0)>.5}
 }
 function disconnect(index){
@@ -164,7 +165,7 @@ const group=new T.Group()
 scene.add(group)
 const map=$('#map'),ctx=map.getContext('2d'),mini=document.createElement('canvas')
 mini.width=map.width;mini.height=map.height
-let toMap
+let toMap,carColors
 function section(t,s){
   return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
 }
@@ -265,9 +266,10 @@ async function choose(id,custom){
     $(key).href=next.downloads[i];$(key).download=id+(i?'.json':'.glb')
   }
   for(const car of vehicles)releaseCar(car)
-  for(const dot of dots){dot.geometry.dispose();dot.material.dispose()}
+  for(const dot of dots){dot.material.map.dispose();dot.material.dispose()}
   group.clear();vehicles.length=0;dots.length=0
   $('#driver').replaceChildren()
+  carColors=gridColors(replay.names)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const j=['Attack','Pace','Cruise'].indexOf(name)
@@ -279,10 +281,9 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
-    const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
-    dot.renderOrder=4+i
+    const dot=mapDot(carColors[i])
     dots.push(dot)
     group.add(dot,car)
   })
@@ -448,30 +449,28 @@ function render(){
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
   const gp=!!replay.header.mode
-  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
+  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
   if(gp)showStrategy(a[focus],focus,from)
   const views=[]
-  ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
+  let nextGate
   for(const [i,car] of vehicles.entries()){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
     if(car.stripes){
       car.stripes.color.set(compoundColor[a[i].compound])
-      pitGhost(car,replay.header.physics,a[i].lane)
     }
+    pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
     place(car,point,state)
     const chosen=i===focus
-    car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
-    const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
+    car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
+    const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
-    dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
-    dot.material.color.setHex(chosen?0xffffff:0x14161d)
-    dot.renderOrder=chosen?40:6
+    selectDot(dot,chosen,ctrl.getDistance(),car,cam)
     if(following(mode)&&(split?i<2:chosen)){
       views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
     }
@@ -512,11 +511,11 @@ function render(){
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
       $('#checkpoint').classList.toggle('missed',missed)
-      if(gate)marker(ctx,toMap(pose(track,gate.s).p),'#ffcd60',8)
-    }else if(car.visible)marker(ctx,toMap(p),'#fff',8)
+      if(gate)nextGate=pose(track,gate.s).p
+    }
   }
   if(views.length){
-    marker(ctx,toMap(vehicles[focus].position),'#47ffcd',14)
+    drawMinimap(ctx,mini,toMap,vehicles,dots,focus,nextGate)
     const width=innerWidth/views.length
     web.setScissorTest(split)
     views.forEach(([eye,target,s],i)=>{
@@ -543,7 +542,8 @@ function loop(t){
   if(live)pollPads()
   if(playing&&live){
     if(!pending&&t>=nextTick){
-      nextTick=t+replay.header.dt*1000
+      const step=replay.header.dt*1000
+      nextTick=Math.max(nextTick+step,t+.75*step)
       tick()
     }
     now=Math.min(duration,now+Math.max(0,t-last)*.001)

@@ -75,14 +75,26 @@ class SportingTests(unittest.TestCase):
         for side in (-1,1):
             g=Game(2,0)
             a,b=g.cars
-            a.update(s=120.,left=2.*side,v=30.)
-            b.update(s=120.,left=0.,v=30.)
+            a.update(s=120.,left=2.*side,v=35.)
+            b.update(s=120.,left=0.,v=35.)
             for tick in range(22):
-                g.step({0:dict(v=30,left=0),1:dict(v=30,left=0)})
-                self.assertEqual(a["penalty_s"],0 if tick<9 else 5)
+                g.step({0:dict(v=35,left=1.3*side),1:dict(v=35,left=0)})
+                self.assertEqual(g.control.squeeze_ticks.get((0,1),0),max(0,tick-1))
+                self.assertEqual(a["penalty_s"],0 if tick<11 else 5)
                 self.assertEqual(b["penalty_s"],0)
                 self.assertFalse(g.control.yellow)
             self.assertEqual(a["reason"],"squeeze")
+
+    def test_sliding_contact_is_not_sustained_squeeze(self):
+        g=Game(2,0)
+        a,b=g.cars
+        a.update(s=120.,left=2.,v=30.)
+        b.update(s=120.,left=0.,v=30.)
+        for _ in range(15):
+            f=g.step({0:dict(v=30,left=0),1:dict(v=30,left=0)})
+        self.assertIn("contact",f["telemetry"][0]["reasons"])
+        self.assertGreater(a["slides"],0)
+        self.assertEqual(g.control.penalties,[])
 
     def test_mutual_contact_and_interrupted_squeeze_are_inconclusive(self):
         g=Game(2,0)
