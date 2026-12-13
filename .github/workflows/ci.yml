@@ -60,3 +60,13 @@ jobs:
           npm run build:race
           npm run test:studio
           node tracks/test-view.mjs AIF1-Tracks-12L.html
+      - name: Share the tested offline replay
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: AIF1-Replay
+          path: |
+            AIF1-Tracks-12L.html
+            LICENSE
+          if-no-files-found: error
+          retention-days: 30

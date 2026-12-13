@@ -4,6 +4,12 @@
 
 ## 快速试跑
 
+### 只看比赛
+
+登录 GitHub，进入 [main 分支的构建记录](https://github.com/Alpaca233114514/AIF1/actions/workflows/ci.yml?query=branch%3Amain)，打开最近一次成功的运行，在页面底部的 Artifacts 下载 `AIF1-Replay`（保留 30 天）。解压后用 Chrome 或 Edge 打开 `AIF1-Tracks-12L.html`，可离线切换四站、选车和跟车。将 HTML 放到源码根目录并安装 Python 3.10+ 后，Windows 用户还可以用 [AIF1-Play.cmd](AIF1-Play.cmd) 进入实时驾驶。
+
+### 自己跑一场
+
 [下载源码 ZIP](https://github.com/Alpaca233114514/AIF1/archive/refs/heads/main.zip) 并解压，或在终端运行以下命令。只需 Python 3.10+ 标准库，无需安装其他依赖。车手在本机执行，请只运行可信的程序和账本。
 
 ```sh
@@ -16,7 +22,7 @@ Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `pyt
 
 ![上海站 HD 跟车视角，左上角为排名，右下角为轮胎和进站信息](docs/shanghai.jpg)
 
-## 先跑一场
+## 自选赛道和赛制
 
 在项目根目录运行以下命令，可指定赛道和赛制。
 
