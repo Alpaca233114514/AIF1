@@ -8,6 +8,8 @@ class RacingLine:
         rows=obs["layout"]
         n=len(rows)
         self.ds=ds=obs["length"]/n
+        self.caution="GREEN"
+        self.caution_speed=96.
         def smooth(values,radius):
             window=sum(values[-radius:])+sum(values[:radius+1])
             result=[]
@@ -91,10 +93,26 @@ def race_line(obs, factor, plan=None):
                    for j,limit in enumerate(obs["limits"]))
     if c.get("lane","TRACK")!="TRACK":
         return 0.,0.,0
+    if "race_flag" in c:
+        if c.get("vsc_reference") is not None:
+            safe=min(safe,max(0.,c["vsc_reference"]+min(0.,c["vsc_delta"]*10)-1))
+        if plan and plan.caution!=c["race_flag"]:
+            plan.caution=c["race_flag"]
+            plan.caution_speed=max(8.,speed*(.65 if plan.caution=="DOUBLE_YELLOW" else .90))
+        if c["race_flag"]!="GREEN":
+            safe=min(safe,30 if c["race_flag"]=="DOUBLE_YELLOW" else 45)
+            if plan:
+                safe=min(safe,plan.caution_speed)
+        if "pit" in c and c["pit"]["requested"] and obs["lap"]<obs["total_laps"]:
+            d=c["pit"]["entry_distance"]
+            if d>0:
+                safe=min(safe,math.sqrt((c["pit"]["speed_limit"]-.1)**2+32*grip*max(0.,d-10)))
+                if d<125:
+                    line=obs["pit_side"]*min(3.,room)
     lower,upper = -room,room
     attack = False
     for i,other in enumerate(obs["cars"]):
-        if (i==obs["seat"] or other["finish"] is not None or other.get("flag")=="BLACK"
+        if (i==obs["seat"] or other["finish"] is not None or other.get("flag") in ("BLACK","RETIRED")
                 or other.get("lane","TRACK")!="TRACK"):
             continue
         gap = other["s"]-c["s"]
@@ -120,6 +138,9 @@ def race_line(obs, factor, plan=None):
         line = c["left"]
     if c["s"] < 22:
         line = c["left"]
+    if c.get("blue_for") is not None and abs(obs["curvature"])<.003:
+        line=max(lower,min(upper,c["left"]))
+        safe=min(safe,max(12.,obs["cars"][c["blue_for"]]["v"]-5))
     deploy = (attack or c["attack_ticks"] or factor>.95 and c["energy_kj"]>230)
     boost = int(deploy and safe>speed+3 and (speed<76 or c["attack_ticks"]>0))
     return min(96.,safe),max(-room,min(room,line)),boost

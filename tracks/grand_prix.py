@@ -4,6 +4,7 @@ import dynamics
 from arena import budget
 from game import Game, DT, MARGIN, PHYSICS
 from race_control import RaceControl, running, adjusted_time, VSC_SPEED
+from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
@@ -33,7 +34,8 @@ class GrandPrix(Game):
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
-        self.control = self.control or RaceControl(self.cars,self.machines,penalties=penalties and not self.classic)
+        self.control = self.control or (SportingControl(self,penalties) if self.sporting else
+                                        RaceControl(self.cars,self.machines,penalties=penalties and not self.classic))
         self.control.circuit = self.length
         key = self.track["id"]
         full = int((260000 if key=="monaco" else 290000)//self.length)+1
@@ -44,7 +46,7 @@ class GrandPrix(Game):
         self.max_ticks = 75000 if mode=="gp" else 2500*self.laps
         self.match_ms = budget.policy(mode=mode)["match_ms"]
         self.entry,self.exit,first,self.side,speed = LANES.get(key,(-220,250,-135,-1,80))
-        if self.physics == PHYSICS:
+        if self.kerbs:
             self.set_kerbs((self.entry,self.exit))
         self.boxes = [first+9*i for i in range(n)]
         if self.checkpoints[-1]["s"]>=self.length+self.entry or self.exit>=self.checkpoints[0]["s"]:
@@ -127,7 +129,10 @@ class GrandPrix(Game):
         if c["lane"]!="TRACK":
             state["lane_offset"],state["left"] = c["left"],0.
         obs.update(car=state,mode=self.mode,total_laps=self.laps,lap=c["lap"],wear_scale=self.scale,
+                   **(dict(pit_side=self.side) if self.sporting else {}),
                    match_ms=self.match_ms,hot_start=self.carry is not None,brake=(32 if self.classic else dynamics.brake_limit(c["v"]))*t.brake)
+        if self.sporting:
+            state["pit"]["serving"]=p.get("serving",0)
         return obs
 
     def speed_limit(self,i,span):
@@ -201,9 +206,11 @@ class GrandPrix(Game):
     def drive_step(self,i,old,ds,k,boost):
         c,p,t = self.cars[i],self.pits[i],self.rubber[i]
         line = (c["completed"]+1)*self.length
-        if (p["request"] and c["completed"]+1<self.laps and i not in self.control.incidents
+        if (p["request"] and c["completed"]+1<self.laps and (self.sporting or i not in self.control.incidents)
                 and c["s"]<line+self.entry<=c["s"]+ds):
             c["lane"] = "IN"
+            if self.sporting and c["v"]>self.cap+.01:
+                self.control.warn(i,c,"pit_speed")
             p.update(line=line,start=c["left"],release=False)
             if not self.classic:
                 p["turn_in"] = c["s"]+ds-line
@@ -235,6 +242,11 @@ class GrandPrix(Game):
             if self.recovery:
                 c["slip"] = max(0.,c["slip"]-DT/3)
         if c["lane"]=="SERVICE":
+            if self.sporting and p.get("serving",0):
+                p["serving"]-=1
+                if not p["serving"]:
+                    c["penalty_s"]=0
+                return
             p["wait"] -= 1
             if not p["wait"]:
                 self.fit(i,p["request"])
@@ -249,7 +261,7 @@ class GrandPrix(Game):
             cap = min(cap,VSC_SPEED)
         room = max(0.,goal-x)
         # 仅旧回放在维修区排队。 Ghost pit traffic still yields to cars on track at release.
-        if self.physics != PHYSICS:
+        if not self.kerbs:
             for j,other in enumerate(self.cars):
                 if i==j or other["lane"]=="TRACK" or not running(other):
                     continue
@@ -307,6 +319,8 @@ class GrandPrix(Game):
             if inbound:
                 c.update(v=0.,lane="SERVICE")
                 p["wait"] = self.service
+                if self.sporting and c.get("penalty_s"):
+                    p["serving"]=round(c["penalty_s"]/DT)
             elif not self.classic:
                 p["release"] = waiting
                 if not waiting:
@@ -331,7 +345,7 @@ class GrandPrix(Game):
     def complete_tick(self,previous,yellow):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]
         for i in sorted(queue,key=lambda i:self.cars[i]["s"]-self.pits[i]["line"],reverse=True):
-            self.pit_step(i,yellow or self.control.yellow)
+            self.pit_step(i,not self.sporting and (yellow or self.control.yellow))
         leader_laps = max((o["completed"] for o in self.cars if running(o)),default=0)
         for when,i in sorted(self.crossings):
             c = self.cars[i]

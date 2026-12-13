@@ -11,7 +11,7 @@ from verify import verify
 class GameTests(unittest.TestCase):
     def test_gate_coverage(self):
         for seed, turns in enumerate([16, 19, 14, 19]):
-            g = Game(1, seed)
+            g = Game(1, seed,physics="grip-3")
             self.assertEqual(len(g.checkpoints), 3*turns)
             self.assertEqual([cp["s"] for cp in g.checkpoints[1::3]], g.track["turns"])
             for i, cp in enumerate(g.checkpoints):
@@ -30,7 +30,7 @@ class GameTests(unittest.TestCase):
             self.assertGreater(g.observe(0)["nextCheckpoint"]["s"], 0)
 
     def test_missing_gate_requires_retry(self):
-        g = Game(1, 0)
+        g = Game(1, 0,physics="grip-3")
         c, cp = g.cars[0], g.checkpoints[0]
         c.update(s=cp["s"]-.45, left=g.gate_limit(cp)-.01, v=10.)
         for _ in range(2):
@@ -121,7 +121,7 @@ class GameTests(unittest.TestCase):
 
     def test_wall_riding_does_not_earn_unconfirmed_progress(self):
         for seed in range(4):
-            g = Game(2, seed)
+            g = Game(2, seed,physics="grip-3")
             orders = {0:g.decode(0, "96 9"), 1:g.decode(1, "96 -9")}
             while not g.done:
                 g.step(orders)

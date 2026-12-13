@@ -6,6 +6,7 @@ from pathlib import Path
 from arena import budget
 from constructor import Machine
 from race_control import RaceControl, running, adjusted_time, VSC_SPEED, SPRINT, CONSTRUCTOR
+from sporting import SportingControl
 
 ROOT = Path(__file__).resolve().parent
 FIRST_SEASON = ("shanghai", "monaco", "barcelona", "miami")
@@ -28,7 +29,7 @@ IDS = tuple(CIRCUITS)
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-3"
+PHYSICS = "grip-4"
 
 
 def carry_over(car):
@@ -98,14 +99,25 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
+        self.sporting = self.physics == PHYSICS
+        self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
-        if self.physics == PHYSICS:
+        if self.kerbs:
             self.set_kerbs()
+        if self.sporting:
+            runoff={"monaco":1.35,"baku":1.35,"miami":3.2,"shanghai":5.5}.get(key,7.5)
+            self.walls=[r[7]+runoff-1. for r in self.rows]
+            self.right_walls=self.walls
+            if key=="shanghai":
+                self.right_walls=self.walls.copy()
+                for j,r in enumerate(self.rows):
+                    self.right_walls[j]-=4*dynamics.clamp((75-abs(r[0]-4801))/45,0.,1.)
         self.record_telemetry = self.recovery
         self.control = None
         if n > 1 and not (legacy or ghost):
             self.rules = "constructor-3" if self.machines else "sprint-4"
-            self.control = RaceControl(self.cars, self.machines, penalties=penalties and not self.classic)
+            self.control = (SportingControl(self,penalties) if self.sporting else
+                            RaceControl(self.cars, self.machines, penalties=penalties and not self.classic))
 
         if not self.classic:
             self.rules = "constructor-4" if self.machines else "sprint-5"
@@ -143,7 +155,7 @@ class Game:
             self.bounds[i]=r[7]-MARGIN+width*steps/8
 
     def gate_limit(self,gate):
-        if self.physics != PHYSICS:
+        if not self.kerbs:
             return gate["halfWidth"]-MARGIN
         u=gate["s"]/self.ds
         p=int(u)
@@ -168,7 +180,7 @@ class Game:
                     nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=self.gate_limit(gate)) if gate else None,
                     **(dict(layout=[[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
                                     zip(self.rows,self.bounds,self.by_seat[i])])
-                       if not self.turn and self.physics==PHYSICS else {}),
+                       if not self.turn and self.kerbs else {}),
                     preview=[[r[8], r[7], r[5]] for r in ahead], gates=list(self.gates), rules=self.rules,
                     step_ms=budget.STEP_MS, first_ms=budget.FIRST_MS, match_ms=budget.MATCH_MS)
 
@@ -208,7 +220,7 @@ class Game:
                 break
             fraction = (gate["s"]-start)/distance
             crossing = c["left"]+(requested_left-c["left"])*fraction
-            if abs(crossing) > self.gate_limit(gate)+1e-9:
+            if not self.sporting and abs(crossing) > self.gate_limit(gate)+1e-9:
                 return None
             count += 1
         return count
@@ -219,7 +231,7 @@ class Game:
         # 尾流只读上一步快照，避免结算顺序影响结果。 Read drafting from the previous tick.
         previous = [c.copy() for c in self.cars] if self.multi else self.frame()["cars"]
         rc = self.control
-        yellow = rc and rc.yellow
+        yellow = not self.sporting and rc and rc.yellow
         traces = [dict(reasons=set()) for _ in self.cars]
         if rc:
             rc.turn = self.turn + 1
@@ -230,6 +242,14 @@ class Game:
                         key=lambda i: (-previous[i]["s"], previous[i]["left"]))
         if self.multi:
             active = self.prepare(active, previous, orders)
+        if self.sporting and rc:
+            rc.begin(previous,active)
+            moves={}
+            for i in active:
+                cmd=orders.get(i,{})
+                moves[i]=list(dynamics.drive(self,i,previous,active,cmd.get("v",0.),
+                    cmd.get("left",previous[i]["left"]),cmd.get("boost"),False,DT,traces[i]))
+            rc.sides(moves,traces)
         for pos, i in enumerate(active):
             c = self.cars[i]
             cmd = orders.get(i, {})
@@ -237,7 +257,7 @@ class Game:
             target = cmd.get("v", 0.)
             trace = traces[i]
             reasons = trace["reasons"]
-            if self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps:
+            if not self.sporting and self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps:
                 distance_to_lane = (c["completed"]+1)*self.length+self.entry-c["s"]
                 if distance_to_lane>0:
                     target = min(target,math.sqrt(self.transit**2+54*self.rubber[i].brake*max(0.,distance_to_lane-10)))
@@ -272,7 +292,7 @@ class Game:
                 left += max(-4*DT, min(cmd.get("left", left)-left, 4*DT))
             else:
                 offset = cmd.get("left",c["left"])
-                if self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps and distance_to_lane>0:
+                if not self.sporting and self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps and distance_to_lane>0:
                     if distance_to_lane < 125:
                         offset = self.side*min(3.,self.rows[self.index(c["s"])][7]-1.6)
                         reasons.add("pit")
@@ -280,11 +300,14 @@ class Game:
                     if cap < target:
                         reasons.add("pit")
                         target = cap
-                v,left,distance,slide,boost = dynamics.drive(
-                    self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT,trace)
+                if self.sporting and rc:
+                    v,left,distance,slide,boost=moves[i]
+                else:
+                    v,left,distance,slide,boost = dynamics.drive(
+                        self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT,trace)
                 if trace["brake"] and cmd.get("v",v) < c["v"]:
                     reasons.add("driver")
-            if rc:
+            if rc and not self.sporting:
                 proposed = left
                 allowed = rc.lateral(i, previous, active, left)
                 rc.squeeze[i] = rc.squeeze[i]+1 if abs(allowed-left) > 1e-8 else 0
@@ -306,13 +329,29 @@ class Game:
                 distance = v*DT*factor
             else:
                 span = range(math.floor(s/self.ds),math.ceil((s+distance)/self.ds)+1)
-                bound = min(self.bounds[j%len(self.rows)] for j in span)
+                edges = (self.walls if left>0 else self.right_walls) if self.sporting else self.bounds
+                bound = min(edges[j%len(self.rows)] for j in span)
                 if slide or abs(left)>bound:
                     c["slides"] += 1
             end_left = max(-bound, min(left, bound))
             if end_left != left:
                 reasons.add("edge")
-            if rc:
+            if self.sporting:
+                if end_left != left:
+                    reasons.add("wall")
+                    if rc:
+                        rc.contact(i,None,c["s"],"wall")
+                    # 护栏吸收法向动量并产生切向摩擦。 Inelastic normal impact with tangential wall friction.
+                    normal=abs(c["lateral_v"])
+                    trace["impact_mps"]=round(normal,3)
+                    c["aero_damage"]=min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
+                    v = max(0.,math.sqrt(max(0.,v*v-normal**2))-.4*normal)
+                    c["lateral_v"]=0.
+                if rc:
+                    v,end_left,distance = rc.resolve(i,active[:pos],v,end_left,distance,traces)
+                if abs(end_left)-.94>self.rows[self.index(s+distance)][7]:
+                    reasons.add("track_limits")
+            elif rc:
                 if end_left != left and rc.lateral(i, previous, active, end_left) != end_left:
                     # 收窄处不得将车挤进相邻车辆。 Wait for space at a narrowing.
                     end_left, distance, v = c["left"], 0., 0.
@@ -330,11 +369,11 @@ class Game:
                 c["wear"] = min(.12, c["wear"]+distance*self.machines[i].scrub*(1+abs(k)*v*v/18)*.000003)
             count = self._crossings(c, distance, left)
             # 持续顶墙时不能靠毫米级路宽变化挤过门。 Reject wall riding across a widening gate.
-            if (not self.classic and count and count>c["passed"] and abs(left)>bound
+            if (not self.sporting and not self.classic and count and count>c["passed"] and abs(left)>bound
                     and abs(c["left"])>=bound-.01 and abs(offset)>bound):
                 count = None
             # 路肩拓宽时也禁止靠持续越界指令过门。 No wall riding through a widening kerb.
-            if (self.physics==PHYSICS and count and count>c["passed"] and
+            if (self.physics=="grip-3" and count and count>c["passed"] and
                     abs(offset)>self.gate_limit(self.checkpoints[c["passed"]]) and
                     abs(c["left"])>=self.rows[self.index(s)][7]-MARGIN and offset*c["left"]>0):
                 count = None
@@ -344,19 +383,20 @@ class Game:
                 c["v"] = 0.
                 if not self.classic:
                     dynamics.settle(c,previous[i],0.,k,DT)
-                if rc:
+                if rc and not self.sporting:
                     rc.update(i, c, previous, False, False, True)
                 continue
             c["passed"] = count
             c["left"] = end_left
             c["v"] = v
             if not self.classic:
-                if end_left != left or (rc and allowed != proposed):
+                if end_left != left or (rc and not self.sporting and allowed != proposed):
                     c["lateral_v"] = 0.
                 dynamics.settle(c,previous[i],distance,k,DT)
             if self.multi:
                 self.drive_step(i, previous[i], distance, k, boost)
-                rc.update(i, c, previous, blocked, impact, False)
+                if not self.sporting:
+                    rc.update(i, c, previous, blocked, impact, False)
                 continue
             c["s"] = min(self.length, s+distance)
             for g in self.gates:
@@ -366,11 +406,13 @@ class Game:
                     if g == self.length and count == len(self.checkpoints) and len(c["splits"]) == 3:
                         c["finish"] = when
                         c["v"] = 0.
-            if rc:
+            if rc and not self.sporting:
                 rc.update(i, c, previous, blocked, impact, False)
         if self.multi:
             self.complete_tick(previous, yellow)
-        if rc and rc.yellow and not yellow:
+        if rc and self.sporting:
+            rc.review(traces)
+        if rc and not self.sporting and rc.yellow and not yellow:
             for i,c in enumerate(self.cars):
                 if c["v"] > VSC_SPEED:
                     traces[i]["reasons"].add("vsc")
@@ -379,7 +421,7 @@ class Game:
             for c in self.cars:
                 if not c["v"]:
                     c["lateral_v"] = 0.
-                if rc and rc.yellow:
+                if rc and not self.sporting and rc.yellow:
                     c.update(straight=False,attack_ticks=0,overtake=False)
         self.turn += 1
         self.done = self.turn >= getattr(self,"max_ticks",3000) or not any(map(running, self.cars))
@@ -392,7 +434,8 @@ class Game:
                 if old.get("lane","TRACK") != "TRACK":
                     reasons.add("pit")
                 if not running(c):
-                    reasons.add("finish" if c["finish"] is not None else "black")
+                    reasons.add("finish" if c["finish"] is not None else
+                                "retired" if c.get("flag")=="RETIRED" else "black")
                 trace["reasons"] = sorted(reasons)
             frame["telemetry"] = traces
         frame["actions"] = [dict(orders.get(i, {})) for i in range(len(self.cars))]

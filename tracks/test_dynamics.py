@@ -71,7 +71,7 @@ class DynamicsTests(unittest.TestCase):
                 self.assertAlmostEqual((old-c["v"])/DT,t["brake_n"]/800+t["resist"]+t["scrub"],delta=.001)
 
     def test_vsc_keeps_command_and_reports_intervention(self):
-        g=Game(2,0)
+        g=Game(2,0,physics="grip-3")
         g.control.minimum=3
         g.cars[0].update(s=70.,v=40.)
         frame=g.step({0:g.decode(0,"96 0")})
@@ -128,7 +128,7 @@ class DynamicsTests(unittest.TestCase):
             stopped=0
             for _ in range(500):
                 old=c.copy()
-                g.step({0:g.decode(0,"96 -3")})
+                g.step({0:g.decode(0,f"{g.cap} -3")})
                 stopped+=c["lane"]=="SERVICE"
                 self.assertLess(abs(c["left"]-old["left"]),.9)
                 self.assertLessEqual(c["v"]-old["v"],1.16)
