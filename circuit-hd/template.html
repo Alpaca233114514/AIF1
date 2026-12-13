@@ -99,6 +99,8 @@ body[data-mode=model] #shots{display:flex}
 #guide[aria-pressed=true]:after{content:"开";color:var(--lime)}
 #guide span{background:linear-gradient(90deg,#36ff9b 33%,#ffda36 33% 67%,#ff4335 67%);width:46%;height:4px;border-radius:2px}
 #guide[aria-pressed=false] span{background:#414957}
+body[data-mode=orbit] #hint{display:block}
+body[data-mode=free] :is(article,#strategy,#board){display:none!important}
 </style></head>
 <body>
 <div id="scene"></div><div id="labels"></div><div id="status" role="status">正在装载赛道…</div>
@@ -127,6 +129,6 @@ body[data-mode=model] #shots{display:flex}
 <select id="clips" aria-label="精彩片段" hidden></select>
 <select id="rate" aria-label="播放速度"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option><option>16×</option><option>64×</option></select>
 <select id="driver" aria-label="跟车对象"></select>
-<div class="group modes"><button data-mode="map">全图</button><button data-mode="model">三维</button><button data-mode="chase">跟车</button></div></footer>
+<div class="group modes"><button data-mode="map">全图</button><button data-mode="model">三维</button><button data-mode="free">赛道自由</button><button data-mode="chase">跟车</button><button data-mode="orbit">跟车自由</button></div></footer>
 <!--PACK-->
 </body></html>

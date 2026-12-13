@@ -1,0 +1,31 @@
+import {chaseView} from './camera.js'
+import {showGuide} from './motion.js'
+import {Group,Vector3 as V} from 'three'
+import assert from 'node:assert/strict'
+
+const straight=(_,s)=>({p:new V(0,0,s),forward:new V(0,0,1),left:new V(1,0,0)})
+const turn=(_,s)=>({p:new V(18*Math.sin(s/18),0,18*Math.cos(s/18)),forward:new V(Math.cos(s/18),0,-Math.sin(s/18))})
+const offset=new V(4,2,-8)
+for(const pose of [straight,turn]){
+  for(const s of [0,25,5100,13]){
+    const point=pose(null,s)
+    const [eye,target]=chaseView(pose,null,point,s)
+    assert.ok(Math.abs(eye.distanceTo(point.p)-Math.hypot(8.8,2.85))<1e-8)
+    const ray=target.clone().sub(eye).normalize()
+    assert.ok(Math.abs(ray.y+.128)<.002)
+    const [other,center]=chaseView(pose,null,point,s,offset)
+    assert.ok(Math.abs(other.distanceTo(center)-offset.length())<1e-8)
+    assert.deepEqual(point.p,pose(null,s).p)
+    assert.deepEqual(offset,new V(4,2,-8))
+  }
+}
+const circuit={root:new Group(),t:{length:100}}
+const path=Array.from({length:20},()=>[0,2])
+showGuide(circuit,straight,path,true)
+const {geometry,material}=circuit.guide
+geometry.computeBoundingBox()
+assert.ok(geometry.boundingBox.getSize(new V()).x<1)
+assert.ok(material.transparent&&!material.depthWrite&&material.opacity<=.5)
+showGuide(circuit,straight,path,false)
+assert.equal(circuit.guide.visible,false)
+console.log('Camera and racing line OK')

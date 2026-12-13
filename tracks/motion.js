@@ -1,7 +1,6 @@
 import * as T from 'three'
 
 const {clamp,lerp}=T.MathUtils
-const up=new T.Vector3(0,1,0)
 
 export function rig(car){
   const get=name=>car.getObjectByName(name)
@@ -50,15 +49,6 @@ export function place(car,point,state){
     wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
   })
   parts.wings.forEach((part,j)=>part.rotation.x=wing*(j<2?-.27:-.14))
-  return yaw
-}
-
-export function chaseView(pose,track,point,state,yaw){
-  const {p,forward,left}=point
-  const back=pose(track,state.s-9,state.left)
-  const eye=back.p.addScaledVector(up,3.3).addScaledVector(left,-3.2*yaw)
-  const target=p.clone().addScaledVector(up,1.06).addScaledVector(forward,5).addScaledVector(left,1.9*yaw)
-  return [eye,target,state.s]
 }
 
 export function powerStatus(c){
@@ -185,7 +175,6 @@ export function showGuide(circuit,pose,path,enabled){
   const track=circuit.t,ds=track.length/path.length
   const positions=[],colors=[]
   const tones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
-  const dark=new T.Color('#10212a')
   // 箭头两翼分别贴合道路，避免急弯内侧穿出路面。 Sample both wings on the curved road surface.
   for(let i=0;i<path.length;i+=2){
     const vertex=(d,x,h)=>{
@@ -194,24 +183,20 @@ export function showGuide(circuit,pose,path,enabled){
       const {p,left,forward}=pose(track,u*ds,offset+x)
       return p.addScaledVector(forward.cross(left).normalize(),h)
     }
-    for(const sign of [-1,1]){
-      for(const outline of [true,false]){
-        const pad=outline?.12:0,h=outline?.105:.12
-        const x=sign*(.78+pad)
-        const a=vertex(1.3+pad,0,h),b=vertex(.2+pad,x,h)
-        const c=vertex(-1.3-pad,x,h),d=vertex(-.2-pad,0,h)
-        const tone=outline?dark:tones[path[i][1]]
-        for(const p of [a,b,c,a,c,d]){
-          positions.push(p.x,p.y,p.z)
-          colors.push(tone.r,tone.g,tone.b)
-        }
+    const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=tones[path[i][1]]
+    for(const x of [-.48,.48]){
+      const b=vertex(.08,x,.09),c=vertex(-.58,x,.09)
+      for(const p of [a,b,c,a,c,d]){
+        positions.push(p.x,p.y,p.z)
+        colors.push(tone.r,tone.g,tone.b)
       }
     }
   }
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false})
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false,
+    transparent:true,opacity:.48,depthWrite:false,forceSinglePass:true})
   circuit.guide=new T.Mesh(geometry,material)
   circuit.root.add(circuit.guide)
 }

@@ -1,5 +1,6 @@
+import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
+import {rig,motion,place,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -12,9 +13,7 @@ const web=new T.WebGLRenderer({antialias:true,alpha:true})
 web.setPixelRatio(Math.min(2,devicePixelRatio))
 $('#scene').append(web.domElement)
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(),ctrl=new OrbitControls(cam,web.domElement)
-ctrl.maxPolarAngle=1.51
-ctrl.minDistance=6
-ctrl.zoomToCursor=true
+const camera=cameras(ctrl,cam,document.body.dataset.live==='1')
 const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
 scene.environment=env.fromScene(room,.05).texture
 env.dispose();room.dispose()
@@ -64,7 +63,7 @@ scene.add(sky)
 const uhd=document.body.dataset.quality==='uhd'?detail(T,web,scene,sun,sky):null
 function lightView(s){
   if(mode==='map')return
-  const chase=mode==='chase',center=chase?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target.clone()
+  const chase=following(mode),center=chase?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target.clone()
   const span=chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83))
   const light=sky.material.uniforms.light.value
   atlas.prepare(circuit,s,light,split)
@@ -407,12 +406,12 @@ function selectShot(i){
 function view(key){
   if(!track)return
   mode=key
-  const W=innerWidth,H=innerHeight,chase=mode==='chase',top=mode==='map'
+  const W=innerWidth,H=innerHeight,chase=following(mode),top=mode==='map'
   document.body.classList.toggle('chase',chase)
-  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
-  ctrl.enabled=!chase
+  document.querySelectorAll('button[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
+  camera.select(mode)
   web.setSize(W,H);cam.aspect=W/H/(split?2:1);cam.clearViewOffset()
-  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:61):32
+  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:W<H?68:56):mode==='free'?52:32
   cam.updateProjectionMatrix()
   sky.visible=!top
   const haze=sky.material.uniforms.haze.value.setHex(track.id==='barcelona'?0xfbe7ce:track.id==='miami'?0xc7ecff:0xd7e5f0)
@@ -423,7 +422,12 @@ function view(key){
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
-  if(!chase){
+  if(mode==='free'){
+    const car=vehicles[$('#driver').selectedIndex]
+    ctrl.target.copy(car.position)
+    cam.position.copy(ctrl.target).addScaledVector(car.getWorldDirection(new V()),-23).addScaledVector(up,12)
+    ctrl.update()
+  }else if(!chase){
     const wide=W>950&&H>600,small=!wide&&H>600
     const freeW=wide?W*.625:W*.9,freeH=H-(wide?248:small?410:148)
     const span=Math.max(size.x/freeW,(top?size.z:size.z*.71)/Math.max(freeH,H*.32))
@@ -528,7 +532,7 @@ function render(){
   const pos=idx+(tick-from)/((replay.frames[idx+1]?.turn-from)||1)
   const a=replay.frames[idx].cars,b=(replay.frames[idx+1]||replay.frames[idx]).cars
   const focus=$('#driver').selectedIndex
-  showGuide(circuit,pose,replays[track.id].guide,mode==='chase' &&
+  showGuide(circuit,pose,replays[track.id].guide,following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'))
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
@@ -554,7 +558,7 @@ function render(){
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
-    const yaw=place(car,point,state)
+    place(car,point,state)
     const chosen=i===focus
     car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
     const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
@@ -562,8 +566,8 @@ function render(){
     dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
     dot.material.color.setHex(chosen?0xffffff:0x14161d)
     dot.renderOrder=chosen?40:6
-    if(mode==='chase'&&(split?i<2:chosen)){
-      views.push(chaseView(pose,track,point,state,yaw))
+    if(following(mode)&&(split?i<2:chosen)){
+      views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
     }
     const power=powerStatus(a[i])
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
@@ -631,6 +635,7 @@ function render(){
   $('#seek').value=now
 }
 function loop(t){
+  camera.move(t)
   if(live)pollPads()
   if(playing&&live){
     if(!pending&&t>=nextTick){
@@ -650,12 +655,18 @@ function loop(t){
 }
 ctrl.addEventListener('change',()=>dirty=true)
 $('#seek').oninput=e=>{setPlay(false);now=Math.abs(+e.target.value-duration)<1e-7?duration:+e.target.value;dirty=true}
-$('#driver').onchange=()=>{view('chase')}
+$('#driver').onchange=()=>{if(mode==='orbit'||mode==='free')dirty=true;else view('chase')}
 $('#play').onclick=()=>{if(live&&finished)return;if(!live&&now>=duration)now=0;setPlay(!playing)}
 document.querySelectorAll('button[data-track]').forEach(b=>b.onclick=()=>live?restart(b.dataset.track):choose(b.dataset.track))
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
+document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
 web.domElement.ondblclick=()=>view(mode)
-window.onresize=()=>view(mode)
+window.onresize=()=>{
+  if(mode!=='free'&&mode!=='orbit')return view(mode)
+  web.setSize(innerWidth,innerHeight)
+  cam.aspect=innerWidth/innerHeight
+  cam.updateProjectionMatrix()
+  dirty=true
+}
 $('label').onkeydown=e=>{if(e.key==='Enter')$('#load').click()}
 $('#load').onchange=async e=>{
   const file=e.target.files[0]
