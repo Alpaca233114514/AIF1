@@ -70,6 +70,31 @@ export function powerStatus(c){
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
 }
 
+const causes={
+  guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
+  driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
+  traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'
+}
+
+export function showTelemetry(frame,seat){
+  const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
+  const set=(id,value)=>{document.getElementById(id).textContent=value}
+  const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
+  set('target','目标 '+target+' km/h')
+  for(const key of ['throttle','brake']){
+    const meter=document.getElementById(key),value=trace?.[key]
+    const pct=Number.isFinite(value)?Math.round(clamp(value,0,1)*100)+'%':'—'
+    meter.style.setProperty('--level',pct==='—'?'0%':pct)
+    meter.lastElementChild.textContent=pct
+  }
+  const side=x=>Number.isFinite(x)?(Math.abs(x)<.05?'0.0':(x<0?'右':'左')+Math.abs(x).toFixed(1)):'—'
+  set('offset','走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
+  set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
+  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
+  if(trace?.scrub>0)labels.push('擦滑')
+  set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
+}
+
 export function highlights(replay){
   const clips=[],lastAttack=new Map()
   const {frames,header,names}=replay

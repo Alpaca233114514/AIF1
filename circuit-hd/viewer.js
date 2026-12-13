@@ -1,5 +1,5 @@
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit} from 'motion'
+import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -570,7 +570,8 @@ function render(){
     }
     if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+'\n'+cp
     if(chosen){
-      $('#speed').textContent=Math.round(k('v')*3.6)
+      $('#speed').textContent=Math.round(a[i].v*3.6)
+      showTelemetry(replay.frames[idx],i)
       $('#energy').hidden=!power
       if(power){
         $('#energy span').textContent=power.text

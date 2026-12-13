@@ -71,13 +71,15 @@ def control(game, i, previous, active, target, request, yellow):
     return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0)
 
 
-def drive(game, i, previous, active, target, offset, request, yellow, dt):
+def drive(game, i, previous, active, target, offset, request, yellow, dt, trace):
     c = game.cars[i]
     machine = game.machines[i] if game.machines else None
     tyre = game.rubber[i] if game.multi else None
     draft, boost = control(game,i,previous,active,target,request,yellow)
     v, left, side = c["v"], c["left"], c["lateral_v"]
     dist = work = electric = recovery = ay = 0.
+    gas = pedal = drag_loss = scrub_loss = wheel_brake = 0.
+    reasons = trace["reasons"]
     slide = False
     h = dt/SUBSTEPS
     mass = machine.mass if machine else 800.
@@ -123,6 +125,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         slide |= late or off
         requested = (target-v)/h
         if late:
+            if requested > -braking:
+                reasons.add("guard" if v > guard+1.8 else "saturation")
             requested = min(requested,-braking)
         if game.recovery:
             # 错过制动点后需要重新建立抓地。 A missed braking point delays traction recovery.
@@ -131,8 +135,11 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
             else:
                 c["slip"] = max(0.,c["slip"]-h/3)
             if c["slip"]:
+                if guard*(1-.34*c["slip"]) < v+h*requested or requested > 0:
+                    reasons.add("recovery")
                 requested = min(requested,(guard*(1-.34*c["slip"])-v)/h)
         if off:
+            reasons.add("off")
             requested = min(requested, (12-v)/h)
         deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
         kw = (base_kw+deployment)*(1-derate)
@@ -145,6 +152,14 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
         v1 = clamp(v+h*(force-resist-scrub),0.,96.)
         throttle = max(0.,force)/max(.01,thrust)
+        # 按实际轮上力折算，保留同一步内先刹后加的两段。 Integrate both pedals across substeps.
+        gas += throttle
+        pedal += max(0.,-force)/braking
+        wheel_brake += max(0.,-force)*mass
+        drag_loss += resist
+        scrub_loss += scrub
+        if spare < .99 and (requested+resist > thrust*spare or requested+resist < -braking*spare):
+            reasons.add("grip")
         used = deployment*throttle*h
         recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
@@ -156,6 +171,9 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/ratio
         v,side = v1,side1
+    trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pedal/SUBSTEPS,4),
+                 brake_n=round(wheel_brake/SUBSTEPS),resist=round(drag_loss/SUBSTEPS,4),
+                 scrub=round(scrub_loss/SUBSTEPS,4))
     if machine:
         c.update(power_kw=work/dt,derate=derate,
                  temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))

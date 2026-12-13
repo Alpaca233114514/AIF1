@@ -5,6 +5,37 @@ from drivers.pace import race_line
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_wheel_telemetry(self):
+        g=Game(1,0)
+        c=g.cars[0]
+        c.update(s=70.,left=0.,v=40.)
+        for target in (96,0,40):
+            old=c["v"]
+            frame=g.step({0:g.decode(0,f"{target} 0")})
+            t=frame["telemetry"][0]
+            self.assertEqual(frame["actions"][0]["v"],target)
+            self.assertNotIn("telemetry",g.observe(0))
+            for key in ("throttle","brake"):
+                self.assertTrue(0<=t[key]<=1)
+            if target==96:
+                self.assertGreater(t["throttle"],.99)
+                self.assertEqual(t["brake_n"],0)
+            elif target==0:
+                self.assertIn("driver",t["reasons"])
+                self.assertGreater(t["brake"],.99)
+                self.assertEqual(t["throttle"],0)
+                self.assertAlmostEqual((old-c["v"])/DT,t["brake_n"]/800+t["resist"]+t["scrub"],delta=.001)
+
+    def test_vsc_keeps_command_and_reports_intervention(self):
+        g=Game(2,0)
+        g.control.minimum=3
+        g.cars[0].update(s=70.,v=40.)
+        frame=g.step({0:g.decode(0,"96 0")})
+        self.assertEqual(frame["actions"][0]["v"],96)
+        self.assertIn("vsc",frame["telemetry"][0]["reasons"])
+        self.assertNotIn("driver",frame["telemetry"][0]["reasons"])
+        self.assertEqual(g.cars[0]["v"],22)
+
     def test_steering_needs_motion(self):
         g = Game(1,0)
         c = g.cars[0]

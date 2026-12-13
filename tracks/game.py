@@ -96,6 +96,7 @@ class Game:
         self.gates = (a, a + b, self.length)
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
+        self.record_telemetry = self.recovery
         self.control = None
         if n > 1 and not (legacy or ghost):
             self.rules = "constructor-3" if self.machines else "sprint-4"
@@ -110,6 +111,7 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics="grip-2") if self.recovery else {}),
+                    **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),
                     laps=1, sectors=self.track["sectors"], axes=self.track["axes"],
@@ -190,6 +192,7 @@ class Game:
         previous = [c.copy() for c in self.cars] if self.multi else self.frame()["cars"]
         rc = self.control
         yellow = rc and rc.yellow
+        traces = [dict(reasons=set()) for _ in self.cars]
         if rc:
             rc.turn = self.turn + 1
             if rc.minimum:
@@ -204,11 +207,17 @@ class Game:
             cmd = orders.get(i, {})
             v = c["v"]
             target = cmd.get("v", 0.)
+            trace = traces[i]
+            reasons = trace["reasons"]
             if self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps:
                 distance_to_lane = (c["completed"]+1)*self.length+self.entry-c["s"]
                 if distance_to_lane>0:
                     target = min(target,math.sqrt(self.transit**2+54*self.rubber[i].brake*max(0.,distance_to_lane-10)))
+                    if target < cmd.get("v",0.):
+                        reasons.add("pit")
             if yellow:
+                if target > VSC_SPEED or v > VSC_SPEED:
+                    reasons.add("vsc")
                 target = min(target, VSC_SPEED)
             if self.classic:
                 if self.multi:
@@ -238,14 +247,22 @@ class Game:
                 if self.multi and self.pits[i]["request"] and c["completed"]+1<self.laps and distance_to_lane>0:
                     if distance_to_lane < 125:
                         offset = self.side*min(3.,self.rows[self.index(c["s"])][7]-1.6)
-                    target = min(target,math.sqrt(self.cap**2+36*max(0.,distance_to_lane-8)))
+                        reasons.add("pit")
+                    cap = math.sqrt(self.cap**2+36*max(0.,distance_to_lane-8))
+                    if cap < target:
+                        reasons.add("pit")
+                        target = cap
                 v,left,distance,slide,boost = dynamics.drive(
-                    self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT)
+                    self,i,previous,active,target,offset,cmd.get("boost"),yellow,DT,trace)
+                if trace["brake"] and cmd.get("v",v) < c["v"]:
+                    reasons.add("driver")
             if rc:
                 proposed = left
                 allowed = rc.lateral(i, previous, active, left)
                 rc.squeeze[i] = rc.squeeze[i]+1 if abs(allowed-left) > 1e-8 else 0
                 left = allowed
+                if left != proposed:
+                    reasons.add("lateral")
             s = c["s"]
             # 覆盖本步扫过的每个采样点，避免高速跳过窄弯。 Test all crossed samples.
             k = self.rows[self.index(s)][8]
@@ -265,6 +282,8 @@ class Game:
                 if slide or abs(left)>bound:
                     c["slides"] += 1
             end_left = max(-bound, min(left, bound))
+            if end_left != left:
+                reasons.add("edge")
             if rc:
                 if end_left != left and rc.lateral(i, previous, active, end_left) != end_left:
                     # 收窄处不得将车挤进相邻车辆。 Wait for space at a narrowing.
@@ -273,6 +292,7 @@ class Game:
                                          yellow or rc.yellow, DT)
                 blocked = room < distance or room <= 2*DT
                 if room < distance:
+                    reasons.add("impact" if impact else "traffic")
                     if not self.classic:
                         left = end_left = c["left"]+(end_left-c["left"])*room/distance
                         c["lateral_v"] *= room/distance
@@ -286,6 +306,7 @@ class Game:
                     and abs(c["left"])>=bound-.01 and abs(offset)>bound):
                 count = None
             if count is None:
+                reasons.add("gate")
                 c["misses"] += 1
                 c["v"] = 0.
                 if not self.classic:
@@ -317,7 +338,9 @@ class Game:
         if self.multi:
             self.complete_tick(previous, yellow)
         if rc and rc.yellow and not yellow:
-            for c in self.cars:
+            for i,c in enumerate(self.cars):
+                if c["v"] > VSC_SPEED:
+                    traces[i]["reasons"].add("vsc")
                 c["v"] = min(c["v"], VSC_SPEED)
         if not self.classic:
             for c in self.cars:
@@ -330,6 +353,15 @@ class Game:
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
         skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()
+        if self.record_telemetry and not skip:
+            for old,c,trace in zip(previous,self.cars,traces):
+                reasons = trace["reasons"]
+                if old.get("lane","TRACK") != "TRACK":
+                    reasons.add("pit")
+                if not running(c):
+                    reasons.add("finish" if c["finish"] is not None else "black")
+                trace["reasons"] = sorted(reasons)
+            frame["telemetry"] = traces
         frame["actions"] = [dict(orders.get(i, {})) for i in range(len(self.cars))]
         return frame
 

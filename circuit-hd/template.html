@@ -47,7 +47,18 @@ body.split .dash{display:block;position:fixed;bottom:112px;background:#10141be0;
 #dash0{left:3%}#dash1{left:53%}
 body.split #scene:after{content:"";position:fixed;top:0;bottom:0;left:50%;width:2px;background:#10141b}
 @media(max-width:950px){#keys{font-size:12px}#board{top:120px;font-size:11px;min-width:100px}.dash{font-size:12px!important;padding:6px!important}}
-[data-brake="1"]:after{content:"刹车";font-weight:bold;color:#ff826a;display:block;margin-top:4px}
+[data-brake="1"]:after{content:"建议刹车";font-weight:bold;color:#ff826a;display:block;margin-top:4px}
+#hud{width:292px;max-width:94vw}
+#target{margin-left:14px;font:14px monospace;color:#c9d5e3}
+#hud .pedal{display:grid;align-items:center;grid-template-columns:34px 1fr 42px;gap:6px;color:var(--tone);font:600 14px/1.6 system-ui}
+.pedal i{height:7px;background:linear-gradient(to right,var(--tone) var(--level),#414957 var(--level));border-radius:3px}
+.pedal span,#force{text-align:right;font:600 14px monospace}
+#throttle{--tone:#69efab}#brake{--tone:#ff826a}
+#hud #intervention{color:#ffda86;font:600 13px/1.5 system-ui}
+#hud #offset{font-size:13px;margin:6px 0}
+#force{float:right;margin-top:3px;color:#ff826a}
+@media(max-width:950px),(max-height:650px){#hud{width:252px;padding:7px 12px}#hud div{font-size:13px}#hud b{font-size:27px}#target{margin-left:8px;font-size:13px}}
+@media(max-height:530px){body.chase #board{display:none}#hud{max-height:calc(100vh - 126px);overflow:auto}}
 #flags{position:fixed;top:94px;left:50%;transform:translateX(-50%);max-width:92vw;text-align:center;pointer-events:none;z-index:1;font-weight:700;line-height:1.55}
 #flags div{width:max-content;max-width:100%;margin:auto;padding:6px 14px;background:#69efab;color:#0c1916;border-radius:5px}
 #flags .yellow{background:#ffda47;color:#191606}
@@ -93,7 +104,12 @@ body[data-mode=model] #shots{display:flex}
 <canvas id="map" width="440" height="300"></canvas>
 <div id="board"></div><div class="dash" id="dash0"></div><div class="dash" id="dash1"></div>
 <div id="flags"><div id="signal" hidden></div><div id="penalty" hidden></div></div>
-<div id="hud"><b id="speed"></b><em>km/h</em><div id="energy" hidden><strong></strong><span></span></div><div id="distance"></div><div id="checkpoint"></div></div>
+<div id="hud"><b id="speed"></b><em>km/h</em><span id="target"></span>
+  <div id="throttle" class="pedal">油门<i></i><span></span></div>
+  <div id="brake" class="pedal">刹车<i></i><span></span></div>
+  <span id="force"></span><div id="intervention"></div><div id="offset"></div>
+  <div id="energy" hidden><strong></strong><span></span></div><div id="distance"></div><div id="checkpoint"></div>
+</div>
 <aside id="strategy" hidden>
   <h2><span id="lap"></span><span id="compound"></span></h2>
   <div id="wheels"></div><div id="stints"></div><div id="pitinfo"></div>

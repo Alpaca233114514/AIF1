@@ -110,6 +110,9 @@ class GameTests(unittest.TestCase):
         doc = dict(names=["A"], header=game.header(), frames=frames, result=dict(game.result(), names=["A"]))
         verify(doc, expand=True)
         self.assertEqual(doc["frames"][1]["faults"], frames[1]["faults"])
+        doc["frames"][1]["telemetry"][0]["brake"] = .5
+        with self.assertRaisesRegex(ValueError,"state mismatch"):
+            verify(doc)
         doc["names"] = ["B"]
         with self.assertRaisesRegex(ValueError, "driver order"):
             verify(doc)

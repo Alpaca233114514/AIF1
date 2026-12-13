@@ -26,6 +26,8 @@ def verify(doc, expand=False):
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
+    if "telemetry" not in h:
+        g.record_telemetry = False
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")
     snapshots = iter(doc["frames"])
@@ -62,7 +64,7 @@ def verify(doc, expand=False):
         if expand and "faults" in frame:
             actual["faults"] = frame["faults"]
         if (actual["cars"] != frame["cars"] or actual.get("control") != frame.get("control")
-                or frame["turn"] != turn):
+                or actual.get("telemetry") != frame.get("telemetry") or frame["turn"] != turn):
             raise ValueError(f"state mismatch at {turn}")
     if next(snapshots,None) is not None:
         raise ValueError("extra snapshot")
