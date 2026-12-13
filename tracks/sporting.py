@@ -10,6 +10,8 @@ class SportingControl(RaceControl):
         self.game=game
         self.zones={}
         self.contacts=set()
+        self.legacy_contact_flags=False
+        self.squeeze_ticks={}
         self.vsc=False
         self.ending=0
         self.delta={}
@@ -52,10 +54,12 @@ class SportingControl(RaceControl):
         self.new[i]=dict(seat=i,s=s,start=start,length=200,double=double,reason=reason,
                          turn=self.turn,ticks=30 if not double else 10)
 
-    def contact(self,i,j,s,reason):
+    def contact(self,i,j,s,reason,normal=0.):
         pair=(i,None) if j is None else (min(i,j),max(i,j))
         if pair not in self.contacts and pair not in self.touching:
-            self.hazard(i,s,reason)
+            # 车间接触只判责，停车危险由 review 独立检查。 Judge fault separately from stopped-car hazards.
+            if self.legacy_contact_flags or (j is None and normal>=IMPACT_SPEED):
+                self.hazard(i,s,reason)
             if reason=="rear_end":
                 self.warn(i,self.game.cars[i],reason)
         self.touching.add(pair)
@@ -93,9 +97,24 @@ class SportingControl(RaceControl):
             v=min(v,after["v"] if running(after) else v)
         return v,left,ds
 
+    def squeeze_pair(self,left,right,width,moves):
+        # 只看解算前的轨迹，避免给被挤动车辆判责。 Ignore motion induced by the contact solver.
+        a,b=moves[left],moves[right]
+        if (self.legacy_contact_flags or a[1]-b[1]>=width-EPS or a[3] or b[3]
+                or min(self.previous[left]["v"],self.previous[right]["v"])<=2):
+            return None
+        dl=self.previous[left]["left"]-a[1]
+        dr=b[1]-self.previous[right]["left"]
+        if dl>=.04 and abs(dr)<.01:
+            return left,right
+        if dr>=.04 and abs(dl)<.01:
+            return right,left
+        return None
+
     def sides(self,moves,traces):
         # 并排车先各自积分，确有交叠才结算碰撞。 Test both predicted paths before constraining lateral motion.
         pairs=[]
+        candidates=[]
         for pos,i in enumerate(self.active):
             a=self.previous[i]
             for j in self.active[:pos]:
@@ -110,7 +129,11 @@ class SportingControl(RaceControl):
                     at=max(0.,abs(a["left"]-b["left"])-width)/closing
                     if abs(start+at*(moves[i][2]-moves[j][2]))>=size:
                         continue
-                pairs.append((i,j,width) if a["left"]>b["left"] else (j,i,width))
+                left,right=(i,j) if a["left"]>b["left"] else (j,i)
+                pairs.append((left,right,width))
+                candidate=self.squeeze_pair(left,right,width,moves)
+                if candidate:
+                    candidates.append(candidate)
         for _ in range(len(pairs)+1):
             changed=False
             for i,j,width in pairs:
@@ -130,6 +153,11 @@ class SportingControl(RaceControl):
                 self.contact(i,j,self.previous[i]["s"],"contact")
             if not changed:
                 break
+        self.squeeze_ticks={(i,j):self.squeeze_ticks.get((i,j),0)+1 for i,j in candidates
+                            if (min(i,j),max(i,j)) in self.touching}
+        for (i,j),ticks in self.squeeze_ticks.items():
+            if ticks==10:
+                self.warn(i,self.game.cars[i],"squeeze")
 
     def zone(self,s):
         matches=[]

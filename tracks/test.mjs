@@ -2,13 +2,24 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar} from './motion.js'
+import {pitGhost,releaseCar,sportingFlags} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
 const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
+{
+  const car={race_flag:'GREEN',strikes:0,penalty_s:0}
+  const prior={cars:[car],control:{vsc:false,incidents:[]}}
+  const signal={style:{}},penalty={}
+  for(const [reason,seconds,label] of [['squeeze',5,'持续挤压'],['rear_end',10,'追尾']]){
+    const frame={...prior,cars:[{...car,reason,strikes:1,penalty_s:seconds}]}
+    sportingFlags(frame,prior,0,()=>'A',signal,penalty)
+    assert.ok(signal.hidden && !penalty.hidden)
+    assert.equal(penalty.textContent,'A　'+label+' +'+seconds+' s')
+  }
+}
 {
   const car=new Group(),body=new Mesh(),stripe=new Mesh(),shadow=new Mesh()
   shadow.name='GroundShadow'

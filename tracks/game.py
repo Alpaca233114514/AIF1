@@ -128,6 +128,8 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics=self.physics) if self.recovery else {}),
+                    **(dict(stewarding="contact-1") if self.sporting and self.control
+                       and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),
@@ -339,10 +341,10 @@ class Game:
             if self.sporting:
                 if end_left != left:
                     reasons.add("wall")
-                    if rc:
-                        rc.contact(i,None,c["s"],"wall")
                     # 护栏吸收法向动量并产生切向摩擦。 Inelastic normal impact with tangential wall friction.
                     normal=abs(c["lateral_v"])
+                    if rc:
+                        rc.contact(i,None,c["s"],"wall",normal)
                     trace["impact_mps"]=round(normal,3)
                     c["aero_damage"]=min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
                     v = max(0.,math.sqrt(max(0.,v*v-normal**2))-.4*normal)
