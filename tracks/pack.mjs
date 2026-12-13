@@ -20,6 +20,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
   'main':'./tracks/viewer.js'
@@ -65,6 +66,9 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
-const html=(await read('tracks/template.html')).replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
+const html=(await read('tracks/template.html'))
+  .replace('/*HUD*/',await read('tracks/hud.css'))
+  .replace('<!--HUD-->',await read('tracks/hud.html'))
+  .replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
 await writeFile(dest,html,{flag:'wx'})
 console.log(dest,Buffer.byteLength(html),'bytes')

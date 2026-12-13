@@ -56,7 +56,7 @@ export function powerStatus(c){
   const percent=clamp(Math.round(c.energy_kj/8),0,100)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
-  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'#dcff57'
+  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
 }
 
@@ -197,6 +197,11 @@ export function showGuide(circuit,pose,path,enabled){
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false,
     transparent:true,opacity:.48,depthWrite:false,forceSinglePass:true})
+  // 透视投影下 1/w 是视空间深度，淡出车尾下方的箭头。 Fade near chevrons using perspective depth.
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
+      'diffuseColor.a *= smoothstep(6.5, 12.0, 1.0 / gl_FragCoord.w);\n#include <opaque_fragment>')
+  }
   circuit.guide=new T.Mesh(geometry,material)
   circuit.root.add(circuit.guide)
 }

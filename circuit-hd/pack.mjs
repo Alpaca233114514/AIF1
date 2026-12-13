@@ -28,6 +28,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
   'detail':'./circuit-hd/detail.js',
@@ -84,6 +85,9 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
 if(uhd)template=template.replace('赛道 HD','赛道 UHD').replace('<body>','<body data-quality="uhd">')
-const html=template.replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
+const html=template
+  .replace('/*HUD*/',await read('tracks/hud.css'))
+  .replace('<!--HUD-->',await read('tracks/hud.html'))
+  .replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
 await writeFile(dest,html,{flag:'wx'})
 console.log(dest,Buffer.byteLength(html),'bytes')

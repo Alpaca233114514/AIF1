@@ -1,3 +1,4 @@
+import {clock,speedometer,standings,marker} from 'hud'
 import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
@@ -212,11 +213,11 @@ function updateMap(){
   const scale=Math.min(385/size.x,247/size.z)
   toMap=v=>[220+(v.x-center.x)*scale,150+(v.z-center.z)*scale]
   c.clearRect(0,0,440,300)
-  c.lineWidth=6;c.lineJoin='round';c.lineCap='round'
+  c.lineWidth=7;c.lineJoin='round';c.lineCap='round'
   for(let i=0;i<3;i++){
     c.beginPath()
     for(const r of track.samples)if(section(track,r[0])===i)c.lineTo(...toMap(new V(r[1],r[2],r[3])))
-    c.strokeStyle=colors[i];c.stroke()
+    c.strokeStyle='#fff';c.stroke()
   }
 }
 function setPlay(on){
@@ -251,6 +252,7 @@ async function choose(id,custom){
   }
   circuit.model.getObjectByName('Checkpoint').visible=!!replay.header.checkpoints
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
+  $('#duration').textContent='/ '+clock(duration)
   const which=ids.indexOf(id)
   $('#round').textContent='AIF1   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
@@ -322,18 +324,19 @@ function view(key){
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
   if(mode==='free'){
-    const car=vehicles[$('#driver').selectedIndex]
-    ctrl.target.copy(car.position)
-    cam.position.copy(ctrl.target).addScaledVector(car.getWorldDirection(new V()),-23).addScaledVector(up,12)
+    const focus=$('#driver').selectedIndex,car=vehicles[focus]
+    const start=pose(track,replay.frames[0].cars[focus].s)
+    ctrl.target.copy(now?car.position:start.p)
+    cam.position.copy(ctrl.target).addScaledVector(now?car.getWorldDirection(new V()):start.forward,-23).addScaledVector(up,12)
     ctrl.update()
   }else if(!chase){
-    const wide=W>950&&H>600,small=!wide&&H>600
+    const wide=W>950&&H>600,small=!wide&&H>550
     const gpMap=top&&!!replay.header.mode
-    const freeW=wide?(gpMap?Math.max(W*.35,W-740):W*.625):W*.9
-    const freeH=H-(wide?248:small?(gpMap?540:410):148)
+    const freeW=wide?W*(gpMap?.51:.625):W*.9
+    const freeH=H-(wide?220:small?(gpMap?510:410):148)
     const span=Math.max(size.x/freeW,(top?size.z:size.z*.71)/Math.max(freeH,H*.32))
     const range=span*H/(2*Math.tan(cam.fov*Math.PI/360))*(top?1.04:1.2)
-    cam.setViewOffset(W,H,wide&&!gpMap?-W*.133:0,small?(gpMap?16:-65):0,W,H)
+    if(top)cam.setViewOffset(W,H,wide?-W*(gpMap?.043:.133):0,small?(gpMap?16:-65):0,W,H)
     ctrl.maxDistance=range*2.5
     if(top){
       ctrl.target.copy(center)
@@ -358,7 +361,9 @@ function recordStints(frame){
 }
 function showStrategy(c,focus,turn){
   const t=c.tyres,shade=compoundColor[c.compound]
-  $('#lap').textContent='LAP '+c.lap+' / '+replay.header.laps
+  $('#lap').textContent=String(c.lap).padStart(2,'0')
+  $('#laps').textContent='/ '+String(replay.header.laps).padStart(2,'0')
+  $('#laptime').textContent=clock(c.finish?c.last_lap:Math.max(0,now-c.lap_start))
   $('#compound').textContent=tyreName[c.compound]+' · '+c.age+' 圈'
   $('#compound').style.color=shade
   corners.forEach((cell,i)=>{
@@ -445,18 +450,8 @@ function render(){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  $('#board').textContent=ranking.map(i=>rank(i)+'  '+replay.names[i].slice(0,14)+'  '+(a[i].flag==='BLACK'?'DSQ':a[i].flag==='RETIRED'?'DNF':a[i].finish?raceTime(a[i]).toFixed(3)+'s':atEnd?'DNF '+progress(a[i]).toFixed(1)+' m':Math.floor(a[i].s)+' m')+penaltyLabel(a[i])).join('\n')
-  if(gp){
-    showStrategy(a[focus],focus,from)
-    const leader=a[ranking[0]]
-    $('#board').textContent='POS  DRIVER       TYRE  PIT    '+(atEnd?'GAP':'LAP')+'\n'+ranking.map(i=>{
-      const c=a[i],name=replay.names[i].slice(0,11).padEnd(12)
-      const lost=leader.completed-c.completed
-      const finish=lost>0?'+'+lost+' LAP':i===ranking[0]?raceTime(c)?.toFixed(2):'+'+(raceTime(c)-raceTime(leader)).toFixed(2)
-      const state=c.flag==='BLACK'?'DSQ':c.flag==='RETIRED'?'DNF':atEnd&&!c.classified?'NC':c.finish?finish:atEnd?'DNF':c.lane==='TRACK'?'L'+c.lap:c.lane
-      return String(rank(i)).padStart(2)+'   '+name+c.compound[0]+String(c.age).padStart(2)+'    '+c.stops+'    '+state+penaltyLabel(c)
-    }).join('\n')
-  }
+  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
+  if(gp)showStrategy(a[focus],focus,from)
   const views=[]
   ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
   for(const [i,car] of vehicles.entries()){
@@ -496,12 +491,12 @@ function render(){
       }
       const braking=k('v')>advisory+.3&&!a[i].finish
       const el=$(split?'#dash'+i:'#hud')
-      el.style.borderColor=braking?'#ff674f':'#dcff57'
+      el.style.borderColor=braking?'#ff674f':'var(--accent)'
       el.dataset.brake=braking?'1':'0'
     }
     if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+'\n'+cp
     if(chosen){
-      $('#speed').textContent=Math.round(a[i].v*3.6)
+      speedometer(Math.round(a[i].v*3.6))
       showTelemetry(replay.frames[idx],i)
       $('#energy').hidden=!power
       if(power){
@@ -512,15 +507,12 @@ function render(){
       }
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
-      $('#checkpoint').style.color=missed?'#ff826a':'#dcff57'
-      if(gate){
-        ctx.beginPath();ctx.arc(...toMap(pose(track,gate.s).p),9,0,Math.PI*2)
-        ctx.fillStyle='#dcff57';ctx.fill()
-      }
-      ctx.beginPath();ctx.arc(...toMap(p),11,0,Math.PI*2);ctx.fillStyle='white';ctx.fill()
-    }
+      $('#checkpoint').classList.toggle('missed',missed)
+      if(gate)marker(ctx,toMap(pose(track,gate.s).p),'#ffcd60',8)
+    }else if(car.visible)marker(ctx,toMap(p),'#fff',8)
   }
   if(views.length){
+    marker(ctx,toMap(vehicles[focus].position),'#47ffcd',14)
     const width=innerWidth/views.length
     web.setScissorTest(split)
     views.forEach(([eye,target,s],i)=>{
@@ -538,7 +530,8 @@ function render(){
     el.style.left=(p.x+1)*innerWidth/2+'px'
     el.style.top=(1-p.y)*innerHeight/2-21+'px'
   }
-  $('time').textContent=Math.floor(now/60)+':'+(now%60).toFixed(1).padStart(4,'0')
+  $('time').textContent=clock(now)
+  $('#seek').style.setProperty('--progress',(duration?now/duration*100:0)+'%')
   $('#seek').value=now
 }
 function loop(t){
@@ -571,6 +564,7 @@ window.onresize=()=>{
   if(mode!=='free'&&mode!=='orbit')return view(mode)
   web.setSize(innerWidth,innerHeight)
   cam.aspect=innerWidth/innerHeight
+  if(mode==='orbit')cam.fov=innerWidth<innerHeight?68:56
   cam.updateProjectionMatrix()
   dirty=true
 }

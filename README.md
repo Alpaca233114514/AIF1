@@ -31,7 +31,7 @@ python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attac
 python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py --workers 3
 ```
 
-![上海站 HD 跟车视角，左上角为排名，右下角为轮胎和进站信息](docs/shanghai.jpg)
+![巴库站 UHD 跟车视角，右下角为车速与能量，左下角为路线和下一道检查门](docs/baku-hud.jpg)
 
 ## 自选赛道和赛制
 
@@ -74,6 +74,13 @@ go build -trimpath ./cmd/aif1
 
 ## 观赛和驾驶
 
+回放底栏可以切换五种视角。用「全图」看车群分布，用「三维」看赛道，用「跟车」稳定跟随当前车手。跟车时点顶部「赛车线」开关半透明箭头，点「遥测」查看踏板、目标走线、轮胎温度和寿命。
+
+| 自由视角 | 操作 |
+| --- | --- |
+| 赛道自由 | 从所选赛车附近开始。左键拖动旋转，右键平移，滚轮缩放。离线回放中用 WASD 移动、Q 下降、E 上升。双击回到选中赛车附近。 |
+| 跟车自由 | 左键拖动绕车，滚轮调节距离，双击复位。切换车手或拖动时间轴时保留相对角度和距离。 |
+
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
 本地独立构建可指定新文件名，已有同名文件会保留。HD 和 [UHD](circuit-hd/README.md#uhd) 另含巴库表演赛。
@@ -107,6 +114,8 @@ python -X utf8 -m unittest discover -s tracks -v
 npm run test:tracks
 npm test
 npm run test:studio
+node tracks/test-camera.mjs
+node tracks/test-cockpit.mjs AIF1-Tracks-12L.html
 node tracks/test-view.mjs AIF1-Tracks-12L.html
 node tracks/test-live.mjs AIF1-Tracks-12L.html short
 ```
