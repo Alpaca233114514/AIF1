@@ -126,9 +126,15 @@ class GrandPrixTests(unittest.TestCase):
         a,b = g.cars
         a.update(s=g.length+3,completed=1,lap=2,left=0.)
         b.update(s=-3.,left=0.,v=50.)
-        g.step({0:dict(v=1),1:dict(v=80)})
+        f=g.step({0:dict(v=1),1:dict(v=80)})
         self.assertLessEqual(b["s"],a["s"]-g.length-a["length"]+1e-6)
-        self.assertTrue(g.control.yellow)
+        self.assertIn("contact",f["telemetry"][1]["reasons"])
+        self.assertFalse(g.control.yellow)
+        self.assertEqual(g.control.penalties,[])
+        for _ in range(4):
+            f=g.step({0:dict(v=1),1:dict(v=80)})
+        self.assertEqual(f["control"]["flag"],"DOUBLE_YELLOW")
+        self.assertEqual([z["reason"] for z in f["control"]["incidents"]],["stopped"])
 
     def test_blue_flag_has_no_automatic_yield(self):
         g=GrandPrix(2,0)
