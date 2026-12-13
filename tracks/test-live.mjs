@@ -108,7 +108,7 @@ try{
           await page.waitForSelector('body[data-track="'+id+'"]',{state:'attached',timeout:60000})
           const header=await page.evaluate(async()=> (await (await fetch('/session',{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})).json()).header)
           assert.equal(header.track,id)
-          assert.equal(header.physics,'grip-9')
+          assert.equal(header.physics,'grip-10')
         }
       }
       assert.deepEqual(errors,[])

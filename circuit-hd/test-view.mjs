@@ -95,8 +95,14 @@ try{
       for(const [label,tag,delay] of [['攻防','battle',2.0],['进站','in',4.2],['出站','out',3.5]]){
         const index=clips.findIndex(c=>c.includes(label))
         if(index<0)continue
-        await page.locator('#clips').selectOption({index})
-        await page.waitForFunction(()=>document.querySelector('#play').textContent.includes('暂停'))
+        // 在同一事件中暂停，避免把渲染耗时计入跳转误差。 Pause before the next frame advances playback.
+        const picker=page.locator('#clips')
+        await picker.evaluate(el=>el.addEventListener('change',()=>{
+          const play=document.querySelector('#play')
+          if(!play.textContent.includes('暂停'))throw Error('Highlight did not start playback')
+          play.click()
+        },{once:true}))
+        await picker.selectOption({index})
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
         const time=await page.locator('#seek').evaluate((el,{label,delay})=>{
           const seat=document.querySelector('#driver').selectedIndex
@@ -112,7 +118,7 @@ try{
           el.dispatchEvent(new Event('input'))
           return {jumped,start}
         },{label,delay})
-        assert.ok(Math.abs(time.jumped-time.start)<2,JSON.stringify(time))
+        assert.ok(Math.abs(time.jumped-time.start)<.011,JSON.stringify(time))
         await page.waitForSelector('#energy:visible')
         if(tag!=='battle')await page.waitForFunction(tag=>document.querySelector('#distance').textContent.includes(tag.toUpperCase()),tag)
         await snap(id+'-'+tag)

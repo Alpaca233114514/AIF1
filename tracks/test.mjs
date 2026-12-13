@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place,powerStatus} from './motion.js'
+import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
@@ -11,6 +11,9 @@ import {existsSync} from 'node:fs'
 for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
   assert.equal(powerStatus({attack_ticks:0,energy_kj}).percent,pct)
 }
+assert.deepEqual(interventions({scrub:.15,reasons:[]}),[])
+assert.deepEqual(interventions({scrub:.15,reasons:['traction_recovery']}),['牵引恢复'])
+assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
 const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
@@ -58,7 +61,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -175,7 +178,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(header.physics==='grip-9'){
+      if(['grip-9','grip-10'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])
