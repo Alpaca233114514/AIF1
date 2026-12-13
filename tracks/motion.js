@@ -179,6 +179,8 @@ export function showTelemetry(frame,seat){
 
 export function defaultDriver(replay){
   if(replay.humans)return 0
+  const requested=new URLSearchParams(globalThis.location?.search).get('driver')
+  if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
 }

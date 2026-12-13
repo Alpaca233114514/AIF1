@@ -22,6 +22,28 @@ try{
   }
   await snap('opening')
   await mode('chase')
+  // The focused colour must remain visible above the rest of the grid.
+  const driver=page.locator('#driver')
+  const original=await driver.evaluate(el=>el.selectedIndex)
+  const count=await driver.locator('option').count()
+  for(const seat of new Set([original,(original+1)%count])){
+    await driver.selectOption({index:seat})
+    await page.waitForFunction(seat=>{
+      const selected=document.querySelector('#board .selected')
+      if(selected?.querySelector('span').textContent!==document.querySelector('#driver').options[seat].text.slice(0,14))return false
+      const color=parseInt(selected.style.getPropertyValue('--car-color').slice(1),16)
+      const map=document.querySelector('#map')
+      const data=map.getContext('2d').getImageData(0,0,map.width,map.height).data
+      let pixels=0
+      for(let i=0;i<data.length;i+=4){
+        if(((data[i]<<16)|(data[i+1]<<8)|data[i+2])===color)pixels++
+      }
+      return pixels>115 && pixels<220
+    },seat)
+  }
+  const colors=await page.locator('#board>div').evaluateAll(rows=>rows.map(r=>r.style.getPropertyValue('--car-color')))
+  assert.equal(new Set(colors).size,count)
+  await driver.selectOption({index:original})
   await page.locator('#seek').evaluate(el=>{el.value=47.1;el.dispatchEvent(new Event('input'))})
   await snap('chase')
   await page.click('#guide')
