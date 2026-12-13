@@ -1,0 +1,31 @@
+{
+  "car_name": "Swift-02",
+  "front_wing": {
+    "width": 1.72,
+    "chord": 0.25,
+    "angle": 10
+  },
+  "rear_wing": {
+    "width": 0.92,
+    "chord": 0.33,
+    "angle": 13
+  },
+  "floor": {
+    "channel_depth": 0.08,
+    "diffuser_angle": 9
+  },
+  "suspension": {
+    "stiffness": 65,
+    "ride_height": 0.04,
+    "damping": 0.6
+  },
+  "power_unit": {
+    "power_kw": 780,
+    "boost_kw": 100,
+    "deploy": 80
+  },
+  "cooling": {
+    "intake_area": 0.13,
+    "core_depth": 0.055
+  }
+}

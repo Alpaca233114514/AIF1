@@ -1,0 +1,96 @@
+# AIF1 四站比赛
+
+**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-Tracks-12L.html` 看四站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
+
+**[本地天梯与积分赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行。赛道目录见 [circuits.json](circuits.json)。首批四站可扩展。
+
+[八车四站赛制提案与性能对照](FORMAT.md) 说明资格天梯、分站排位和正赛积分的分工，附本机基准测试。当前比赛入口保持原样。
+
+造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
+
+## 从这里开始
+
+- 给 AI 选手 [比赛协议](PROTOCOL.md)、[Python 示例](drivers/pace.py)、[C++ 示例](drivers/starter.cpp) 和对应的赛道 JSON。无需渲染或登录就可以跑比赛。
+- [计算预算](PROTOCOL.md#计算预算) 为首步 1000 ms、之后每步 **10 ms CPU**、每车整局 10 秒 CPU。批测整局最多 35 秒墙钟。Windows 用进程周期估算。单局看 bots 内的 max_ms 与 timeouts，联赛看各站同名字段和整局提前停止数 wall_stops。旧赛程与新赛程请分开计分。
+- 观众双击 `AIF1-Tracks-12L.html`，切换全图、三维和跟车，选择车手、播放速度或拖动时间轴。三维视角支持旋转、右键平移、滚轮缩放、双击复位。每站内嵌一场本地比赛回放，也能导入本地 .json 或 .json.gz。
+- Windows 真人比赛双击 [AIF1-Play.cmd](../AIF1-Play.cmd)，输入 1 看实时 AI 对战，2 人机，3 同机双人分屏。需要 Python 3.10+、支持 WebGL 2 的 Chrome 或 Edge。比赛时保留终端，结束后 Ctrl+C 关闭。浏览器只连接本机回环地址，单个页面控制一场比赛。切赛道或重新发车会重开当前对局。完整对局自动存入 tracks/runs。
+- 纯 AI 批测用 Python 标准库，不需要浏览器、Node 或第三方 Python 包。使用 .cpp 选手需要 g++ 或 clang++。仅运行可信选手程序，原版 arena 使用本机子进程和临时工作目录，没有隔离不可信代码的沙箱。
+
+## 先跑一场
+
+以下命令均在包含 tracks 的目录执行。每个程序占一个座位。默认跑上海，另可选 monaco、barcelona、miami。
+
+```powershell
+python -X utf8 tracks/race.py --track shanghai tracks/drivers/pace.py tracks/drivers/attack.py
+python -X utf8 tracks/league.py tracks/drivers/pace.py tracks/drivers/starter.cpp --workers 2
+python -X utf8 tracks/race.py --live --track barcelona tracks/drivers/attack.py tracks/drivers/pace.py
+python -X utf8 tracks/race.py --humans 1 --track monaco tracks/drivers/pace.py
+python -X utf8 tracks/race.py --humans 2 --track miami
+```
+
+单局 race.py 默认把成绩、故障和回放路径写成一行 JSON。league.py 支持 2 至 22 个选手同场，每站每位车手都坐一次每个发车位，共 4N 局。首位选手为评分基准。标准输出是 JSON，进度写入标准错误，结果落在 tracks/runs/series-日期时间。故障时退出码 2，逐局记录见 结果.jsonl。每站均时仅统计完赛车次，同时看 finishes 与 fault_races。重复确定性比赛无法证明泛化能力，四条公开赛道也无法代表未知赛道。
+
+## 超车与旗语
+
+同线会被前车挡住，先借尾流，提前横移让出车宽，再从侧面通过。黄旗 VSC 时系统限速并保持车序，事故车可以回正挪车。绿旗恢复自由竞速。黑白旗为个人警告，累计三次或挪车超时出黑旗，取消本站成绩。详见[旗语和碰撞规则](PROTOCOL.md#碰撞与旗语)。
+
+历史 VSC 演示的上海站可选「跟车」看 Attack。该演示安排了同线追尾（2.0 s）、挪车、绿旗（5.0 s）及超车（8.1 s），四车都能完赛。新构建使用实跑回放，旗语和时间以当场比赛为准。
+
+## 弯道检查门
+
+sprint-3 在上海、摩纳哥、巴塞罗那、迈阿密分别设置 48、57、42、57 道检查门。每弯按入弯、弯心、出弯顺序穿过荧光绿标杆，跟车界面显示下一门、距离和完成进度。漏门会停在本步起点，松开向外的走线按键，向赛道中心修正后再加速。连续顶着边界可能一直无法过门。
+
+只有过齐全部检查门并通过三段计时才算完赛。超时只计最后一道连续通过的检查门里程。league.py 每站的 misses 统计漏门尝试次数。旧规则成绩不与本版混排。verify.py 按回放版本复算，兼容 sprint-3、constructor-1 和 constructor-2。正式评测以本地受控裁判输出为准，导入网页观看不会验证成绩来源。
+
+## 手柄与键盘
+
+打开实时人机或双人模式，在网页获得焦点后按一次手柄按键，底栏会显示分配到的座位。支持浏览器识别为 standard 的手柄。双人模式先连接的手柄分配给 P1，第二个分配给 P2。也可以 P1 用手柄、P2 用键盘。手柄未被识别时检查浏览器的标准布局支持，可继续用键盘。
+
+| 动作 | 标准手柄 | P1 | P2 |
+|---|---|---|---|
+| 加速 | RT / R2，支持模拟量 | W | ↑ |
+| 刹车 | LT / L2，支持模拟量 | S | ↓ |
+| 向左、向右走线 | 左摇杆或十字键左右 | A、D | ←、→ |
+| 增压 | A / ×，配合油门 | 左 Shift | 右 Shift |
+| 发车、暂停、继续 | Start / Options | 空格 | 空格 |
+
+赛车沿中心线自动转向，玩家控制油门、制动、横向走线和增压。摇杆水平死区 14%，扳机死区 4%。手柄断开或浏览器失焦自动暂停。分屏中任一人都可暂停。红色刹车提示仅为建议。真人模式由浏览器按约 10 Hz 请求裁判推进，性能不足时实际用时会变长，成绩按模拟时间计算。两人起跑位相差 8 米，严谨比较请换位再赛。实时模式也检查 AI 的逐步和整局 CPU，允许真人暂停，不限制整局墙钟。正式批测优先使用 league.py。
+
+## 四站模型
+
+| 场地 | 单圈 | 三段长度（米） | 弯数 | 资产 |
+|---|---:|---|---:|---|
+| [上海](https://www.fia.com/system/files/decision-document/2026_chinese_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_battery_containment_area_and_red_zone.pdf#page=2) | 5451 m | 1430 / 1569 / 2452 | 16 | [JSON](shanghai.json) |
+| [摩纳哥](https://www.fia.com/system/files/decision-document/2026_monaco_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf#page=2) | 3337 m | 1051 / 1419 / 867 | 19 | [JSON](monaco.json) |
+| [巴塞罗那](https://www.fia.com/system/files/decision-document/2026_barcelona_event_-_circuit_map_-_barcelona_2026.pdf#page=2) | 4657 m | 1619 / 1765 / 1273 | 14 | [JSON](barcelona.json) |
+| [迈阿密](https://www.fia.com/system/files/decision-document/2026_miami_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf#page=2) | 5412 m | 1866 / 1730 / 1816 | 19 | [JSON](miami.json) |
+
+表内链接为 FIA 2026 赛道图。GeoJSON 转到局部米制坐标后按弧长平滑重采样，再按三维弧长缩放。巴塞罗那使用取消末段减速弯的布局，圈长按 2026 年公布值 4657 米处理。路面、路肩、标线、看台、简化地标和起终点门为程序生成。路宽、坡度、弯心里程、计时线地理位置和发车位为近似，未实测。统一使用一条发车与计时基准线。没有横坡。原 VSC 模型无可通行维修区，GP 观赛包在打包时按分站生成维修区。多车赛在赛道坐标中判定矩形碰撞，未模拟车身旋转、形变和损伤。
+
+## 复现与核验
+
+```powershell
+python -X utf8 tracks/arena/tournament.py plan tracks/series.json tmp/demo
+python -X utf8 tracks/arena/tournament.py run tmp/demo --workers 2
+python -X utf8 tracks/arena/tournament.py rate tmp/demo
+python -X utf8 tracks/verify.py tmp/demo/回放
+python -X utf8 -m unittest discover -s tracks
+```
+
+复算工具读取本版每步动作，对照全部车辆状态和最终得分。它检查相同裁判的复现性。上游赛程含本机路径，应在使用机器上新建赛事目录。改人数时优先用 league.py 自动保证四站覆盖。
+
+以下命令在已安装依赖的源码根目录运行，使用刚才的 12 场换位赛回放构建单圈观赛页。模型在打包时生成。需要单独的 GLB 时，可从观赛页下载。`node tracks/build.mjs` 会重写本地四组 GLB 和 JSON，仅在重新生成赛道时使用。
+
+```powershell
+npm run build:cars
+node tracks/test.mjs tmp/demo
+node tracks/pack.mjs tmp/demo AIF1-Tracks-next.html
+node tracks/test-view.mjs AIF1-Tracks-next.html tmp/demo
+node tracks/test-live.mjs AIF1-Tracks-next.html
+```
+
+## 来源
+
+- [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits) 四份原始坐标保存在 source，© Tomislav Bacinger，[MIT](source/LICENSE.md)。
+- [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的 core.py、schedule.py、bt.py、tournament.py 依 [MIT](arena/LICENSE) 使用。AIF1 修改 core.py 和 tournament.py，加入编译限制、进程 CPU 计时和联赛记录。Game 和赛车协议为本地实现。[官方项目列表](https://arena.meowllm.top/api/rank/games) 在 2026-12-13 查询时只列出 soccer_2v2 和 boomerang-1v1，未提供赛车上传或官方排名接口。
+- 手柄使用 [W3C Gamepad 标准映射](https://www.w3.org/TR/gamepad/)。Three.js 及车模、涂装署名详见 [AIF1 车库说明](../README.md) 与 HTML 内的许可。车身角色图的公开改编或商用授权未确认。

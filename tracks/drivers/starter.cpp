@@ -1,0 +1,44 @@
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <sstream>
+#include <string>
+using namespace std;
+
+// 只读裁判固定输出中的数值。 Read numeric fields of the referee's compact JSON.
+double number(const string& line, const string& key) {
+    string marker = "\"" + key + "\":";
+    return stod(line.substr(line.find(marker) + marker.size()));
+}
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    string line;
+    double line_offset = 0;
+    while (getline(cin, line)) {
+        auto begin = line.find("\"limits\":[") + 10;
+        auto values = line.substr(begin, line.find(']', begin) - begin);
+        replace(values.begin(), values.end(), ',', ' ');
+        istringstream input(values);
+        double v = number(line, "v"), stride = number(line, "stride");
+        double target = 96, limit;
+        for (int j = 0; input >> limit; ++j) {
+            double space = max(0., j * stride - 13.);
+            target = min(target, sqrt(pow(.95 * limit, 2) + 54 * space));
+        }
+        double left = number(line, "left");
+        if (line.find("\"traffic_speed\":")!=string::npos) {
+            if (number(line,"turn")==0) line_offset=left;
+            left=line_offset;
+            target = min(target,number(line,"traffic_speed"));
+        }
+        int boost = (target > v + 15 && v < 62);
+        cout << target << ' ' << left << ' ' << boost;
+        if (line.find("\"total_laps\":") != string::npos) {
+            int pit = number(line,"turn")==0 ? 2 :
+                (number(line,"stops")==0 && number(line,"lap")>=.44*number(line,"total_laps") ? 3 : 0);
+            cout << ' ' << pit;
+        }
+        cout << endl;
+    }
+}

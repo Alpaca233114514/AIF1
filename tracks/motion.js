@@ -1,0 +1,104 @@
+import * as T from 'three'
+
+const {clamp,lerp}=T.MathUtils
+const up=new T.Vector3(0,1,0)
+
+export function rig(car){
+  const get=name=>car.getObjectByName(name)
+  car.parts={
+    body:get('BODY'),steering:get('STEER_BASE'),
+    wheels:['LF','RF','LR','RR'].map(pos=>get('WHEEL_'+pos)),
+    wings:['WING_REAR_1','WING_REAR_2','FRONTWINGMOVING_FL_1','FRONTWINGMOVING_FL_2',
+      'FRONTWINGMOVING_FR_1','FRONTWINGMOVING_FR_2'].map(get)
+  }
+}
+
+// 有界 Hermite 插值让停车和起步时的速度连续。 Limit tangents to prevent overshoot at a stop.
+function arc(a,b,v,w,seconds,t){
+  const d=b-a
+  if(!d)return a
+  const m=clamp(v*seconds/d,0,2),n=clamp(w*seconds/d,0,2)
+  return a+d*t*(m+t*(3-2*m-n+t*(m+n-2)))
+}
+
+export function motion(a,b,seconds,t){
+  const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
+  const side=(b.left-a.left)/seconds
+  const speed=k('v')
+  const s=arc(a.s,b.s,a.v,b.v,seconds,t)
+  const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
+  const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
+  return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
+          steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
+}
+
+export function place(car,point,state){
+  const {p,forward,left,curve}=point
+  const {speed,side,travel,ax,ay,wing}=state
+  const normal=forward.clone().cross(left)
+  const steer=state.steer??Math.atan(3.4*curve)
+  const yaw=Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer
+  car.position.copy(p).addScaledVector(normal,.019)
+  car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
+  car.rotateY(yaw)
+  const parts=car.parts
+  parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
+  parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
+  parts.steering.rotation.z=steer*7
+  parts.wheels.forEach((wheel,j)=>{
+    const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
+    wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
+  })
+  parts.wings.forEach((part,j)=>part.rotation.x=wing*(j<2?-.27:-.14))
+  return yaw
+}
+
+export function chaseView(pose,track,point,state,yaw){
+  const {p,forward,left}=point
+  const back=pose(track,state.s-9,state.left)
+  const eye=back.p.addScaledVector(up,3.3).addScaledVector(left,-3.2*yaw)
+  const target=p.clone().addScaledVector(up,1.06).addScaledVector(forward,5).addScaledVector(left,1.9*yaw)
+  return [eye,target,state.s]
+}
+
+export function powerStatus(c){
+  if(c.attack_ticks===undefined)return null
+  const percent=clamp(Math.round(c.energy_kj/8),0,100)
+  const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
+             c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
+  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'#dcff57'
+  return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
+}
+
+export function highlights(replay){
+  const clips=[],lastAttack=new Map()
+  const {frames,header,names}=replay
+  for(let j=1;j<frames.length;j++){
+    const frame=frames[j],time=frame.turn*header.dt
+    frame.cars.forEach((c,i)=>{
+      const old=frames[j-1].cars[i]
+      let title,lead
+      if(c.lane==='IN'&&old.lane==='TRACK'){
+        title='进站';lead=3.2
+      }else if(old.lane==='OUT'&&c.lane==='TRACK'){
+        title='出站';lead=4.5
+      }else if(c.overtake&&!old.overtake&&time-(lastAttack.get(i)??-99)>15){
+        title='攻防';lead=1.7;lastAttack.set(i,time)
+      }else return
+      const at=Math.max(0,time-lead)
+      const clock=Math.floor(at/60)+':'+String(Math.floor(at%60)).padStart(2,'0')
+      clips.push({at,seat:i,label:clock+'  '+title+' · '+names[i]})
+    })
+  }
+  return clips.sort((a,b)=>a.at-b.at)
+}
+
+export function releaseCircuit(circuit){
+  for(const url of circuit.downloads)URL.revokeObjectURL(url)
+  circuit.root.traverse(o=>{
+    if(!o.isMesh)return
+    o.geometry.dispose()
+    o.material.map?.dispose()
+    o.material.dispose()
+  })
+}

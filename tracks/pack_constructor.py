@@ -1,0 +1,26 @@
+"""Package the headless AI kit without local ledgers, submissions or graphics."""
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+import sys
+from game import IDS
+
+root = Path(__file__).resolve().parents[1]
+files = ["CONSTRUCTOR.md","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
+files += ["tracks/"+name for name in (
+    "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","dynamics.py","race.py",
+    "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","gp_probe.py","strategy_probe.py","GP.md",
+    "league.py","verify.py","race_control.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
+    "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
+    "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
+    "drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
+    "designs/astra.json","designs/apex.json","designs/swift.json",
+    "arena/bt.py","arena/core.py","arena/budget.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
+files += ["tracks/"+track+".json" for track in IDS]
+target = Path(sys.argv[1]) if len(sys.argv)>1 else root/"AIF1-Ladder-Kit-12L.zip"
+for name in files:
+    if not (root/name).is_file():
+        raise SystemExit(f"missing {name}")
+with ZipFile(target,"x",ZIP_DEFLATED) as archive:
+    for name in files:
+        archive.write(root/name,name)
+print(target, len(files), target.stat().st_size)

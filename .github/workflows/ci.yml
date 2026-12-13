@@ -1,0 +1,72 @@
+name: AIF1
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: windows-latest
+            python: "3.13"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run the quick start on a clean checkout
+        run: python -X utf8 quicktest.py
+      - name: Check the Windows launcher
+        if: runner.os == 'Windows'
+        run: .\AIF1-Test.cmd --no-pause
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: go test ./...
+      - run: go build -trimpath ./cmd/aif1
+      - run: python -X utf8 -m unittest discover -s tracks -v
+      - run: npm ci --ignore-scripts
+      - run: python -X utf8 tracks/arena/tournament.py plan tracks/series.json tmp/demo
+      - run: python -X utf8 tracks/arena/tournament.py run tmp/demo --workers 2
+      - run: python -X utf8 tracks/arena/tournament.py rate tmp/demo
+      - run: python -X utf8 tracks/verify.py tmp/demo/回放
+      - run: npm run test:tracks -- tmp/demo
+      - name: Check the C++ driver and relative build directory
+        if: runner.os == 'Linux'
+        run: python -X utf8 tracks/gp_probe.py tmp/mixed --track shanghai --cars 3
+      - name: Build the Windows driver kit
+        if: runner.os == 'Windows'
+        run: python -X utf8 tracks/pack_constructor.py
+      - name: Test the garage, studio and offline replay in Chrome
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run build:race
+          npm run test:studio
+          node tracks/test-view.mjs AIF1-Tracks-12L.html
+      - name: Share the tested offline replay
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: AIF1-Replay
+          path: |
+            AIF1-Tracks-12L.html
+            LICENSE
+          if-no-files-found: error
+          retention-days: 30

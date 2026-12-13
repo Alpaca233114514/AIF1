@@ -1,0 +1,194 @@
+import tempfile
+import unittest
+from unittest.mock import patch
+from copy import deepcopy
+from pathlib import Path
+
+from game import CIRCUITS, IDS, ROOT, read_circuits
+from ladder import Ladder, admission, audit
+from ladder_rules import MODES, board, championship, points, schedule
+from workshop import request, PRESETS
+
+
+def entries(n, catalog=CIRCUITS):
+    return {str(i):dict(version=1,tickets={k:"base" for k in catalog}) for i in range(n)}
+
+
+def event(teams,track,kind):
+    cars = points([dict(team=t,version=1,ticket="base",finish=i+1,qualifying=i+1,grid=i+1,
+                        status="OK",slides=0,peak_kmh=300) for i,t in enumerate(teams)])
+    return dict(track=track,kind=kind,cars=cars)
+
+
+class RatingTests(unittest.TestCase):
+    def test_even_and_retirement(self):
+        roster = entries(3)
+        self.assertTrue(all(r["rating"]==1500 for r in board([],roster,CIRCUITS)))
+        events = [event(roster,k,v) for k,v in CIRCUITS.items()]
+        table = board(events,roster,CIRCUITS)
+        self.assertEqual(table[0]["team"],"0")
+        self.assertFalse(table[0]["provisional"])
+        self.assertEqual(table[1]["rating"],1500)
+        roster["0"]["version"]+=1
+        rows = {r["team"]:r for r in board(events,roster,CIRCUITS)}
+        self.assertEqual(rows["0"]["races"],0)
+        self.assertEqual(rows["0"]["rating"],1500)
+        self.assertTrue(rows["0"]["provisional"])
+        self.assertGreater(rows["1"]["rating"],1500)
+        self.assertEqual(rows["2"]["opponents"],1)
+
+    def test_weight_by_category(self):
+        roster = entries(2)
+        events = [event(roster,"a","fast") for _ in range(6)]+[event(["1","0"],"b","slow")]
+        table = board(events,roster,{"a":"fast","b":"slow"})
+        self.assertEqual([x["rating"] for x in table],[1500,1500])
+
+    def test_groups_and_modes(self):
+        catalog = dict(CIRCUITS,other="speed")
+        roster = entries(14,catalog)
+        events,seen=[],set()
+        for i in range(20):
+            p = schedule(events,roster,catalog)
+            self.assertEqual(p["mode"],MODES[i%10])
+            self.assertEqual(len(set(p["teams"])),8)
+            key=(p["track"],tuple(sorted(p["teams"])))
+            self.assertNotIn(key,seen)
+            seen.add(key)
+            events.append(event(p["teams"],p["track"],p["kind"]))
+        self.assertEqual({e["track"] for e in events},set(catalog))
+        self.assertTrue(all(r["races"]>0 for r in board(events,roster,catalog)))
+
+    def test_dedup_and_new_track(self):
+        roster = entries(8)
+        events = [event(roster,k,v) for k,v in CIRCUITS.items()]
+        self.assertIsNone(schedule(events,roster,CIRCUITS))
+        for r in roster.values():
+            r["tickets"]["new"]="base"
+        self.assertEqual(schedule(events,roster,dict(CIRCUITS,new="speed"))["track"],"new")
+        roster["0"]["tickets"][IDS[0]]="different"
+        self.assertEqual(schedule(events,roster,CIRCUITS)["track"],IDS[0])
+
+    def test_close_cutoff(self):
+        roster = entries(9)
+        with self.assertRaises(ValueError):
+            admission([],roster,CIRCUITS)
+        races=[]
+        for i,(track,kind) in enumerate(CIRCUITS.items()):
+            for excluded in range(9):
+                names=[t for t in roster if int(t)!=excluded]
+                if i%2:
+                    names.reverse()
+                races.append(event(names,track,kind))
+        self.assertEqual(len(admission(races,roster,CIRCUITS)["deciders"]),2)
+        result=board(races,roster,CIRCUITS,samples=40)
+        self.assertTrue(all(len(r["bootstrap_95"])==2 for r in result))
+
+    def test_cup_points(self):
+        cars=points([dict(team=str(i),finish=x) for i,x in enumerate([77,77,88,None])])
+        self.assertEqual([r["points"] for r in cars],[7.5,7.5,6,0])
+        self.assertEqual([r["rank"] for r in championship([dict(cars=cars)])],[1,1,3,4])
+
+    def test_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p/"new.json").write_text("{}")
+            (p/"circuits.json").write_text('{"new":"technical"}')
+            self.assertEqual(read_circuits(p),{"new":"technical"})
+            (p/"circuits.json").write_text('{"../new":"technical"}')
+            with self.assertRaises(ValueError):
+                read_circuits(p)
+
+
+class LocalTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db = Path(folder.name)/"stats.db"
+        self.ladder = Ladder(self.db,classic=True)
+        self.addCleanup(self.ladder.close)
+        for t in ("A","B"):
+            request(t,"build",PRESETS[0],db=self.db)
+            self.ladder.register(t,ROOT/"drivers"/"attack.py")
+
+    def test_setup_version_and_rollback(self):
+        car=deepcopy(PRESETS[0])
+        car["rear_wing"]["angle"]=20
+        request("A","tune",car,db=self.db)
+        r=self.ladder.register("A",track=IDS[1])
+        self.assertEqual((r["version"],r["change"]),(1,"setup"))
+        self.assertEqual(self.ladder.register("A",track=IDS[1])["change"],"unchanged")
+        entry=self.ladder.roster()["A"]
+        self.assertNotEqual(entry["tickets"][IDS[0]],entry["tickets"][IDS[1]])
+        bad=self.db.parent/"bad.py"
+        bad.write_text("print('bad',flush=True)")
+        with self.assertRaises(ValueError):
+            self.ladder.register("A",bad)
+        self.assertEqual(self.ladder.roster()["A"],entry)
+        car["front_wing"]["width"]=1.79
+        request("A","build",car,db=self.db)
+        self.assertEqual(self.ladder.register("A")["version"],2)
+        self.assertFalse(self.ladder.roster()["A"]["setups"])
+        self.assertEqual(self.ladder.register("A",ROOT/"drivers"/"reserve.py")["version"],3)
+
+    def test_weekend(self):
+        race=self.ladder.run(1)["events"][0]
+        self.assertEqual(audit([race])["replays"],3)
+        self.assertTrue(all(not c["cached"] for c in race["cars"]))
+        cup=self.ladder.cup("S",1,False)
+        self.assertTrue(all(c["cached"] for c in cup["events"][0]["cars"]))
+        self.assertEqual(len(self.ladder.events()),1)
+        self.ladder.register("A",ROOT/"drivers"/"reserve.py")
+        self.assertEqual(self.ladder.cup("S",0,False)["standings"],cup["standings"])
+        altered=deepcopy(race)
+        altered["cars"][0]["points"]=0
+        with self.assertRaises(ValueError):
+            audit([altered])
+        for field, value in (("grid", 99), ("status", "DNS"), ("faults", 99), ("splits", []),
+                             ("penalty_s", 99), ("adjusted_time", 0)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                altered=deepcopy(race)
+                altered["cars"][0][field]=value
+                audit([altered])
+
+    def test_grid_blocker_gets_no_points(self):
+        driver = self.db.parent/"stall.py"
+        driver.write_text("""import json, sys
+for line in sys.stdin:
+    obs = json.loads(line)
+    stop = len(obs["cars"]) > 1 and obs["seat"] == 0
+    print("0 0" if stop else "96 0",flush=True)
+""", encoding="utf-8")
+        for team in ("A","B"):
+            self.ladder.register(team,driver)
+        race = self.ladder.run(1)["events"][0]
+        winner, blocker = race["cars"]
+        self.assertEqual(winner["status"], "OK")
+        self.assertEqual((blocker["status"],blocker["points"],blocker["flag"]), ("DSQ",0,"BLACK"))
+        self.assertEqual(audit([race])["replays"],3)
+        blocker["status"] = "DNF"
+        with self.assertRaises(ValueError):
+            audit([race])
+
+    def test_sealed(self):
+        with self.assertRaises(ValueError):
+            self.ladder.cup("frozen",1,True)
+        for t in ("A","B"):
+            for _ in range(2):
+                request(t,"advance",db=self.db)
+        result=self.ladder.cup("frozen",1,True)
+        self.assertEqual(result["played"],1)
+        self.assertEqual(sum(n for _,n in result["poles"]),1)
+        self.assertTrue(result["sealed"])
+
+    def test_playoff_separate_from_points(self):
+        config=dict(seeds=list("ABCDEFGHI"),deciders=list(IDS[:2]))
+        def fake(plan,roster,series,prior):
+            teams = list(reversed(plan["teams"]))
+            return dict(mode=plan["mode"],**event(teams,plan["track"],"type"))
+        with patch("ladder.admission",return_value=config),patch.object(self.ladder,"weekend",side_effect=fake):
+            result=self.ladder.cup("test",3,False)
+        self.assertEqual(result["finalists"],list("ABCDIHGF"))
+        self.assertEqual(result["poles"][0],("F",1))
+        self.assertEqual(result["played"],1)
+        self.assertEqual(sum(r["points"] for r in result["standings"]),36)
+        self.assertEqual(sum(r["points"] for r in result["playoff"]),2*(8+7+6+5+4))

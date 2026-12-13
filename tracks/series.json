@@ -1,0 +1,7 @@
+{
+  "game": "game.py",
+  "anchor": "Pace",
+  "circuits": ["shanghai", "monaco", "barcelona", "miami"],
+  "players": {"Pace":"drivers/pace.py","Attack":"drivers/attack.py","Cruise":"drivers/cruise.py"},
+  "sizes": [3], "maps_per_size": 4, "seed": 514, "replays": true
+}

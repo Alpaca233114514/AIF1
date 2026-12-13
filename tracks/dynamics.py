@@ -1,0 +1,180 @@
+"""Guided racing dynamics in track coordinates. SI, kW and kJ."""
+from math import atan, hypot, sqrt
+from race_control import VSC_SPEED
+
+WHEELBASE = 3.4
+CAPACITY = 800.
+SUBSTEPS = 4
+
+
+def clamp(x, lo, hi):
+    return max(lo, min(hi, x))
+
+
+def setup(game):
+    if not game.machines:
+        game.limits = [min(96., sqrt(19.6/max(.0001, abs(r[8])-.0036))) for r in game.rows]
+        game.by_seat = [game.limits]*len(game.cars)
+    game.straights = []
+    n = len(game.rows)
+    for i in range(n):
+        game.straights.append(all(abs(game.rows[j%n][8]) < .0018 for j in range(i-4,i+26)))
+    game.guards = []
+    # 反向推算紧急制动距离，跨过起终点。 Backward brake envelope across the lap seam.
+    for limits in game.by_seat if game.machines else [game.limits]:
+        profile = [0.]*n
+        speed = 96.
+        for j in range(2*n-1,-1,-1):
+            speed = min(limits[j%n], sqrt(speed*speed+2*game.ds*(22 if game.recovery else 26)))
+            profile[j%n] = speed
+        game.guards.append(profile)
+    if not game.machines:
+        game.guards *= len(game.cars)
+    for c in game.cars:
+        c.setdefault("energy_kj", CAPACITY)
+        if game.recovery:
+            c["slip"] = 0.
+        c.update(lateral_v=0., ax=0., ay=0., steer=0., travel=0., straight=False,
+                 attack_ticks=0, deployment_kw=0., regen_kw=0., overtake=False)
+
+
+def brake_limit(v):
+    return min(46., 20.+.0045*v*v)
+
+
+def control(game, i, previous, active, target, request, yellow):
+    c = game.cars[i]
+    v = c["v"]
+    p = game.index(c["s"])
+    straight = not yellow and v >= 34 and game.straights[p] and target >= v-.1
+    draft = 0.
+    close = False
+    if not yellow:
+        for j in active:
+            if i == j:
+                continue
+            other = previous[j]
+            gap = other["s"]-c["s"]
+            if game.multi:
+                gap %= game.length
+            if gap <= 0 or gap > 100:
+                continue
+            if gap <= v and other["v"] > 20 and other["s"] > c["s"]:
+                close = True
+            alignment = max(0., 1-abs(c["left"]-other["left"])/2.8)
+            draft = max(draft, alignment*clamp((55-gap)/42, 0., 1.))
+    # 出弯追近后保留短暂窗口，允许抽头。 Latch eligibility for the pull-out.
+    ticks = max(0,c["attack_ticks"]-1) if straight else 0
+    if straight and close:
+        ticks = 15
+    c.update(straight=straight, attack_ticks=ticks)
+    return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0)
+
+
+def drive(game, i, previous, active, target, offset, request, yellow, dt):
+    c = game.cars[i]
+    machine = game.machines[i] if game.machines else None
+    tyre = game.rubber[i] if game.multi else None
+    draft, boost = control(game,i,previous,active,target,request,yellow)
+    v, left, side = c["v"], c["left"], c["lateral_v"]
+    dist = work = electric = recovery = ay = 0.
+    slide = False
+    h = dt/SUBSTEPS
+    mass = machine.mass if machine else 800.
+    base_kw = machine.power-machine.motor if machine else 620.
+    normal = machine.motor*machine.deploy if machine else 100.
+    derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
+    motor = normal*(1.65 if c["attack_ticks"] else 1.)
+    grip = tyre.brake if tyre else (1-c.get("wear",0.))**2
+    for _ in range(SUBSTEPS):
+        s = c["s"]+dist
+        p = game.index(s)
+        row = game.rows[p]
+        u = (s/game.ds)%1
+        k = row[8]+u*(game.rows[(p+1)%len(game.rows)][8]-row[8])
+        ratio = clamp(1-left*k,.8,1.2)
+        speed2 = v*v
+        drag, down = machine.forces(v) if machine else (.84*speed2,1.44*speed2)
+        if c["straight"]:
+            drag *= .78
+            down *= .70
+        air = (drag*(1-.14*draft)+120)/mass
+        resist = air+9.81*row[5]
+        corner = tyre.corner[k>0]**2 if tyre else grip
+        available = (2.08 if machine else 2.)*(9.81+down/mass)*corner
+        bend = speed2*k/ratio
+        # 阻尼转向响应，横移必须消耗前进距离。 Damped turn-in with finite heading.
+        want = clamp(19*(offset-left)-8*side,-11.,11.)
+        change = clamp(want,-max(0.,available+bend),max(0.,available-bend))
+        side1 = clamp(side+h*change,-min(5.5,.24*v),min(5.5,.24*v))
+        lateral = bend+(side1-side)/h
+        ay += lateral/SUBSTEPS
+        # 摩擦椭圆限制出弯牵引和拖刹。 Combined lateral and longitudinal tyre demand.
+        usage = abs(lateral)/available
+        spare = sqrt(max(0.,1-min(1.,usage)**2))
+        braking = brake_limit(v)*grip
+        guard = game.guards[i][p]*sqrt(grip)
+        if game.recovery:
+            # 直道极速由动力决定，胎况只缩短可用制动距离。 Avoid tyre-limiting straight speed.
+            cap = game.guards[i][(p+1)%len(game.rows)]
+            guard = cap*sqrt(grip) if cap<96 else 96.
+        off = abs(left)>row[7]-1.1+1e-8
+        late = v > guard+1.8 or usage > 1.08
+        slide |= late or off
+        requested = (target-v)/h
+        if late:
+            requested = min(requested,-braking)
+        if game.recovery:
+            # 错过制动点后需要重新建立抓地。 A missed braking point delays traction recovery.
+            if late and target>guard+2:
+                c["slip"] = min(1.,c["slip"]+h*8)
+            else:
+                c["slip"] = max(0.,c["slip"]-h/3)
+            if c["slip"]:
+                requested = min(requested,(guard*(1-.34*c["slip"])-v)/h)
+        if off:
+            requested = min(requested, (12-v)/h)
+        deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
+        kw = (base_kw+deployment)*(1-derate)
+        traction = (.89+kw/1800+deployment/1000)*(9.81+.42*down/mass)
+        thrust = min(kw*1000/(mass*max(35,v)),traction*(tyre.drive if tyre else 1.))
+        if game.recovery:
+            thrust *= 1-.72*c["slip"]
+        force = clamp(requested+resist,-braking*spare,thrust*spare)
+        # 饱和时轮胎擦滑消能，不允许瞬间切速。 Scrub dissipates speed at saturation.
+        scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
+        v1 = clamp(v+h*(force-resist-scrub),0.,96.)
+        throttle = max(0.,force)/max(.01,thrust)
+        used = deployment*throttle*h
+        recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
+        c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
+        work += kw*throttle*h
+        electric += used
+        recovery += recovered
+        side1 = clamp(side1,-.24*v1,.24*v1)
+        lateral_step = .5*(side+side1)*h
+        left += lateral_step
+        dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/ratio
+        v,side = v1,side1
+    if machine:
+        c.update(power_kw=work/dt,derate=derate,
+                 temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))
+    c.update(lateral_v=side,ay=ay,boost=round(c["energy_kj"]/(normal*dt),5),
+             regen_kw=recovery/dt,deployment_kw=electric/dt,
+             overtake=bool(electric and c["attack_ticks"]))
+    if yellow:
+        v = min(VSC_SPEED,v)
+    return v,left,dist,slide,int(electric>0)
+
+
+def settle(c, old, distance, k, dt):
+    v = c["v"]
+    delta = c["left"]-old["left"]
+    travel = hypot(distance*clamp(1-k*(c["left"]+old["left"])*.5,.8,1.2),delta)
+    c.update(travel=old["travel"]+travel,ax=(v-old["v"])/dt)
+    if not v or not distance:
+        c.update(lateral_v=0.,ay=0.,steer=0.)
+    else:
+        desired = atan(WHEELBASE*c["ay"]/max(25.,v*v))
+        c["steer"] = old["steer"]+clamp(desired-old["steer"],-.10,.10)
+    return travel

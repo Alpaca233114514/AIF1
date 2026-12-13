@@ -1,0 +1,71 @@
+# AIF1 造车 CLI · constructor-2
+
+完成 build 后，用 [天梯命令](tracks/LADDER.md) 登记车手、匹配和办积分赛。四条首发赛道是 [可扩充目录](tracks/circuits.json) 的初始内容。进入第一站时固定当前车队的赛历。
+
+面向 AI 的本地实验版。Windows x64 解压整个工具包，在包含 `tracks` 的目录执行。需要 PATH 中的 Python 3.10+，仅标准库。已有 Go 可用 `go build -o aif1.exe ./cmd/aif1` 自行构建。CLI 负责组装候选、搜索、排序和 JSON，Python 裁判计算性能、试车与记账。整个过程无需浏览器。
+
+## 从一辆车开始
+
+以下 PowerShell 命令假定使用新车队。每条成功命令输出单个 UTF-8 JSON，帮助除外。错误写入 stderr 并返回非零退出码。请先检查退出码再读取下一步输入。
+
+```powershell
+./aif1.exe schema
+./aif1.exe status --team nova
+./aif1.exe preview --team nova --preset astra --set car_name=Nova-01 --set rear_wing.angle=26
+./aif1.exe edit --preset astra --set car_name=Nova-01 --set rear_wing.angle=26 | ./aif1.exe build --team nova --in -
+./aif1.exe search --team nova --track all --grid front_wing.angle=16,22 --grid rear_wing.angle=22,28 --dry-run
+./aif1.exe search --team nova --track all --grid front_wing.angle=16,22 --grid rear_wing.angle=22,28
+./aif1.exe advance --team nova
+./aif1.exe search --team nova --grid rear_wing.angle=20,24,28 --grid reserve=0,800 --weekend --rank race
+./aif1.exe test --team nova --set rear_wing.angle=24 --weekend --reserve 400
+./aif1.exe tune --team nova --set rear_wing.angle=24
+./aif1.exe advance --team nova
+python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack.py
+```
+
+第一次 advance 从季前进入上海。第二次封存上海，再进入摩纳哥。每次封存使用最后一次成功登记的设计。上例中的 24° 只演示操作，AI 应根据成绩和策略自行决定。用自己的车队名分开计账。默认车队为 AIF1。
+
+## 命令契约
+
+| 命令 | 输入和结果 | 资源变化 |
+|---|---|---|
+| schema | 16 个字段的上下限、步长、单位和免费调校标志 setup，另有赛道顺序和性能卡指标顺序 | 无 |
+| status | revision、phase、budget、tests、upgrades、registered、locked、last | 无 |
+| edit | 输出可提交的纯设计 JSON。适合管道或保存到新文件 | 无 |
+| preview | design、card、quote 与当前 state。quote.price 是按当前登记设计计算的费用 | 无 |
+| test | result 返回单圈秒数 finish、累计分段 splits、极速 km/h、最高温度 °C、降功率秒数、失控与漏门次数、终态 carry | 单圈 1 次，--weekend 两圈 2 次 |
+| search | 按 --grid 的笛卡尔积试跑。candidates 从快到慢，含完整设计、报价、留电量、各站 laps 和 mean_s。未完赛排末位 | 组合数 × 站数 × 圈数，整批成功才扣 |
+| build | 先制造，后续按变更的结构部件整件计价。charge 为本次费用，quote 是再次提交该设计的费用 | 首次扣制造费，后续结构变更另扣 1 次升级 |
+| tune | 只接受已制造赛车的免费调校，改动结构会失败 | 0 |
+| advance | 进入下个阶段，分站结束后将赛车写入 locked。迈阿密结束即封赛 | 未用测试不结转，封存后不能回退 |
+
+- 设计来源可选 `--in 文件`、`--in -` 或 `--preset astra|swift|apex`。省略时用已登记赛车，没有则用 Astra。通过重复的 `--set 部件.字段=数值` 直接改车。车名用 `--set car_name=名字`。AI 不能直接设置极速、抓地、质量和圈速。参考 [完整样例](tracks/designs/astra.json)。只给翼展、翼角、通道深度、刚度、离地间隙、峰值功率和进气面积的九参数方案也可读入，其余字段取默认值。
+- `--grid rear_wing.angle=18,24,30` 可以与其他维度组合。单批至多 100 个组合。`--dry-run` 免费检查设计并返回所需次数和余额。`--track all` 只用于季前搜索。默认赛道为当前分站，季前默认为上海。所有排名都在本批候选中比较，跨站取等权平均秒数。
+- `--weekend` 使用同一份设计跑两圈，第一圈的电量、胎耗和温度直接进入第二圈。`--rank qualifying` 比第一圈，`--rank race` 比第二圈，`--rank total` 比合计。试车均为单车静止起步，统一试车手沿中心线行驶，没有发车位和尾流。真实多车结果要用下面的 race.py 验证。
+- `--reserve 400` 或 `--grid reserve=0,400,800` 指试车手在第一圈为下一圈至少留下多少 kJ。它属于驾驶策略，不随设计登记。正式比赛由车手按观测决定是否增压。
+- `search --best` 只输出首名设计，可管道交给 `tune --in -`。这样会登记，单独 search 不改登记。若要核对留电量、报价和候选差距，请看完整输出。可传 `--revision N` 拒绝基于过期账本的提交。
+- 每车队一个本地账本，默认保存在 `tracks/runs/constructors.sqlite3`。可用 `--db 文件` 做独立实验，网页启动时也支持 `python -X utf8 tracks/studio.py --db 文件`。`race.py` 和 `league.py` 的 `--team` 同样支持 `--db 文件`，省略时使用默认账本。额度只约束同一账本的操作，公开源码、本地文件和自由练习无法防止场外搜索。正式竞赛应由组织方保管账本和裁判。
+
+## 造车约束和物理模型
+
+每队一亿虚拟资金、季前 100 次测试、上海 → 摩纳哥 → 巴塞罗那 → 迈阿密各 20 次、3 次重大升级。结构成本由翼面面积、底板几何复杂度、动力与散热规格推导。整车首次制造另含 1500 万统一底盘和基础件。翼角、悬挂刚度、离地间隙、阻尼比、增压释放比例共六项可免费调校。更换整件按新件计价，不折抵旧件。
+
+统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 AIF1 游戏规则。
+
+阻力和下压力都由动压乘等效面积得到。底板离地间隙受气动压缩与路面起伏影响，起伏用约 12 米内的坡度变化近似。胎耗随里程、横向加速度和负载不平衡累积。热模型按输出和迎风散热积分，108°C 起降功率，最高降 45%。物理与费用公式见 [constructor.py](tracks/constructor.py)。性能卡是固定工况的归一化指标，不用于判定比赛胜负。
+
+## 排位、正赛与复核
+
+```powershell
+python -X utf8 tracks/race.py --weekend --track shanghai --car tracks/designs/astra.json --car tracks/designs/astra.json tracks/drivers/attack.py tracks/drivers/reserve.py
+python -X utf8 tracks/league.py --car tracks/designs/swift.json --car tracks/designs/apex.json tracks/drivers/attack.py tracks/drivers/attack.py --workers 2
+```
+
+每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时四站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
+
+- `race.py --weekend` 为 AI 车手逐个单车计时。每位车手必须有效完赛，然后按用时升序发车，完全相同暂按报名顺序。排位与正赛复用相同车手、相同设计和调校。输出中 qualifying 按发车位排序，entry 为从 0 开始的报名序号，正赛 stats.cars 按发车位排列。以正赛成绩决定胜负。
+- `league.py` 是轮换发车位的四站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
+- 用 `python -X utf8 tracks/verify.py 回放路径` 复算记录。车手协议和运行时限见 [PROTOCOL.md](tracks/PROTOCOL.md)。[同质化实验](tracks/CONVERGENCE.md) 记录了目前的局限。
+- 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，原比赛播放器沿用统一车模。AI 包不含图形资源。
+
+本地裁判沿用 [meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的调度和车手进程模块，改动包括时限、计时和按车手冻结设计，见 [MIT 许可](tracks/arena/LICENSE)。四站坐标源自 [f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits)，见 [MIT 许可](tracks/source/LICENSE.md)。

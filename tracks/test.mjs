@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import {readFile,readdir} from 'node:fs/promises'
+import {gunzipSync} from 'node:zlib'
+import {Vector3 as V,Group,ShaderLib,MeshStandardMaterial} from 'three'
+import {shadowAtlas} from './shadows.js'
+import {makeModel} from './model.mjs'
+import {existsSync} from 'node:fs'
+
+const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
+const xyz=(a,i=0)=>new V().fromArray(a,i)
+{
+  const idle=[],buffers=new Set()
+  globalThis.window={requestIdleCallback:callback=>idle.push(callback)}
+  let draws=0,current=null
+  const shadows=shadowAtlas({
+    capabilities:{maxTextureSize:2048},
+    getRenderTarget:()=>current,
+    setRenderTarget:target=>{current=target},
+    render(){
+      draws++
+      buffers.add(current)
+    }
+  })
+  const material=new MeshStandardMaterial(),shader={...ShaderLib.standard,uniforms:{}}
+  shadows.receive(material)
+  material.onBeforeCompile(shader)
+  assert.match(shader.fragmentShader,/aifShadow\( getShadow\( directionalShadowMap/)
+  const circuit={model:new Group(),t:{length:1100,samples:Array.from({length:55},(_,j)=>[j*20,j*20,0,0])}}
+  const preview=s=>shadows.prepare(circuit,s,new V(1,2,1).normalize(),false)
+  preview(0)
+  idle.shift()({timeRemaining:()=>0})
+  assert.equal(draws,1)
+  preview(30)
+  idle.shift()({timeRemaining:()=>8})
+  assert.equal(draws,2)
+  preview(221)
+  assert.equal(draws,2)
+  preview(880)
+  assert.equal(draws,3)
+  assert.equal(buffers.size,2)
+  assert.equal(current,null)
+  let disposed=0
+  for(const target of buffers)target.addEventListener('dispose',()=>disposed++)
+  shadows.reset({...circuit})
+  for(const job of idle)job({timeRemaining:()=>9})
+  assert.equal(disposed,2)
+  assert.equal(draws,3)
+  delete globalThis.window
+  console.log('Shadow preload, idle skip, reuse and disposal OK')
+}
+for(const [id,len] of Object.entries(lengths)){
+  const t=JSON.parse(await readFile('tracks/'+id+'.json')), rows=t.samples
+  const glb=makeModel(t)
+  const path='tracks/'+id+'.glb'
+  if(existsSync(path)){
+    const stored=await readFile(path)
+    assert.ok(glb.equals(stored)||makeModel(t,null,false).equals(stored),id+' GLB differs from generated model')
+  }
+  assert.equal(glb.readUInt32LE(8),glb.length)
+  const bin=28+glb.readUInt32LE(12)
+  const doc=JSON.parse(glb.toString('utf8',20,bin-8))
+  assert.equal(doc.extras.length,len)
+  assert.deepEqual(doc.extras.checkpoints,t.checkpoints)
+  assert.ok(doc.meshes.some(m=>m.name==='Checkpoint'))
+  const rails=doc.meshes.find(m=>m.name==='Guardrail')
+  assert.equal(doc.accessors[rails.primitives[0].attributes.POSITION].count,rows.length*2*3*2*4)
+  assert.equal(t.checkpoints.length,t.turns.length*3)
+  assert.equal(t.sectors.reduce((a,b)=>a+b),len)
+  assert.equal(t.length,len)
+  assert.equal(t.grid.length,22)
+  let meters=0,turn=0
+  const edges=[]
+  for(const [i,a] of rows.entries()){
+    const b=rows[(i+1)%rows.length], p=xyz(a,1),q=xyz(b,1),dir=xyz(a,4)
+    const d=p.distanceTo(q)
+    assert.ok(d>1.97&&d<2.01)
+    assert.ok(Math.abs(a[0]-meters)<.012)
+    assert.ok(Math.abs(dir.length()-1)<.00002&&Math.abs(a[8])*a[7]<1)
+    const l=new V(dir.z,0,-dir.x).normalize()
+    edges.push([p.clone().addScaledVector(l,-a[7]),p.clone().addScaledVector(l,a[7])])
+    turn+=a[8]*d
+    meters+=d
+  }
+  assert.ok(Math.abs(meters-len)<.01)
+  assert.ok(Math.abs(turn-(id==='miami'?1:-1)*2*Math.PI)<.08)
+  function orient(a,b,c){return (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)}
+  const seg=edges.flatMap(([a,b],i)=>[[a,edges[(i+1)%rows.length][0]],[b,edges[(i+1)%rows.length][1]]])
+  const tiles=new Map()
+  for(const [a,b] of seg){
+    for(let x=Math.floor(Math.min(a.x,b.x)/10);x<=Math.floor(Math.max(a.x,b.x)/10);x++){
+      for(let z=Math.floor(Math.min(a.z,b.z)/10);z<=Math.floor(Math.max(a.z,b.z)/10);z++){
+        const key=x+','+z
+        if(!tiles.has(key))tiles.set(key,[])
+        const tile=tiles.get(key)
+        for(const [c,d] of tile)assert.ok(orient(a,b,c)*orient(a,b,d)>=0||orient(c,d,a)*orient(c,d,b)>=0,'crossing edges')
+        tile.push([a,b])
+      }
+    }
+  }
+  for(const mesh of doc.meshes){
+    const attr=mesh.primitives[0].attributes
+    const view=doc.bufferViews[doc.accessors[attr.POSITION].bufferView]
+    const p=new Float32Array(glb.buffer,glb.byteOffset+bin+view.byteOffset,view.byteLength/4)
+    assert.ok(p.every(Number.isFinite))
+    if(mesh.name==='Asphalt'){
+      assert.equal(p.length,rows.length*12)
+      for(let j=0;j<rows.length;j++){
+        const [a,b]=edges[j]
+        assert.ok(xyz(p,j*12).distanceTo(a)<.001&&xyz(p,j*12+9).distanceTo(b)<.001)
+        assert.ok(xyz(p,j*12+3).distanceTo(edges[(j+1)%rows.length][0])<.001)
+        assert.ok(xyz(p,j*12+6).distanceTo(edges[(j+1)%rows.length][1])<.001)
+      }
+    }
+  }
+  console.log(id,meters.toFixed(3),'m / GLB edges match JSON')
+}
+if(process.argv[2]){
+  const dir=process.argv[2]+'/回放/'
+  const seats={}
+  for(const file of await readdir(dir)){
+    if(!file.endsWith('.json.gz'))continue
+    const {header,names,result,frames}=JSON.parse(gunzipSync(await readFile(dir+file)))
+    const id=header.track
+    assert.ok(['sprint-4','sprint-5','sprint-6'].includes(header.rules))
+    for(const [i,bot] of result.bots.entries()){
+      assert.ok(!bot.dead&&!bot.faults.length)
+      const k=id+'-'+names[i]
+      ;(seats[k]??=new Set()).add(i)
+      const car=frames.at(-1).cars[i]
+      assert.equal(car.s,lengths[id])
+      assert.equal(car.passed,header.checkpoints.length)
+      assert.equal(car.misses,0)
+      assert.equal(car.splits.length,3)
+      assert.equal(car.finish,car.splits[2])
+      assert.ok(car.splits[0]<car.splits[1]&&car.splits[1]<car.finish)
+      for(let j=1;j<frames.length;j++){
+        const d=frames[j].cars[i].s-frames[j-1].cars[i].s
+        assert.ok(d>=0&&d<=12.000001)
+        const current=frames[j].cars[i]
+        assert.equal(current.passed,header.checkpoints.filter(cp=>cp.s<=current.s).length)
+      }
+    }
+  }
+  assert.equal(Object.keys(seats).length,12)
+  assert.ok(Object.values(seats).every(s=>s.size===3))
+  console.log('4 tracks × 3 seats × 3 drivers: all finished, no bot faults')
+}

@@ -1,0 +1,62 @@
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { mkdir } from 'node:fs/promises'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+const dir='tmp/check/studio-'+Date.now()
+await mkdir(dir,{recursive:true})
+const server=spawn('python',['-X','utf8','tracks/studio.py','--no-browser','--db',dir+'/test.db'],{windowsHide:true,stdio:['ignore','pipe','inherit']})
+let browser
+try{
+  const url=String((await once(server.stdout,'data'))[0]).trim()
+  console.log(dir,url)
+  browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+  const page=await browser.newPage({viewport:{width:1440,height:960}})
+  page.setDefaultTimeout(9000)
+  const errors=[]
+  page.on('pageerror',e=>{console.log(e);errors.push(e)})
+  page.on('console',m=>{if(m.type()==='error')console.log(m.text())})
+  await page.goto(url)
+  await page.waitForSelector('#loading[hidden]',{state:'attached'})
+  await page.screenshot({path:dir+'/desktop.png',fullPage:true})
+  const drag=await page.locator('#metrics').innerText()
+  await page.click('#parts button:nth-child(2)')
+  await page.press('#angle','ArrowRight')
+  await page.waitForFunction(text=>document.querySelector('#metrics').innerText!==text,drag)
+  await page.click('#test')
+  await page.waitForSelector('#dialog[open]')
+  assert.match(await page.innerText('#content'),/单圈时间/)
+  await page.click('#confirm')
+  await page.click('#weekend')
+  await page.selectOption('#content select','800')
+  await page.click('#confirm')
+  await page.waitForSelector('#dialog[open]')
+  assert.match(await page.innerText('#content'),/800 kJ/)
+  assert.match(await page.innerText('#quota'),/97/)
+  await page.click('#confirm')
+  await page.click('#build')
+  await page.click('#confirm')
+  await page.waitForFunction(()=>document.querySelector('#build').textContent==='保存调校')
+  await page.click('#season')
+  await page.click('#confirm')
+  await page.waitForFunction(()=>document.querySelector('#quota').textContent.includes('20'))
+  await page.reload()
+  await page.waitForSelector('#loading[hidden]',{state:'attached'})
+  await page.click('#parts button:nth-child(2)')
+  assert.equal(await page.inputValue('#angle'),'25')
+  await page.setInputFiles('#file','tracks/designs/swift.json')
+  await page.waitForFunction(()=>document.querySelector('#carName').value==='Swift-02')
+  const download=page.waitForEvent('download')
+  await page.click('#export')
+  assert.equal((await download).suggestedFilename(),'Swift-02.json')
+  await page.setViewportSize({width:390,height:844})
+  await page.waitForTimeout(280)
+  await page.screenshot({path:dir+'/mobile.png',fullPage:true})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  assert.deepEqual(errors,[])
+  console.log('studio OK')
+}finally{
+  server.kill()
+  await browser?.close()
+}

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIF1 · 造车工坊</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 40 24" aria-hidden="true"><path d="M0 23 15 1h8L8 23zm12 0L27 1h12L24 23h-7L28 7 17 23z"/></svg>AIF1</div>
+  <h1>造车工坊</h1>
+  <button id="season" class="ghost"><span data-icon="flag"></span><span id="phase">季前研发</span><span data-icon="down"></span></button>
+  <div class="actions">
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="import"><span data-icon="upload"></span>导入<span class="extra">设计</span></button>
+    <button id="export"><span data-icon="download"></span>导出<span class="extra"> JSON</span></button>
+  </div>
+</div></header>
+<main class="wrap" id="workspace">
+  <section class="hero panel" aria-label="赛车预览">
+    <div class="heroTop">
+      <div><div class="title"><input id="carName" aria-label="赛车名称" maxlength="32" required><label for="carName" data-icon="edit"></label></div>
+      <div id="idea"></div></div>
+      <select id="preset" aria-label="选择设计方案"></select>
+    </div>
+    <div class="stage">
+      <div id="scene" aria-label="拖动旋转，滚轮缩放"><div id="loading">加载赛车模型…</div></div>
+      <div class="swatches" aria-label="涂装">
+        <button data-car="04-gemini" aria-label="星芒涂装" title="星芒" aria-pressed="true"></button>
+        <button data-car="06-gpt" aria-label="白龙涂装" title="白龙" aria-pressed="false"></button>
+        <button data-car="03-claude" aria-label="书卷涂装" title="书卷" aria-pressed="false"></button>
+      </div>
+      <div class="views"><button data-view="hero" aria-pressed="true">透视</button><button data-view="side">侧视</button><button data-view="top">俯视</button><button data-view="rear">车尾</button></div>
+    </div>
+    <div id="metrics"></div>
+  </section>
+  <aside class="panel">
+    <div class="row"><h2>部件设计</h2><button id="restore" class="ghost"><span data-icon="undo"></span>还原部件</button></div>
+    <div id="parts"></div>
+    <form id="tune" action="/workshop" method="post" aria-label="部件参数">
+      <div id="fields"></div>
+      <p id="tip"></p>
+      <div class="cost">
+        <div class="row"><span id="priceLabel"></span><strong id="price"></strong></div>
+        <div class="row"><span>赛季可用预算</span><span id="budget"></span></div>
+        <button id="build" type="submit" class="primary"></button>
+      </div>
+    </form>
+  </aside>
+  <div class="bottom">
+    <section class="panel performance">
+      <div class="row"><h2>性能卡</h2><button id="details" class="ghost">标准测试<span data-icon="info"></span></button></div>
+      <div id="scores"></div>
+    </section>
+    <section class="panel trial">
+      <div class="row"><h2>赛道试车</h2><span id="quota"></span></div>
+      <div class="trackBox"><div><select id="track" aria-label="测试赛道"></select><p id="length"></p></div>
+      <svg id="map" aria-hidden="true"><polygon/></svg></div>
+      <div class="actions trialActions">
+        <button id="test"><span data-icon="play"></span>模拟一圈</button>
+        <button id="weekend">排位 + 正赛</button>
+      </div>
+      <button id="last" class="ghost" hidden></button>
+    </section>
+  </div>
+</main>
+<dialog id="dialog">
+  <div class="row"><h2 id="subject"></h2><button class="ghost" id="close" aria-label="关闭" data-icon="close"></button></div>
+  <div id="content"></div>
+  <button class="primary" id="confirm"></button>
+</dialog>
+<div id="message" role="status" hidden></div>
+</body>
+</html>

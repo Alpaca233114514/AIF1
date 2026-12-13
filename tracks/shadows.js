@@ -1,0 +1,129 @@
+import * as T from 'three'
+
+// 静态阴影按赛道里程分块，车辆只参与近景。 Cache scenery by track distance, keep cars dynamic.
+export function shadowAtlas(renderer){
+  const tiles=new Map(),pending=new Set()
+  const size=Math.min(2048,renderer.capabilities.maxTextureSize),radius=520
+  const lens=new T.OrthographicCamera(-radius,radius,radius,-radius,1,1600)
+  const depth=new T.MeshDepthMaterial({side:T.DoubleSide})
+  const farMap={value:null},farMatrix={value:new T.Matrix4()},enabled={value:false}
+  const scenery=new T.Scene()
+  let active,epoch=0,sections=0,step=0,capacity=2
+
+  const lighting=T.ShaderChunk.lights_fragment_begin.replace(
+    /directLight\.color \*= .*getShadow\( directionalShadowMap.*;/,
+    line=>line.replace('getShadow( directionalShadowMap','aifShadow( getShadow( directionalShadowMap')
+              .replace('] ) : 1.0;','] ) ) : 1.0;'))
+  function receive(material){
+    if(material.onBeforeCompile===patch)return
+    material.onBeforeCompile=patch
+    material.customProgramCacheKey=()=>'aif-shadow-1'
+  }
+  function patch(shader){
+    Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled})
+    shader.vertexShader='varying vec3 trackPosition;\n'+shader.vertexShader.replace(
+      '#include <worldpos_vertex>','#include <worldpos_vertex>\ntrackPosition=(modelMatrix*vec4(transformed,1.)).xyz;')
+    shader.fragmentShader=`
+      varying vec3 trackPosition;
+      uniform mat4 farMatrix;
+      uniform sampler2D farMap;
+      uniform bool farEnabled;
+      float aifShadow(float local){
+        if(!farEnabled)return local;
+        float d=distance(cameraPosition,trackPosition);
+        if(d<52.)return local;
+        vec3 uv=(farMatrix*vec4(trackPosition,1.)).xyz*.5+.5;
+        vec2 edge=abs(uv.xy-.5);
+        float weight=(1.-smoothstep(.45,.495,max(edge.x,edge.y)))*(1.-smoothstep(290.,390.,d));
+        float farLight=1.;
+        if(weight>0.){
+          vec2 pixel=uv.xy*float(${size})-.5;
+          vec2 f=fract(pixel);
+          ivec2 p=ivec2(floor(pixel));
+          float z=uv.z-.00051;
+          float a=step(z,texelFetch(farMap,p,0).r);
+          float b=step(z,texelFetch(farMap,p+ivec2(1,0),0).r);
+          float c=step(z,texelFetch(farMap,p+ivec2(0,1),0).r);
+          float e=step(z,texelFetch(farMap,p+ivec2(1,1),0).r);
+          farLight=mix(1.,mix(mix(a,b,f.x),mix(c,e,f.x),f.y),weight);
+        }
+        return mix(local,farLight,smoothstep(52.,82.,d));
+      }
+    `+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
+  }
+  function reset(circuit){
+    if(active===circuit)return
+    epoch++
+    pending.clear()
+    for(const tile of tiles.values())tile.target.dispose()
+    tiles.clear()
+    scenery.clear()
+    active=circuit
+    enabled.value=false
+    farMap.value=null
+    sections=Math.ceil(circuit.t.length/220)
+    step=circuit.t.length/sections
+    circuit.model.updateMatrixWorld(true)
+    circuit.model.traverse(o=>{
+      if(!o.isMesh||!o.castShadow)return
+      const proxy=new T.Mesh(o.geometry,depth)
+      proxy.matrixAutoUpdate=false
+      proxy.matrix.copy(o.matrixWorld)
+      scenery.add(proxy)
+    })
+  }
+  function bake(index,light){
+    const rows=active.t.samples
+    const sample=rows[Math.floor((index+.5)*rows.length/sections)]
+    const center=new T.Vector3().fromArray(sample,1)
+    lens.position.copy(center).addScaledVector(light,800)
+    lens.lookAt(center)
+    lens.updateMatrixWorld()
+    // 投影对齐同一像素网格，避免切换时阴影跳动。 Snap to a shared light-space grid.
+    const pitch=2*radius/size
+    for(const axis of [0,1]){
+      const v=new T.Vector3().setFromMatrixColumn(lens.matrixWorld,axis)
+      const d=lens.position.dot(v)
+      lens.position.addScaledVector(v,Math.round(d/pitch)*pitch-d)
+    }
+    lens.updateMatrixWorld()
+    let target
+    if(tiles.size>=capacity){
+      const first=tiles.keys().next().value
+      target=tiles.get(first).target
+      tiles.delete(first)
+    }else{
+      target=new T.WebGLRenderTarget(size,size,{depthTexture:new T.DepthTexture(size,size),format:T.RedFormat})
+    }
+    const old=renderer.getRenderTarget()
+    renderer.setRenderTarget(target)
+    try{renderer.render(scenery,lens)}finally{renderer.setRenderTarget(old)}
+    const matrix=new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)
+    tiles.set(index,{target,matrix})
+  }
+  function prepare(circuit,s,light,split){
+    reset(circuit)
+    enabled.value=Number.isFinite(s)
+    if(!enabled.value)return
+    capacity=split?4:2
+    const index=((Math.floor(s/step)%sections)+sections)%sections
+    if(!tiles.has(index))bake(index,light)
+    const here=tiles.get(index)
+    tiles.delete(index)
+    tiles.set(index,here)
+    farMap.value=here.target.depthTexture
+    farMatrix.value.copy(here.matrix)
+    const next=(index+1)%sections,token=epoch
+    if(!tiles.has(next)&&!pending.has(next)&&window.requestIdleCallback){
+      pending.add(next)
+      window.requestIdleCallback(deadline=>{
+        if(epoch!==token)return
+        pending.delete(next)
+        if(deadline.timeRemaining()<6||!tiles.has(index)||tiles.has(next)||!enabled.value)return
+        if(tiles.size>=capacity&&tiles.keys().next().value===index)return
+        bake(next,light)
+      })
+    }
+  }
+  return {receive,prepare,reset}
+}
