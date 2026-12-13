@@ -1,6 +1,7 @@
 """Local match CLI and optional keyboard bridge for the web viewer."""
 import argparse
 import gzip
+import io
 import json
 import sys
 import webbrowser
@@ -162,12 +163,26 @@ def serve(live, port, html, auto_open):
                 if not 0 < size <= 2048:
                     raise ValueError()
                 data = json.loads(self.rfile.read(size))
-                if self.path == "/session":
-                    out = dict(**live.replay, humans=live.humans, done=live.game.done)
-                    if live.mode=="gp":
-                        out.pop("actions")
-                        if live.game.turn%10 and not live.game.done:
-                            out["frames"] = [*out["frames"],live.last_frame]
+                if self.path in ("/session", "/replay"):
+                    out = live.replay.copy()
+                    if live.mode=="gp" and live.game.turn%10 and not live.game.done:
+                        out["frames"] = [*out["frames"],live.last_frame]
+                    if self.path == "/replay":
+                        if data.get("track") != out["header"]["track"] or data.get("turn") != live.game.turn:
+                            return self.send_error(409)
+                        # 保留长赛全部动作，浏览器只缓存近期帧。 Export from the full log, not the rolling viewer cache.
+                        if not live.game.done:
+                            out["partial"] = True
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/gzip")
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        with gzip.GzipFile(fileobj=self.wfile, mode="wb", compresslevel=2) as stream:
+                            with io.TextIOWrapper(stream, encoding="utf-8") as writer:
+                                json.dump(out, writer, ensure_ascii=False, separators=(",", ":"))
+                        return
+                    out.update(humans=live.humans, done=live.game.done)
+                    out.pop("actions", None)
                 elif self.path == "/start":
                     out = live.reset(PLAY_TRACKS.index(data["track"]))
                 elif self.path == "/tick" and data["turn"] == live.game.turn:

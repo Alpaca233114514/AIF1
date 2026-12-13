@@ -25,7 +25,7 @@ def main():
     output = args.output or default
     if output.exists():
         parser.error(f"{output} 已存在，请用 --output 指定新文件名")
-    if not (project / "node_modules/three/package.json").is_file():
+    if not all((project / "node_modules" / package / "package.json").is_file() for package in ("three","mediabunny")):
         parser.error("请先运行 npm ci --ignore-scripts")
     if not all((project / "models" / name).is_file() for name in
                ("04-gemini.glb", "06-gpt.glb", "03-claude.glb")):
