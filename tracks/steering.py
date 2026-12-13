@@ -51,12 +51,20 @@ def turn(c, v, side, error, curvature, ahead, front, rear, h):
     effect = c["fy_front"]+c["fy_rear"]-v*v*curvature
     predicted = side+.095*effect
     cap = min(.95*limit, 21.)
-    request = cap*tanh((clamp(error*2.7,-response,response)-predicted)*8./cap)
+    # 小幅输入减小反馈增益，避免持续打舵时左右振荡。 Reduce hunting near the requested line.
+    dynamic = "wheel_load" in c
+    gain = 5.+2.*clamp(abs(error)-1.5,0.,1.) if dynamic else 8.
+    request = cap*tanh((clamp(error*2.7,-response,response)-predicted)*gain/cap)
     demand = clamp(v*v*ahead+request,-limit,limit)
     rate = demand/speed
     wheel = atan(WHEELBASE*rate/speed) + demand*(FRONT/front-(1-FRONT)/rear)/15
     target_beta = B*rate/speed-demand*(1-FRONT)/rear/15
-    wheel += .105*(rate-c["yaw_rate"])+.46*(beta-target_beta)
+    if dynamic:
+        slip_error = beta-target_beta
+        recovery = clamp((abs(slip_error)-.025)*14.,0.,1.)
+        wheel += (.065+.08*recovery)*(rate-c["yaw_rate"])+(.24+.76*recovery)*slip_error
+    else:
+        wheel += .105*(rate-c["yaw_rate"])+.46*(beta-target_beta)
     angle = clamp(wheel,-.55,.55)
     c["steer"] += clamp((angle-c["steer"])*h/(.034+h),-1.7*h,1.7*h)
     fa, ra = tyres(c,speed,beta,front,rear,h)

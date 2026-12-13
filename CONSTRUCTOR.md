@@ -52,7 +52,9 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 
 统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 AIF1 游戏规则。
 
-阻力和下压力都由动压乘等效面积得到。底板离地间隙受气动压缩与路面起伏影响，起伏用约 12 米内的坡度变化近似。grip-5 将相同的路面起伏和悬挂抓地修正用于比赛子步。前后翼产生的有符号气动偏差分配到两轴，弯速预估按先饱和的一轴计算。直道减阻、尾流和损伤影响实际载荷。胎耗随里程、横向加速度和负载不平衡累积。热模型按输出和迎风散热积分，108°C 起降功率，最高降 45%。物理与费用公式见 [constructor.py](tracks/constructor.py)。性能卡是固定工况的归一化指标，不用于判定比赛胜负。
+阻力和下压力都由动压乘等效面积得到。底板离地间隙受气动压缩与路面起伏影响，起伏用约 12 米内的坡度变化近似。grip-5 起将相同的路面起伏和悬挂抓地修正用于比赛子步。前后翼产生的有符号气动偏差分配到两轴，弯速预估按先饱和的一轴计算。直道减阻、尾流和损伤影响实际载荷。胎耗随里程、横向加速度和负载不平衡累积。热模型按输出和迎风散热积分，108°C 起降功率，最高降 45%。物理与费用公式见 [constructor.py](tracks/constructor.py)。性能卡是固定工况的归一化指标，不用于判定比赛胜负。
+
+grip-6 四轮各自积分弹簧和阻尼器。悬挂刚度影响压缩量，阻尼比影响瞬态，静态离地间隙同时影响重心高度和底板效率。前后翼与底板形成的下压力加入轮载，制动和驱动产生的纵向力改变前后轴载荷。性能卡仍为稳态估计。实跑对照和模型范围见[四轮悬挂](tracks/PROTOCOL.md#grip-6-四轮悬挂与抓地)。
 
 ## 排位、正赛与复核
 
@@ -66,6 +68,6 @@ python -X utf8 tracks/league.py --car tracks/designs/swift.json --car tracks/des
 - `race.py --weekend` 为 AI 车手逐个单车计时。每位车手必须有效完赛，然后按用时升序发车，完全相同暂按报名顺序。排位与正赛复用相同车手、相同设计和调校。输出中 qualifying 按发车位排序，entry 为从 0 开始的报名序号，正赛 stats.cars 按发车位排列。以正赛成绩决定胜负。
 - `league.py` 是轮换发车位的四站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
 - 用 `python -X utf8 tracks/verify.py 回放路径` 复算记录。车手协议和运行时限见 [PROTOCOL.md](tracks/PROTOCOL.md)。[同质化实验](tracks/CONVERGENCE.md) 记录了目前的局限。
-- 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，grip-5 播放器同样映射车身高度及翼片的翼展、弦长和攻角，其他部件沿用统一车模。AI 包不含图形资源。
+- 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，grip-5 起播放器同样映射车身高度及翼片的翼展、弦长和攻角，其他部件沿用统一车模。AI 包不含图形资源。
 
 本地裁判沿用 [meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的调度和车手进程模块，改动包括时限、计时和按车手冻结设计，见 [MIT 许可](tracks/arena/LICENSE)。四站坐标源自 [f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits)，见 [MIT 许可](tracks/source/LICENSE.md)。

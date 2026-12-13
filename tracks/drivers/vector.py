@@ -33,6 +33,10 @@ class Vector:
         self.caution = 96.
         self.previous = {}
         self.passing = {}
+        if "wheel_load" in obs["car"]:
+            # 拖刹时后轮卸载，预留入弯余量。 Leave rear grip in reserve during trail braking.
+            self.pace = .987
+            self.braking = .89
         if "total_laps" not in obs:
             self.pace += .015
             self.braking += .03

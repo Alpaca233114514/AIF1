@@ -17,7 +17,7 @@ def verify(doc, expand=False):
         raise ValueError("missing starting state")
     args = len(doc["names"]), IDS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
-    recovery = physics in ("grip-2","grip-3","grip-4",PHYSICS)
+    recovery = physics in ("grip-2","grip-3","grip-4","grip-5",PHYSICS)
     if "mode" in h:
         g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],
@@ -27,7 +27,7 @@ def verify(doc, expand=False):
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
-    if "telemetry" not in h and physics not in ("grip-3","grip-4",PHYSICS):
+    if "telemetry" not in h and physics not in ("grip-3","grip-4","grip-5",PHYSICS):
         g.record_telemetry = False
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")

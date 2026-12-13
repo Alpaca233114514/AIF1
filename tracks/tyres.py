@@ -31,16 +31,19 @@ class Tyres:
         right = self.grip[1]+self.grip[3]
         self.corner = (sqrt(.34*left+.16*right), sqrt(.16*left+.34*right))
 
-    def update(self, ds, speed, accel, curve, slide, boost, scrub, scale):
+    def update(self, ds, speed, accel, curve, slide, boost, scrub, scale, loads=None):
         lateral = min(2., abs(curve)*speed*speed/25)
         brake = min(1.2, max(0., -accel/32))
         power = min(1.3, max(0., accel/11)+.15*boost)
         work = .52+.80*lateral+.42*brake+.25*power
         self.distance += ds
         for i in range(4):
-            outside = (i%2 == 1) == (curve > 0)
-            load = 1+(.32 if outside else -.32)*min(lateral,1.)
-            load *= 1+(.24 if i<2 else -.24)*(brake-power*.62)
+            if loads is not None:
+                load = 4*loads[i]/sum(loads)
+            else:
+                outside = (i%2 == 1) == (curve > 0)
+                load = 1+(.32 if outside else -.32)*min(lateral,1.)
+                load *= 1+(.24 if i<2 else -.24)*(brake-power*.62)
             stress = load*(work+.24*(brake if i<2 else power))
             target = 35+min(1.,speed/22)*31+35*(stress-.48)+.16*speed
             self.skin[i] += (target-self.skin[i])*.1/self.tau + 1.1*slide*load

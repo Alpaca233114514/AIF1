@@ -29,7 +29,7 @@ IDS = tuple(CIRCUITS)
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-5"
+PHYSICS = "grip-6"
 
 
 def carry_over(car):
@@ -71,7 +71,8 @@ class Game:
                      for g in self.track["grid"][:n]]
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
-        self.axles = physics == PHYSICS and recovery and not (classic or legacy or ghost)
+        self.axles = physics in ("grip-5",PHYSICS) and recovery and not (classic or legacy or ghost)
+        self.suspended = self.axles and physics == PHYSICS
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
@@ -101,7 +102,7 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
-        self.sporting = self.physics in ("grip-4", PHYSICS)
+        self.sporting = self.physics in ("grip-4","grip-5",PHYSICS)
         self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
         if self.kerbs:
@@ -137,8 +138,15 @@ class Game:
                     checkpoints=[dict(g) for g in self.checkpoints], margin=MARGIN)
 
     def frame(self):
-        return dict(turn=self.turn, cars=[{**c, "splits": c["splits"][:]} for c in self.cars],
+        return dict(turn=self.turn, cars=[self.car_snapshot(c) for c in self.cars],
                     **(dict(control=self.control.state()) if self.control else {}))
+
+    def car_snapshot(self,c):
+        data = dict(c,splits=c["splits"][:])
+        if self.suspended:
+            for key in ("wheel_load","wheel_grip","stroke_mm"):
+                data[key] = c[key][:]
+        return data
 
     def index(self, s):
         return math.floor(s / self.ds) % len(self.rows)
@@ -352,6 +360,8 @@ class Game:
                     c["lateral_v"]=0.
                     if self.axles:
                         dynamics.reset_turn(c)
+                    if self.suspended:
+                        self.suspensions[i].reset(c)
                 if rc:
                     v,end_left,distance = rc.resolve(i,active[:pos],v,end_left,distance,traces)
                 if abs(end_left)-.94>self.rows[self.index(s+distance)][7]:

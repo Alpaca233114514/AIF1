@@ -92,7 +92,7 @@ class GrandPrix(Game):
                                   limit=self.cap,transit=self.transit,service_ticks=self.service))
 
     def frame(self):
-        cars = [dict(c,splits=c["splits"][:],used=c["used"][:],tyres=t.state(),
+        cars = [dict(self.car_snapshot(c),used=c["used"][:],tyres=t.state(),
                      pit=dict(p),stock=stock[:]) for c,t,p,stock in zip(self.cars,self.rubber,self.pits,self.stock)]
         return dict(turn=self.turn,cars=cars,control=self.control.state())
 
@@ -111,7 +111,7 @@ class GrandPrix(Game):
         gate = obs["nextCheckpoint"]
         if gate:
             gate["distance"] += self.length*c["completed"]
-        state = dict(c,splits=c["splits"][:],used=c["used"][:],tyres=t.state(),
+        state = dict(self.car_snapshot(c),used=c["used"][:],tyres=t.state(),
                      available_sets=dict(zip(NAMES,self.stock[i])),
                      pit=dict(state=c["lane"],requested=p["request"],wait=p["wait"],
                               entry_distance=(c["completed"]+1)*self.length+self.entry-c["s"],
@@ -224,7 +224,7 @@ class GrandPrix(Game):
             if c["lane"]=="IN":
                 c.update(straight=False,attack_ticks=0,overtake=False)
         t.update(ds if self.classic else ds_tyre,c["v"],(c["v"]-old["v"])/DT,k,c["slides"]>old["slides"],boost,
-                 self.machines[i].scrub if self.machines else 1.,self.scale)
+                 self.machines[i].scrub if self.machines else 1.,self.scale,c.get("wheel_load"))
         c["wear"] = 1-min(t.life)
         self.peak[i] = max(self.peak[i],c["v"])
         self.advance(i,ds)
@@ -241,6 +241,8 @@ class GrandPrix(Game):
         if not self.classic:
             if self.axles:
                 dynamics.reset_turn(c)
+            if self.suspended:
+                self.suspensions[i].reset(c)
             c.update(straight=False,attack_ticks=0,overtake=False,deployment_kw=0.,regen_kw=0.,
                      lateral_v=0.,ay=0.,ax=0.,steer=0.)
             if self.recovery:

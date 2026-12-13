@@ -2,6 +2,7 @@
 from math import atan, hypot, sqrt
 from race_control import VSC_SPEED
 from steering import FRONT, WHEELBASE, reset_turn, turn
+from suspension import Suspension, road_height
 
 CAPACITY = 800.
 SUBSTEPS = 4
@@ -12,6 +13,9 @@ def clamp(x, lo, hi):
 
 
 def setup(game):
+    if game.suspended:
+        game.suspensions = [Suspension(c,game.machines[i] if game.machines else None)
+                            for i,c in enumerate(game.cars)]
     if not game.machines:
         game.limits = [min(96., sqrt(19.6/max(.0001, abs(r[8])-.0036))) for r in game.rows]
         game.by_seat = [game.limits]*len(game.cars)
@@ -109,6 +113,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
     derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
     motor = normal*(1.65 if c["attack_ticks"] else 1.)
     grip = tyre.brake if tyre else (1-c.get("wear",0.))**2
+    suspension = game.suspensions[i] if game.suspended else None
+    wheel_grip = tyre.grip if tyre else (grip,)*4
     for step in range(SUBSTEPS):
         s = c["s"]+dist
         p = game.index(s)
@@ -140,15 +146,19 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
             c["aero_front"] = clamp(FRONT*down+bias,0.,down)
             c["aero_rear"] = down-c["aero_front"]
             mu = machine.grip(bump) if machine else 2.
-            if tyre:
-                outside = 1 if k>0 else 0
-                gf = .68*tyre.grip[outside]+.32*tyre.grip[1-outside]
-                gr = .68*tyre.grip[2+outside]+.32*tyre.grip[3-outside]
+            if suspension:
+                front,rear = suspension.step(c,h,mu,wheel_grip,road_height(game,s,left))
+                front,rear = max(.001,front),max(.001,rear)
             else:
                 gf = gr = grip
-            front = mu*(FRONT*9.81+c["aero_front"]/mass)*gf
-            rear = mu*((1-FRONT)*9.81+c["aero_rear"]/mass)*gr
-            available = min(front/FRONT,rear/(1-FRONT))
+                if tyre:
+                    outside = 1 if k>0 else 0
+                    gf = .68*tyre.grip[outside]+.32*tyre.grip[1-outside]
+                    gr = .68*tyre.grip[2+outside]+.32*tyre.grip[3-outside]
+                front = mu*(FRONT*9.81+c["aero_front"]/mass)*gf
+                rear = mu*((1-FRONT)*9.81+c["aero_rear"]/mass)*gr
+            # 单轴卸载影响转向，整车过载按合计容量判定。 Axle unloading changes yaw, not total slip by itself.
+            available = front+rear if suspension else min(front/FRONT,rear/(1-FRONT))
             look = (s+.105*v)/game.ds
             j = int(look//1)%len(game.rows)
             ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
@@ -225,7 +235,11 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
             braking = min(46.,mu*(9.81+down/mass))*grip
             brake_room = min(1.,(front*sf+rear*sr)/braking)
             thrust = min(thrust,rear)
+            if suspension:
+                sr = min(1.,rear*sr/max(.001,thrust))
             force = clamp(requested+resist,-braking*brake_room,thrust*sr)
+            if suspension:
+                suspension.drive = force
             spare = brake_room if force<0 else sr
         # 饱和时轮胎擦滑消能，不允许瞬间切速。 Scrub dissipates speed at saturation.
         scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
@@ -256,6 +270,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if game.sporting and off else ratio)
         v,side = v1,side1
+    if suspension:
+        suspension.publish(c)
     if game.axles:
         c["line_target"] = offset
     trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pedal/SUBSTEPS,4),
