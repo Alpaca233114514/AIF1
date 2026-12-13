@@ -8,9 +8,9 @@
 
 造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
 
-## grip-7 试玩
+## grip-8 试玩
 
-使用 `npm run build:race -- --output AIF1-Grip7.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
+使用 `npm run build:race -- --output AIF1-Grip8.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
 
 ```powershell
 python -X utf8 tracks/race.py --humans 1 --car tracks/designs/astra.json --car tracks/designs/swift.json
@@ -19,6 +19,8 @@ python -X utf8 tracks/race.py --humans 1 --car tracks/designs/astra.json --car t
 A / D 按住时分三步增加方向输入。带方向松开 S 且不踩油门时，每 0.1 秒释放 32 个百分点的制动请求。松方向或踩油门可取消余压。手柄左杆和 LT 走连续输入，入弯时可以逐渐收 LT 并增加左杆开度。赛车仍自动跟随赛道，方向输入调节目标走线。AI 的速度和走线指令可同时变化，参见 [选手协议](PROTOCOL.md)。
 
 跟车时点「遥测」查看前轮角、前轴载荷占比和四轮法向载荷。左转对应正角度，右转对应负角度。握住半杆会持续改变目标走线，前轮会随车辆响应逐步回正。可用 `python tracks/load_probe.py` 比较重刹入弯和全油门出弯时的轮载、抓地上限和转向响应。
+
+单圈、排位、大奖赛和造车台架共用 [grip-8 引擎](physics.py)。在低速滚动时，摇杆四分之一、半杆和满杆可以给出不同的走线。坡道停车需保持制动。
 
 键盘方向按当前和前两步的 40%、40%、20% 加权，松开后用两步回正。手柄扳机过死区后直接请求轮上驱动或制动力比例。实际输出仍受抓地、功率和电量约束。
 

@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane){
-  const active=['grip-3','grip-4','grip-5','grip-6','grip-7'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -89,6 +89,7 @@ export function motion(a,b,seconds,t){
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
+          heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
           stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
           yaw:a.yaw===undefined?null:k('yaw'),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
@@ -104,7 +105,11 @@ export function place(car,point,state){
   car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
   car.rotateY(yaw)
   const parts=car.parts
-  if(state.stroke){
+  if(state.heave!=null){
+    parts.body.position.y=parts.ride-state.heave
+    parts.body.rotation.x=state.pitch
+    parts.body.rotation.z=state.roll
+  }else if(state.stroke){
     const [fl,fr,rl,rr]=state.stroke
     parts.body.position.y=parts.ride-(fl+fr+rl+rr)/4
     parts.body.rotation.x=Math.atan((fl+fr-rl-rr)/6.8)

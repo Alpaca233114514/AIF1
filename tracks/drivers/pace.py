@@ -80,7 +80,7 @@ def race_line(obs, factor, plan=None):
     speed = c["v"]
     grip = min(1.,obs.get("brake_grip",obs["brake"]/min(46.,20.+.0045*speed**2)))
     if plan:
-        if "total_laps" not in obs:
+        if "total_laps" not in obs and "physics" not in obs:
             grip *= (1-c.get("wear",0.))**2
         safe,line,room=plan.sample(c,grip)
     else:

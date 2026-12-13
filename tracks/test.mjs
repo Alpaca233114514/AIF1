@@ -32,6 +32,10 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pitch)
   assert.ok(car.parts.body.rotation.x>0&&car.parts.body.rotation.z>0)
   assert.ok(Math.abs(car.parts.body.position.y+.005)<1e-8)
+  const pose=motion({...compressed,heave:0,pitch:0,roll:0},{...compressed,heave:.02,pitch:.01,roll:-.02},.1,.5)
+  place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pose)
+  assert.equal(car.parts.body.rotation.z,-.01)
+  assert.equal(car.parts.body.rotation.x,.005)
   assert.equal(motion({s:0,left:0},{s:5,left:0},.1,.5).yaw,null)
 }
 {
@@ -46,7 +50,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)

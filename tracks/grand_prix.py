@@ -1,9 +1,9 @@
 """Multi-lap races on the same track samples and constructor powertrain as Game."""
-from math import floor, sqrt
-import dynamics
+from math import floor
+import legacy_physics
 from arena import budget
 from game import Game, DT, MARGIN, PHYSICS
-from race_control import RaceControl, running, adjusted_time, VSC_SPEED
+from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
 from tyres import NAMES, Tyres
 
@@ -60,7 +60,8 @@ class GrandPrix(Game):
                 ratio = (self.laps-6)/(full-6)
                 self.transit = 1/((1-ratio)/self.transit+ratio/self.cap)
         self.service = max(2,round(25/self.scale)) if self.classic else 25
-        self.rubber = [Tyres(2) for _ in self.cars]
+        if not self.engine:
+            self.rubber = [Tyres(2) for _ in self.cars]
         self.stock = [[3,2,2] for _ in self.cars]
         self.history = [[] for _ in self.cars]
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
@@ -205,8 +206,8 @@ class GrandPrix(Game):
                     self.crossings.append((when,i))
                     break
 
-    def drive_step(self,i,old,ds,k,boost):
-        c,p,t = self.cars[i],self.pits[i],self.rubber[i]
+    def check_entry(self,i,ds):
+        c,p = self.cars[i],self.pits[i]
         line = (c["completed"]+1)*self.length
         if (p["request"] and c["completed"]+1<self.laps and (self.sporting or i not in self.control.incidents)
                 and c["s"]<line+self.entry<=c["s"]+ds):
@@ -218,41 +219,17 @@ class GrandPrix(Game):
                 p["turn_in"] = c["s"]+ds-line
         if ds>0 and c["compound"] not in c["used"]:
             c["used"] = c["used"]+[c["compound"]]
-        if not self.classic:
-            ds_tyre = c["travel"]-old["travel"]
-            k = c["ay"]/max(25.,c["v"]**2)
-            if c["lane"]=="IN":
-                c.update(straight=False,attack_ticks=0,overtake=False)
-        slide = (c["slip_front"],c["slip_rear"]) if self.combined else c["slides"]>old["slides"]
-        t.update(ds if self.classic else ds_tyre,c["v"],(c["v"]-old["v"])/DT,k,slide,boost,
-                 self.machines[i].scrub if self.machines else 1.,self.scale,c.get("wheel_load"))
-        c["wear"] = 1-min(t.life)
-        self.peak[i] = max(self.peak[i],c["v"])
-        self.advance(i,ds)
 
     def pit_step(self,i,yellow):
+        if not self.engine:
+            return legacy_physics.pit_step(self,i,yellow,DT,MARGIN)
         c,p = self.cars[i],self.pits[i]
-        old = c.copy() if not self.classic else None
-        x = c["s"]-p["line"]
-        box = self.boxes[i]
-        short = self.mode=="short"
-        if self.machines:
-            m = self.machines[i]
-            c.update(temperature=m.heat(c["v"],c["temperature"],0.,DT),power_kw=0.,derate=0.)
-        if not self.classic:
-            if self.axles:
-                dynamics.reset_turn(c)
-            if self.suspended:
-                self.suspensions[i].reset(c)
-            c.update(straight=False,attack_ticks=0,overtake=False,deployment_kw=0.,regen_kw=0.,
-                     lateral_v=0.,ay=0.,ax=0.,steer=0.)
-            if self.recovery:
-                c["slip"] = max(0.,c["slip"]-DT/3)
         if c["lane"]=="SERVICE":
-            if self.sporting and p.get("serving",0):
-                p["serving"]-=1
+            self.engine.service(i,DT)
+            if p.get("serving",0):
+                p["serving"] -= 1
                 if not p["serving"]:
-                    c["penalty_s"]=0
+                    c["penalty_s"] = 0
                 return
             p["wait"] -= 1
             if not p["wait"]:
@@ -261,91 +238,28 @@ class GrandPrix(Game):
                 p["request"] = 0
             return
         inbound = c["lane"]=="IN"
-        goal = box if inbound else self.exit
-        # 短赛压缩通道时间，黄旗下仍遵守全场限速。 Compress short stops, never outrun VSC.
-        cap = self.transit
-        if yellow:
-            cap = min(cap,VSC_SPEED)
-        room = max(0.,goal-x)
-        # 仅旧回放在维修区排队。 Ghost pit traffic still yields to cars on track at release.
-        if not self.kerbs:
-            for j,other in enumerate(self.cars):
-                if i==j or other["lane"]=="TRACK" or not running(other):
-                    continue
-                gap = other["s"]-self.pits[j]["line"]-x
-                if gap>0:
-                    room = min(room,max(0.,gap-6.))
-        if self.classic:
-            v = cap if short else min(cap,c["v"]+1.2)
-            if inbound and not short:
-                v = min(v,(64*max(0.,box-x))**.5)
-            ds = min(room,v*DT)
-        else:
-            # 制动包络包含本步的平均速度。 Include this step's mean speed in stopping distance.
-            speed = c["v"]
-            waiting = False
-            if not inbound and room < 52:
-                to_exit = min(1.6,(goal-x)/cap)
-                waiting = any(j!=i and other["lane"]=="TRACK" and running(other)
-                              and -max(10,7+max(0.,other["v"]-cap)**2/50)
-                              <self.control.gap(other,c)+(other["v"]-cap)*to_exit
-                              <max(12,7+max(0.,cap-other["v"])**2/50)
-                              for j,other in enumerate(self.cars))
-                if waiting and x <= goal-24:
-                    room = min(room,goal-x-24)
-            p["release"] = waiting
-            stopping = inbound or waiting or room < goal-x
-            if stopping:
-                cap = min(cap, sqrt(max(0., 1+40*room-2*speed))-1)
-            v = max(0.,min(speed+1.15,cap))
-            ds = min(room,.5*(speed+v)*DT)
-            if stopping and room-ds < .001:
-                ds,v = room,0.
-        y = x+ds
-        offset = self.side*(10 if self.track["id"]=="monaco" else 13)
-        if self.classic:
-            blend = min(1.,(y-self.entry)/48)
-            c["left"] = p["start"]*(1-blend)+offset*blend
-            if not inbound:
-                c["left"] *= min(1.,.72+.28*(self.exit-y)/45)
-            c["v"] = ds/DT
-        else:
-            merge = self.side*min(3.,self.rows[self.index(self.exit)][7]-MARGIN)
-            start = p["start"] if inbound else merge
-            turn_in = p.get("turn_in",self.entry)
-            t = dynamics.clamp((y-turn_in)/(self.entry+48-turn_in) if inbound else (self.exit-y)/45,0.,1.)
-            c["left"] = start+(offset-start)*t*t*(3-2*t)
-            c["v"] = v
-            c["lateral_v"] = (c["left"]-old["left"])/DT
-            curve = self.rows[self.index(c["s"])][8]
-            c["ay"] = v*v*curve+(c["lateral_v"]-old["lateral_v"])/DT
-            dynamics.settle(c,old,ds,curve,DT)
-        self.rubber[i].update(ds,c["v"],0.,0.,False,False,1.,1.)
-        self.advance(i,ds)
-        if y>=goal-1e-7:
+        goal = self.boxes[i] if inbound else self.exit
+        room = max(0.,goal-(c["s"]-p["line"]))
+        waiting = False
+        if not inbound and room<52:
+            cap = self.transit
+            to_exit = min(1.6,room/cap)
+            waiting = any(j!=i and other["lane"]=="TRACK" and running(other)
+                          and -max(10,7+max(0.,other["v"]-cap)**2/50)
+                          <self.control.gap(other,c)+(other["v"]-cap)*to_exit
+                          <max(12,7+max(0.,cap-other["v"])**2/50)
+                          for j,other in enumerate(self.cars))
+        p["release"] = waiting
+        merge = self.side*min(3.,self.rows[self.index(self.exit)][7]-MARGIN)
+        self.engine.transit(i,room,inbound,waiting,merge,DT)
+        if c["s"]-p["line"]>=goal-1e-7:
             if inbound:
-                c.update(v=0.,lane="SERVICE")
+                c["lane"] = "SERVICE"
                 p["wait"] = self.service
-                if self.sporting and c.get("penalty_s"):
-                    p["serving"]=round(c["penalty_s"]/DT)
-            elif not self.classic:
-                p["release"] = waiting
-                if not waiting:
-                    c.update(lane="TRACK",lateral_v=0.)
-                    if c["compound"] not in c["used"]:
-                        c["used"] = c["used"]+[c["compound"]]
-            else:
-                merge_v = min(cap if short else max(1.2,v),self.preview_limits(i,self.index(c["s"]))[0])
-                if any(j!=i and other["lane"]=="TRACK" and running(other)
-                       and -max(10,7+max(0.,other["v"]-merge_v)**2/50)<self.control.gap(other,c)
-                       <max(12,7+max(0.,merge_v-other["v"])**2/50)
-                       for j,other in enumerate(self.cars)):
-                    c["v"] = 0.
-                    c["left"] = offset
-                    p["release"] = True
-                    return
-                p["release"] = False
-                c.update(lane="TRACK",left=self.side*min(3.,self.rows[self.index(c["s"])][7]-MARGIN),v=merge_v)
+                if c.get("penalty_s"):
+                    p["serving"] = round(c["penalty_s"]/DT)
+            elif not waiting:
+                c["lane"] = "TRACK"
                 if c["compound"] not in c["used"]:
                     c["used"] = c["used"]+[c["compound"]]
 

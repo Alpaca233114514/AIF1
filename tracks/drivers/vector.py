@@ -175,7 +175,7 @@ class Vector:
         if c.get("lane", "TRACK") != "TRACK" or c["finish"] is not None:
             return dict(v=0., left=0., boost=0, pit=0)
         p = c["s"] / self.ds
-        if "tyres" in c:
+        if "tyres" in c or "physics" in obs:
             grip = obs.get("brake_grip",obs["brake"] / min(46., 20 + .0045 * speed**2))
         else:
             grip = (1 - c.get("wear", 0.))**2

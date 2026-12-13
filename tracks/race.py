@@ -34,6 +34,9 @@ def keyboard(car, keys):
     reach = min(1.5,.4+.055*speed)
     if "yaw" in car:
         reach *= 1-.28*clamp((speed-25)/60,0.,1.)
+    if "wheel_load" in car and speed:
+        # 低速时保留摇杆全行程。 Map full stick inside the low-speed controller envelope.
+        reach = min(reach, .24*speed/2.7)
     left = clamp(car["left"]+reach*(keys["left"]-keys["right"]),-9.,9.)
     order = dict(v=v,left=left,boost=int(keys["boost"]))
     if "wheel_load" in car:
@@ -213,7 +216,9 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Grip7.html"
+    viewer = ROOT.parent/"AIF1-Grip8.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Grip7.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Grip6.html"
     if not viewer.is_file():

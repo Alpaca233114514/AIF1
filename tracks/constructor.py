@@ -172,17 +172,9 @@ class Machine:
         return a
 
     def card(self):
-        v, t, energy = 0., 80., 800.
-        for i in range(1, 601):
-            a, kw, e, _ = self.drive(v, t, energy, True)
-            energy = max(0., energy-.1*e)
-            t = self.heat(v, t, kw, .1)
-            v = min(96., v+.1*a)
-            if i == 30:
-                launch = v*3.6
+        from bench import performance
+        values = performance(self)
         drag, load = self.forces(200/3.6)
-        values = [v*3.6, launch, self.limit(1/40, .4, axles=True)*3.6, self.limit(1/125, .15, axles=True)*3.6,
-                  self.scrub, t]
         scales = [(190,350),(100,160),(90,120),(150,350),(2.25,.85),(165,65)]
         scores = [max(0,min(100,round((x-lo)/(hi-lo)*100))) for x,(lo,hi) in zip(values,scales)]
         return dict(mass=round(self.mass,1), width=self.width, length=self.length, power=self.power,

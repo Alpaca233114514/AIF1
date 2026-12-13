@@ -156,6 +156,7 @@ class DynamicsTests(unittest.TestCase):
         c=g.cars[0]
         outside=inside=exit_offset=None
         trail=[]
+        apex=[]
         for _ in range(1500):
             v,left,b=race_line(g.observe(0),.986,plan)
             frame=g.step({0:dict(v=v,left=left,boost=b)})
@@ -168,12 +169,21 @@ class DynamicsTests(unittest.TestCase):
                 inside=c["left"]
                 self.assertTrue(t["kerb"])
                 self.assertAlmostEqual(c["v"],v,delta=.1)
-                self.assertIn("driver",t["reasons"])
+                apex.append((c["v"],t))
+                if t["brake"]:
+                    self.assertIn("driver",t["reasons"])
+                else:
+                    self.assertGreater(t["throttle"],0.)
+                    self.assertNotIn("driver",t["reasons"])
                 self.assertFalse({"off","guard","edge","saturation"} & set(t["reasons"]))
             if c["s"]>=4860:
                 exit_offset=c["left"]
                 self.assertGreater(t["throttle"],.5)
                 break
+        # 通过最低速点后允许开油。 Require trail braking until the speed minimum, then allow pickup.
+        slowest = min(range(len(apex)),key=lambda i:apex[i][0])
+        self.assertGreaterEqual(slowest,1)
+        self.assertTrue(all(t["brake"]>0 for _,t in apex[:slowest+1]))
         self.assertGreater(len(trail),7)
         self.assertGreater(trail[0][0]-trail[-1][0],.3)
         self.assertGreater(trail[-1][1]-trail[0][1],.12)
