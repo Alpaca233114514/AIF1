@@ -2,6 +2,7 @@
 from math import radians, sin, sqrt
 from pathlib import Path
 import json
+from steering import FRONT
 
 # 名称、单位、下限、上限、步长、基准、免费调校。 Label, unit, range, step, default, setup.
 FIELDS = {
@@ -87,7 +88,8 @@ class Machine:
         self.drag = .76+fd+rd+.135*duct+.04*core+.055*depth*ramp
         self.cool = .019*duct**.85*core**.55
         # 前后轴负载不均会限制可用抓地。 Axle imbalance limits usable aero grip.
-        self.balance = abs(fl-.51*(fl+rl))
+        self.aero_bias = fl-.51*(fl+rl)
+        self.balance = abs(self.aero_bias)
         self.wings = fl+rl-1.3*self.balance
         self.floor = 1.8*depth*(.45+.55*ramp)
         self.sensitivity = depth*ramp
@@ -115,9 +117,12 @@ class Machine:
             loss = (clearance-optimum)*self.sensitivity/(13 if clearance < optimum else 24)
         return self.wings+self.floor/(1+loss**2)
 
-    def limit(self, curvature, bump=0):
-        grip = 2.08*(1-.035*self.spring**2-.025*self.damper**2
+    def grip(self, bump):
+        return 2.08*(1-.035*self.spring**2-.025*self.damper**2
                      -.09*bump*(1+.65*self.spring+.3*self.damper)-.035*self.balance)
+
+    def limit(self, curvature, bump=0, *, axles=False):
+        grip = self.grip(bump)
         # mv²/R ≤ μ(mg + 下压力)。 Solve for maximum steady speed.
         k = abs(curvature)-grip*.6*self.aero(bump)/self.mass
         if not self.legacy:
@@ -127,7 +132,10 @@ class Machine:
                 return hi
             for _ in range(15):
                 v = (lo+hi)/2
-                if v*v*abs(curvature) <= grip*(9.81+.6*v*v*self.aero(bump,v)/self.mass):
+                area = self.aero(bump,v)
+                if axles:
+                    area = max(0.,min(area+self.aero_bias/FRONT, area-self.aero_bias/(1-FRONT)))
+                if v*v*abs(curvature) <= grip*(9.81+.6*v*v*area/self.mass):
                     lo = v
                 else:
                     hi = v
@@ -173,7 +181,7 @@ class Machine:
             if i == 30:
                 launch = v*3.6
         drag, load = self.forces(200/3.6)
-        values = [v*3.6, launch, self.limit(1/40, .4)*3.6, self.limit(1/125, .15)*3.6,
+        values = [v*3.6, launch, self.limit(1/40, .4, axles=True)*3.6, self.limit(1/125, .15, axles=True)*3.6,
                   self.scrub, t]
         scales = [(190,350),(100,160),(90,120),(150,350),(2.25,.85),(165,65)]
         scores = [max(0,min(100,round((x-lo)/(hi-lo)*100))) for x,(lo,hi) in zip(values,scales)]

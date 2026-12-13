@@ -128,7 +128,9 @@ class GrandPrixTests(unittest.TestCase):
                  v=40.,left=-3.,used=["MEDIUM"])
         p["request"]=3
         g.step({0:dict(v=40,left=-3)})
-        self.assertEqual((c["lane"],c["v"],c["penalty_s"]),("IN",40.,5))
+        self.assertEqual((c["lane"],c["penalty_s"]),("IN",5))
+        self.assertGreater(c["v"],g.cap)
+        self.assertAlmostEqual(c["v"],40.,delta=1e-6)
         for _ in range(150):
             if c["lane"]=="SERVICE":
                 break

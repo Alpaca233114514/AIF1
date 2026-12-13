@@ -29,7 +29,7 @@ IDS = tuple(CIRCUITS)
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-4"
+PHYSICS = "grip-5"
 
 
 def carry_over(car):
@@ -71,6 +71,7 @@ class Game:
                      for g in self.track["grid"][:n]]
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
+        self.axles = physics == PHYSICS and recovery and not (classic or legacy or ghost)
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
@@ -81,7 +82,8 @@ class Game:
             self.machines = [Machine(d, legacy) for d in designs]
             # 用约 12 米内的坡度变化近似起伏。 Grade variation is a roughness proxy.
             bumps = [min(1., abs(r[5]-self.rows[j-6][5])*85) for j,r in enumerate(self.rows)]
-            self.by_seat = [[m.limit(r[8], b) for r,b in zip(self.rows, bumps)] for m in self.machines]
+            self.bumps = bumps
+            self.by_seat = [[m.limit(r[8], b, axles=self.axles) for r,b in zip(self.rows, bumps)] for m in self.machines]
             for c,m in zip(self.cars, self.machines):
                 c.update(temperature=80., energy_kj=800., power_kw=0., derate=0., wear=0.,
                          boost=round(800/(m.motor*m.deploy*DT), 5))
@@ -99,7 +101,7 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
-        self.sporting = self.physics == PHYSICS
+        self.sporting = self.physics in ("grip-4", PHYSICS)
         self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
         if self.kerbs:
@@ -173,7 +175,8 @@ class Game:
         return dict(turn=self.turn, seat=i, track=self.track["id"], length=self.length,
                     **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
-                    **({} if self.classic else dict(brake=dynamics.brake_limit(c["v"]))),
+                    **({} if self.classic else dict(brake=dynamics.brake_capacity(self,i))),
+                    **(dict(brake_grip=1.) if self.axles else {}),
                     dt=DT, car=cars[i], limits=limits, stride=5*self.ds, cars=cars,
                     halfWidth=self.rows[p][7], curvature=self.rows[p][8],
                     checkpointCount=len(self.checkpoints),
@@ -347,6 +350,8 @@ class Game:
                     c["aero_damage"]=min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
                     v = max(0.,math.sqrt(max(0.,v*v-normal**2))-.4*normal)
                     c["lateral_v"]=0.
+                    if self.axles:
+                        dynamics.reset_turn(c)
                 if rc:
                     v,end_left,distance = rc.resolve(i,active[:pos],v,end_left,distance,traces)
                 if abs(end_left)-.94>self.rows[self.index(s+distance)][7]:

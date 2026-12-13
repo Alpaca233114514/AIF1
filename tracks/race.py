@@ -12,25 +12,41 @@ from arena import core
 from game import DT, Game, IDS, ROOT, carry_over
 from constructor import load_grid
 from grand_prix import race_class
-from dynamics import brake_limit, clamp
+from dynamics import brake_capacity, brake_limit, clamp
 from functools import partial
 
 RUNS = ROOT / "runs"
 
 
-def keyboard(car, keys):
+def keyboard(car, keys, capacity=None, coast=None):
     speed = car["v"]
     if keys["brake"]:
-        v = max(0, speed-(brake_limit(speed)+.001*speed**2)*DT*keys["brake"])
+        decel = (capacity if capacity is not None else brake_limit(speed))*keys["brake"]
+        v = max(0, speed-(decel+(.001*speed**2 if coast is None else coast))*DT)
     elif keys["gas"]:
         v = min(96, speed+DT*(12-.00095*speed**2+4*keys["boost"])*keys["gas"])
         if keys["gas"] == 1:
             v = 96
     else:
-        v = max(0, speed-.3)
+        v = max(0, speed-(.3 if coast is None else coast*DT))
     reach = min(1.5,.4+.055*speed)
+    if "yaw" in car:
+        reach *= 1-.28*clamp((speed-25)/60,0.,1.)
     left = clamp(car["left"]+reach*(keys["left"]-keys["right"]),-9.,9.)
     return dict(v=v, left=left, boost=int(keys["boost"]))
+
+
+def pedals(keys, previous):
+    # 数字键渐进打舵，带方向松刹时退压。 Ramp digital steering and trail off brake on turn-in.
+    steer, brake = previous
+    target = keys["left"]-keys["right"]
+    if isinstance(keys["left"],bool) and isinstance(keys["right"],bool):
+        rate = .4 if steer*target>=0 and target else .6
+        target = steer+clamp(target-steer,-rate,rate)
+    pressure = keys["brake"]
+    if isinstance(pressure,bool) and not pressure and target and not keys["gas"]:
+        pressure = max(0.,brake-.32)
+    return dict(keys,left=max(0.,target),right=max(0.,-target),brake=pressure), (target,pressure)
 
 
 def save(replay):
@@ -57,6 +73,7 @@ class Live:
 
     def reset(self, seed):
         self.close()
+        self.controls = [(0.,0.)]*self.humans
         self.game = race_class(self.mode)(len(self.names), seed, self.designs)
         self.replay = dict(header=self.game.header(), names=self.names, frames=[self.game.frame()])
         if self.mode=="gp":
@@ -71,7 +88,15 @@ class Live:
                 all(isinstance(k.get(a), (float, int)) and 0 <= k[a] <= 1
                     for a in ("gas", "brake", "left", "right")) for k in inputs):
             raise ValueError("bad controls")
-        orders = {i: keyboard(g.cars[i], keys) for i, keys in enumerate(inputs)}
+        orders = {}
+        for i, keys in enumerate(inputs):
+            smooth, self.controls[i] = pedals(keys,self.controls[i])
+            c = g.cars[i]
+            m = g.machines[i] if g.machines else None
+            drag = m.forces(c["v"])[0] if m else .84*c["v"]**2
+            coast = (drag*(1+.65*c["aero_damage"])+120)/(m.mass if m else 800.)+9.81*g.rows[g.index(c["s"])][5]
+            brake = brake_capacity(g,i)*(g.rubber[i].brake if g.multi else (1-c.get("wear",0.))**2)
+            orders[i] = keyboard(c,smooth,brake,coast)
         if g.multi:
             for i,k in enumerate(inputs):
                 if type(k.get("pit",0))!=int or not 0<=k.get("pit",0)<=4:
@@ -185,7 +210,9 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Vector.html"
+    viewer = ROOT.parent/"AIF1-Steering.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Vector.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Sporting.html"
     if not viewer.is_file():

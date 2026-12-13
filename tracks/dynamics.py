@@ -1,8 +1,8 @@
 """Guided racing dynamics in track coordinates. SI, kW and kJ."""
 from math import atan, hypot, sqrt
 from race_control import VSC_SPEED
+from steering import FRONT, WHEELBASE, reset_turn, turn
 
-WHEELBASE = 3.4
 CAPACITY = 800.
 SUBSTEPS = 4
 
@@ -36,12 +36,30 @@ def setup(game):
             c["slip"] = 0.
         if game.sporting:
             c["aero_damage"]=0.
+        if game.axles:
+            reset_turn(c)
         c.update(lateral_v=0., ax=0., ay=0., steer=0., travel=0., straight=False,
                  attack_ticks=0, deployment_kw=0., regen_kw=0., overtake=False)
 
 
 def brake_limit(v):
     return min(46., 20.+.0045*v*v)
+
+
+def brake_capacity(game, i):
+    c = game.cars[i]
+    v = c["v"]
+    if not game.axles:
+        return brake_limit(v)
+    if game.machines:
+        m = game.machines[i]
+        bump = game.bumps[game.index(c["s"])]
+        load = m.forces(v,bump)[1]/m.mass
+        mu = m.grip(bump)
+    else:
+        load = 1.44*v*v/800
+        mu = 2.
+    return min(46.,mu*(9.81+load*(1-.65*c["aero_damage"])))
 
 
 def control(game, i, previous, active, target, request, yellow):
@@ -99,30 +117,56 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
         k = row[8]+u*(game.rows[(p+1)%len(game.rows)][8]-row[8])
         ratio = clamp(1-left*k,.8,1.2)
         speed2 = v*v
-        drag, down = machine.forces(v) if machine else (.84*speed2,1.44*speed2)
+        bump = game.bumps[p] if game.axles and machine else 0.
+        drag, down = machine.forces(v,bump) if machine else (.84*speed2,1.44*speed2)
+        bias = .6*speed2*machine.aero_bias if game.axles and machine else 0.
         if game.sporting:
             drag *= 1+.65*c["aero_damage"]
             down *= 1-.65*c["aero_damage"]
+            bias *= 1-.65*c["aero_damage"]
         if c["straight"]:
             drag *= .78
             down *= .70
+            bias *= .70
+        if game.axles:
+            down *= 1-.12*draft
+            bias *= 1-.12*draft
         air = (drag*(1-.14*draft)+120)/mass
         resist = air+9.81*row[5]
         corner = tyre.corner[k>0]**2 if tyre else grip
         available = (2.08 if machine else 2.)*(9.81+down/mass)*corner
         bend = (speed2-side*side if guided else speed2)*k/ratio
-        # 阻尼转向响应，横移必须消耗前进距离。 Damped turn-in with finite heading.
-        want = clamp(19*(offset-left)-8*side,-11.,11.)
-        change = clamp(want,-max(0.,available+bend),max(0.,available-bend))
-        if game.sporting:
-            # 横向需求超过轮胎能力时沿切线向弯外滑。 Excess cornering demand produces outward drift.
-            response = min(5.5,.24*v)
-            want = (clamp(side+h*want,-response,response)-side)/h
-            change = clamp(want,-available-bend,available-bend)
-            side1 = clamp(side+h*change,-v,v)
+        if game.axles:
+            c["aero_front"] = clamp(FRONT*down+bias,0.,down)
+            c["aero_rear"] = down-c["aero_front"]
+            mu = machine.grip(bump) if machine else 2.
+            if tyre:
+                outside = 1 if k>0 else 0
+                gf = .68*tyre.grip[outside]+.32*tyre.grip[1-outside]
+                gr = .68*tyre.grip[2+outside]+.32*tyre.grip[3-outside]
+            else:
+                gf = gr = grip
+            front = mu*(FRONT*9.81+c["aero_front"]/mass)*gf
+            rear = mu*((1-FRONT)*9.81+c["aero_rear"]/mass)*gr
+            available = min(front/FRONT,rear/(1-FRONT))
+            look = (s+.105*v)/game.ds
+            j = int(look//1)%len(game.rows)
+            ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
+            # 连续走线按子步插值。 Interpolate moving line targets between driver ticks.
+            last = c.get("line_target",offset)
+            goal = last+(offset-last)*(step+1)/SUBSTEPS
+            side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h)
         else:
-            side1 = clamp(side+h*change,-min(5.5,.24*v),min(5.5,.24*v))
-        lateral = bend+(side1-side)/h
+            want = clamp(19*(offset-left)-8*side,-11.,11.)
+            if game.sporting:
+                response = min(5.5,.24*v)
+                want = (clamp(side+h*want,-response,response)-side)/h
+                change = clamp(want,-available-bend,available-bend)
+                side1 = clamp(side+h*change,-v,v)
+            else:
+                change = clamp(want,-max(0.,available+bend),max(0.,available-bend))
+                side1 = clamp(side+h*change,-min(5.5,.24*v),min(5.5,.24*v))
+            lateral = bend+(side1-side)/h
         ay += lateral/SUBSTEPS
         # 摩擦椭圆限制出弯牵引和拖刹。 Combined lateral and longitudinal tyre demand.
         usage = abs(lateral)/available
@@ -176,10 +220,19 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
         if game.recovery:
             thrust *= 1-.72*c["slip"]
         force = clamp(requested+resist,-braking*spare,thrust*spare)
+        if game.axles:
+            # 前后轴共同制动，后轴驱动。 Both axles brake, only the rear drives.
+            braking = min(46.,mu*(9.81+down/mass))*grip
+            brake_room = min(1.,(front*sf+rear*sr)/braking)
+            thrust = min(thrust,rear)
+            force = clamp(requested+resist,-braking*brake_room,thrust*sr)
+            spare = brake_room if force<0 else sr
         # 饱和时轮胎擦滑消能，不允许瞬间切速。 Scrub dissipates speed at saturation.
         scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
         if game.sporting:
             scrub = min(36.,max(0.,usage-.97,overload)*32) + (6. if off else 0.)
+        if game.axles:
+            scrub = min(36.,loss+overload*32) + (min(6.,.6*v) if off else 0.)
         v1 = clamp(v+h*(force-resist-scrub),0.,96.)
         throttle = max(0.,force)/max(.01,thrust)
         # 按实际轮上力折算，保留同一步内先刹后加的两段。 Integrate both pedals across substeps.
@@ -196,11 +249,15 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace)
         work += kw*throttle*h
         electric += used
         recovery += recovered
+        if game.axles and v:
+            side1 *= v1/v
         side1 = clamp(side1,-v1,v1) if game.sporting else clamp(side1,-.24*v1,.24*v1)
         lateral_step = .5*(side+side1)*h
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if game.sporting and off else ratio)
         v,side = v1,side1
+    if game.axles:
+        c["line_target"] = offset
     trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pedal/SUBSTEPS,4),
                  brake_n=round(wheel_brake/SUBSTEPS),resist=round(drag_loss/SUBSTEPS,4),
                  scrub=round(scrub_loss/SUBSTEPS,4))
@@ -222,7 +279,9 @@ def settle(c, old, distance, k, dt):
     c.update(travel=old["travel"]+travel,ax=(v-old["v"])/dt)
     if not v or not distance:
         c.update(lateral_v=0.,ay=0.,steer=0.)
-    else:
+        if "yaw" in c:
+            reset_turn(c)
+    elif "yaw" not in c:
         desired = atan(WHEELBASE*c["ay"]/max(25.,v*v))
         c["steer"] = old["steer"]+clamp(desired-old["steer"],-.10,.10)
     return travel

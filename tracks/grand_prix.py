@@ -130,7 +130,9 @@ class GrandPrix(Game):
             state["lane_offset"],state["left"] = c["left"],0.
         obs.update(car=state,mode=self.mode,total_laps=self.laps,lap=c["lap"],wear_scale=self.scale,
                    **(dict(pit_side=self.side) if self.sporting else {}),
-                   match_ms=self.match_ms,hot_start=self.carry is not None,brake=(32 if self.classic else dynamics.brake_limit(c["v"]))*t.brake)
+                   match_ms=self.match_ms,hot_start=self.carry is not None,brake=(32 if self.classic else obs["brake"])*t.brake)
+        if self.axles:
+            obs["brake_grip"] = t.brake
         if self.sporting:
             state["pit"]["serving"]=p.get("serving",0)
         return obs
@@ -237,6 +239,8 @@ class GrandPrix(Game):
             m = self.machines[i]
             c.update(temperature=m.heat(c["v"],c["temperature"],0.,DT),power_kw=0.,derate=0.)
         if not self.classic:
+            if self.axles:
+                dynamics.reset_turn(c)
             c.update(straight=False,attack_ticks=0,overtake=False,deployment_kw=0.,regen_kw=0.,
                      lateral_v=0.,ay=0.,ax=0.,steer=0.)
             if self.recovery:
