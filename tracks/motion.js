@@ -182,11 +182,18 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty){
   penalty.hidden=!alerts.length
 }
 
+export function interventions(trace){
+  // 正常滚动也有轮胎损耗。 Scrub work alone does not imply sliding.
+  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
+  if(trace?.kerb)labels.push('压路肩')
+  return labels
+}
+
 export function showTelemetry(frame,seat){
   const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
   const set=(id,value)=>{document.getElementById(id).textContent=value}
   const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
-  set('target',Number.isFinite(action?.pedal)?
+  set('target',Number.isFinite(trace?.pit_target)?'通道目标 '+Math.round(trace.pit_target*3.6)+' km/h':Number.isFinite(action?.pedal)?
     (action.pedal<0?'制动请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
     '目标 '+target+' km/h')
   for(const key of ['throttle','brake']){
@@ -209,9 +216,7 @@ export function showTelemetry(frame,seat){
       cell.textContent=(car.wheel_load[j]/1000).toFixed(2)
   }
   set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
-  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
-  if(trace?.scrub>0)labels.push('擦滑')
-  if(trace?.kerb)labels.push('压路肩')
+  const labels=interventions(trace)
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 

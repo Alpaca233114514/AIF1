@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place,powerStatus} from './motion.js'
+import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
@@ -10,6 +10,9 @@ import {existsSync} from 'node:fs'
 for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
   assert.equal(powerStatus({attack_ticks:0,energy_kj}).percent,pct)
 }
+assert.deepEqual(interventions({scrub:.15,reasons:[]}),[])
+assert.deepEqual(interventions({scrub:.15,reasons:['traction_recovery']}),['牵引恢复'])
+assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
 const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
