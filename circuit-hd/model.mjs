@@ -5,6 +5,7 @@ import {bakuCity} from './baku/city.mjs'
 import {randomStream,surface} from './surfaces.mjs'
 const colors={
   ...railColors,
+  Canopy:0xffffff, Frond:0xffffff, Shale:0x7f8287, Stucco:0xffe5c1, Marble:0xdfeefe,
   Limestone:0xe0bf8d, Turret:0xf2d3a1, Caspian:0x157fa1,
   Mist:0x7d9691, Ridge:0x789087, Sand:0xbaa98a, Cloud:0xd5d1c5, OchreWall:0xce9879, Skyline:0x819cac,
   Mesh:0xffffff, Audience:0xffffff, Pit:0x87898b, ShadowLine:0xffffff, Drain:0x343a40, Stripe:0xe9ecda,
@@ -25,6 +26,7 @@ const vec=(p,...moves)=>{
   return v
 }
 const textures={
+  Canopy:['canopy',1],Frond:['frond',1],Shale:['kerb',1],Stucco:['facade',1],Marble:['facade',1],
   Limestone:['masonry',5.6],Turret:['masonry',5.6],Caspian:['water',20],
   Cloud:['stone',12],OchreWall:['stone',12],Sand:['stone',12],
   Cedar:['leaves',4],Leaf:['leaves',3],Olive:['leaves',4],Deep:['leaves',5],Pine:['leaves',4],Palm:['leaves',3],
@@ -33,11 +35,15 @@ const textures={
   Water:['water',16],Concrete:['stone',4],White:['stone',4],Red:['stone',4],Lane:['stone',4],
   Roof:['stone',9],Aqua:['stone',5],Pink:['stone',5],Grid:['stone',4]
 }
-function writer(){
+const large=new Set(['Guardrail','RailWeb','RailPost','Steel','White','Red','Timber','Canopy','Frond','Glass',
+  'DarkGlass','Skyline','Roof','Trim','Stone','Cloud','Sand','OchreWall','Panel','Shale','Mesh','Reflector'])
+function writer(uhd){
   const batches=new Map()
   function quad(key,a,b,c,d,uv){
-    if(!batches.has(key))batches.set(key,{xyz:[],uv:[],normals:[],indices:[],min:new V(Infinity,Infinity,Infinity),max:new V(-Infinity,-Infinity,-Infinity)})
-    const m=batches.get(key),k=m.xyz.length/3
+    // 分区后相机和阴影分别剔除不可见几何。 Both cameras can cull independent spatial batches.
+    const cell=uhd&&large.has(key)?key+'_'+Math.floor((a.x+c.x)/480)+'_'+Math.floor((a.z+c.z)/480):key
+    if(!batches.has(cell))batches.set(cell,{key,xyz:[],uv:[],normals:[],indices:[],min:new V(Infinity,Infinity,Infinity),max:new V(-Infinity,-Infinity,-Infinity)})
+    const m=batches.get(cell),k=m.xyz.length/3
     const normal=b.clone().sub(a).cross(d.clone().sub(a)).normalize()
     if(textures[key]){
       const scale=textures[key][1]
@@ -56,7 +62,8 @@ function writer(){
     const doc={asset:{version:'2.0',generator:'AIF1 Circuit HD',copyright:'Layout derived from Tomislav Bacinger (MIT), see source/LICENSE.md'},
       scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],buffers:[],bufferViews:[],accessors:[],
       extras:{id:track.id,length:track.length,sectors:track.sectors,checkpoints:track.checkpoints,axes:track.axes,estimates:track.estimates}}
-    const bin=[],images=new Map()
+    const bin=[],images=new Map(),materials=new Map()
+    if(uhd)doc.asset.generator='AIF1 Circuit UHD'
     doc.images=[];doc.textures=[]
     let offset=0
     function store(data,index,extra={},size=3){
@@ -67,8 +74,19 @@ function writer(){
       bin.push(buf);offset+=buf.length
       return i
     }
-    for(const [name,b] of batches){
-      const i=doc.nodes.length
+    // 四边形共用索引前缀，保留全精度坐标。 Share a quad index stream without quantizing positions.
+    let shared
+    if(uhd){
+      const longest=Array.from(batches.values()).reduce((a,b)=>a.length>b.indices.length?a:b.indices,[])
+      shared=store(longest,true)
+    }
+    function indices(b){
+      if(!uhd)return store(b.indices,true)
+      if(doc.accessors[shared].count===b.indices.length)return shared
+      return doc.accessors.push({...doc.accessors[shared],count:b.indices.length})-1
+    }
+    function material(name){
+      if(materials.has(name))return materials.get(name)
       const baseColorFactor=[...new Color(colors[name]).toArray(),1]
       const mat={name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor,metallicFactor:0,roughnessFactor:.88}}
       if(name==='Guardrail')Object.assign(mat.pbrMetallicRoughness,{metallicFactor:.42,roughnessFactor:.39})
@@ -78,8 +96,11 @@ function writer(){
       if(['Alloy','Rib','Steel','Trim'].includes(name)){pbr.roughnessFactor=.38;pbr.metallicFactor=.57}
       if(name==='Signal')mat.emissiveFactor=[.86,.018,.005]
       if(name==='ShadowLine'||name==='Mesh')mat.alphaMode='BLEND'
+      if(name==='Canopy'||name==='Frond')Object.assign(mat,{alphaMode:'MASK',alphaCutoff:.39})
+      if(uhd&&['Glass','DarkGlass'].includes(name))Object.assign(pbr,{roughnessFactor:.17,metallicFactor:.58})
+      if(uhd&&name==='Asphalt')pbr.roughnessFactor=.76
       if(textures[name]){
-        const key=textures[name][0]
+        const key=(uhd&&({Asphalt:'tarmac',Audience:'spectators'})[name])||textures[name][0]
         if(!images.has(key)){
           const png=surface(key),pad=Buffer.alloc((4-png.length%4)%4)
           const index=doc.images.length
@@ -90,12 +111,17 @@ function writer(){
         }
         pbr.baseColorTexture={index:images.get(key)}
       }
-      doc.materials.push(mat)
+      const index=doc.materials.push(mat)-1
+      materials.set(name,index)
+      return index
+    }
+    for(const [name,b] of batches){
+      const i=doc.nodes.length,mat=material(b.key)
       const POSITION=store(b.xyz,false,{min:b.min.toArray().map(Math.fround),max:b.max.toArray().map(Math.fround)})
       const NORMAL=store(b.normals,false)
       const attributes={POSITION,NORMAL}
       if(b.uv.length)attributes.TEXCOORD_0=store(b.uv,false,{},2)
-      doc.meshes.push({name,primitives:[{attributes,indices:store(b.indices,true),material:i}]})
+      doc.meshes.push({name,primitives:[{attributes,indices:indices(b),material:mat}]})
       doc.nodes.push({name,mesh:i});doc.scenes[0].nodes.push(i)
     }
     doc.buffers=[{byteLength:offset}]
@@ -106,8 +132,8 @@ function writer(){
   }
   return {quad,finish}
 }
-export function makeModel(track,pit=null,rails=true){
-  const {quad,finish}=writer()
+export function makeModel(track,pit=null,rails=true,uhd=false){
+  const {quad,finish}=writer(uhd)
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
@@ -218,7 +244,16 @@ export function makeModel(track,pit=null,rails=true){
       if(curve||Math.abs(frames[(i+8)%n].k)>.005||Math.abs(frames[(i+n-8)%n].k)>.005){
         const curb=i%2?'White':mia?'Pink':'Red',cw=street?.54:sha?1.02:1.12
         edge(curb,0,cw*.23,.007,.045)
-        edge(curb,cw*.23,cw*.82,.045,.081)
+        if(uhd){
+          // 路肩分缝与倒角。 Bevel both ends of the kerb stone.
+          const start=[.23,.82].map((u,j)=>a.pos(sign*(w+cw*u),j?.069:.033))
+          const end=[.23,.82].map((u,j)=>b.pos(sign*(b.w+cw*u),j?.069:.033))
+          const lip=t=>start.map((p,j)=>vec(p.clone().lerp(end[j],t),[up,.012]))
+          const l=lip(.025),r=lip(.975)
+          quad('Shale',start[0],l[0],l[1],start[1],tex(0,0,1,1))
+          quad(curb,l[0],r[0],r[1],l[1])
+          quad('Shale',r[0],end[0],end[1],r[1],tex(0,0,1,1))
+        }else edge(curb,cw*.23,cw*.82,.045,.081)
         edge(curb,cw*.82,cw,.081,-.01)
         edge(street?'Drain':mia?'White':'Lane',cw,cw+(street?.22:.33),.001)
         if(!street)edge('White',cw+.33,cw+.43,.006)
@@ -243,6 +278,11 @@ export function makeModel(track,pit=null,rails=true){
       if(i%3===0){
         box('Steel',a,post(a),layer,0,.105,3.36-layer,.105)
         beam('Steel',a.pos(post(a),3.34),a.pos(post(a)-sign*.32,3.8),.036)
+        if(uhd&&i%12===0){
+          const end=frames[(i+3)%n]
+          beam('Steel',a.pos(post(a),layer),end.pos(post(end),3.31),.03)
+          beam('Steel',a.pos(post(a),3.31),end.pos(post(end),layer),.03)
+        }
       }
       quad('Fence',a.pos(post(a)-sign*.32,3.78),b.pos(post(b)-sign*.32,3.78),b.pos(post(b)-sign*.32,3.82),a.pos(post(a)-sign*.32,3.82))
     }
@@ -341,12 +381,23 @@ export function makeModel(track,pit=null,rails=true){
     box('Alloy',f,0,7.19,0,width*2+.7,.13,1.2)
     for(let j=-2;j<=2;j++){
       box('Black',f,j*.74,5.05,-.58,.65,1.39,.32)
-      for(let k=0;k<2;k++)box(i?'Lamp':'Signal',f,j*.74,5.21+k*.56,-.765,.38,.38,.07)
+      for(let k=0;k<2;k++){
+        const x=j*.74,y=5.21+k*.56,key=i?'Lamp':'Signal'
+        if(!uhd){box(key,f,x,y,-.765,.38,.38,.07);continue}
+        const disk=(m,r,z)=>f.pos(x+Math.cos(m*Math.PI/10)*r,y+Math.sin(m*Math.PI/10)*r,z)
+        for(let m=0;m<20;m++){
+          quad(key,disk(m,.18,-.81),disk(m+1,.18,-.81),disk(m+1,.001,-.835),disk(m,.001,-.835))
+          quad('RailPost',disk(m,.18,-.81),disk(m,.234,-.8),disk(m+1,.234,-.8),disk(m+1,.18,-.81))
+          quad('Black',disk(m,.234,-.8),disk(m,.234,-.74),disk(m+1,.234,-.74),disk(m+1,.234,-.8))
+          if(m<10)quad('Panel',disk(m,.23,-.8),disk(m,.23,-1.02),disk(m+1,.23,-1.02),disk(m+1,.23,-.8))
+        }
+      }
     }
     lettering(f,city,width*.55+1,5.97,-.61,Math.min(.84,(width-2.6)/city.length))
     lettering(f,i?'S '+(i===1?'II':'III'):'AIF1',-width*.55-1,5.95,-.61,.83)
     for(let j=-width;j<=width;j+=2){
       beam('Trim',f.pos(j,7.25),f.pos(j,7.98),.035)
+      if(uhd&&j+2<=width)beam('Alloy',f.pos(j,7.27),f.pos(j+2,7.94),.034)
     }
     box('Trim',f,0,7.96,0,width*2+.2,.06,.06)
   }
@@ -357,7 +408,8 @@ export function makeModel(track,pit=null,rails=true){
     for(let j=0;j<14;j++){
       const x=5+j*1.09,y=1.28+j*.68
       box(j%4===0?theme:'Seat',f,sign*(u+x),.4,0,1.09,y-.4,30.6)
-      quad('Audience',p(x,y,-14),p(x,y,14),p(x,y+1.18,14),p(x,y+1.18,-14),[0,1,1,1,1,0,0,0])
+      const offset=uhd?(j*.38197+f.s*.016)%1:0
+      quad('Audience',p(x,y,-14),p(x,y,14),p(x,y+1.18,14),p(x,y+1.18,-14),[offset,1,offset+1,1,offset+1,0,offset,0])
       for(const z of [-14.6,14.6])box('Concrete',f,sign*(u+x),y,z,1.09,.09,1.1)
     }
     box(theme,f,sign*(u+4.15),.46,0,.24,1.13,30.5)
@@ -517,10 +569,25 @@ export function makeModel(track,pit=null,rails=true){
   function block(x,z,h,w,d){
     const paint=mon?['Stone','Cloud','OchreWall','Sand']:['Skyline','Cloud','Trim','Stone']
     const key=paint[Math.floor(rand()*4)]
-    box(key,world,x,ground,z,w,h,d)
+    if(!uhd)box(key,world,x,ground,z,w,h,d)
     box('Roof',world,x,ground+h,z,w+1,.45,d+1)
     box('Alloy',world,x+2,ground+h,z,w*.4,1.84,d*.6)
     const face=rand()>.5?'Glass':'Skyline'
+    if(uhd){
+      // 远景窗格烘入外墙，阳台保留立体轮廓。 Bake distant windows but retain projecting balconies.
+      const levels=Math.max(1,Math.round(h/3.65))
+      for(const sign of [-1,1]){
+        const wall=(dx,dz,ux,uz,len)=>{
+          const pt=(u,v)=>new V(x+dx+ux*u,ground+v,z+dz+uz*u)
+          quad(face==='Glass'?'Stucco':'Marble',pt(0,0),pt(0,h),pt(len,h),pt(len,0),
+            tex(0,levels/2,Math.max(1,Math.round(len/3))/4,0))
+        }
+        wall(-w/2,sign*d/2,1,0,w)
+        wall(sign*w/2,-d/2,0,1,d)
+      }
+      for(let i=1;i<levels;i+=mon?2:4)box('Roof',world,x,ground+i*h/levels,z,w+1.3,.25,d+1.3)
+      return
+    }
     for(let y=4;y<h-2;y+=3.65){
       for(const sign of [-1,1]){
         box(face,world,x,ground+y,z+sign*d*.5,w-.98,1.81,.13)
@@ -532,7 +599,7 @@ export function makeModel(track,pit=null,rails=true){
     for(let u=-d/2+4;u<d/2;u+=4)box(key,world,x,ground,z+u,w+.28,h,.46)
   }
   if(baku){
-    bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree,block,rand})
+    bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree,block,rand,uhd})
   }else if(mon||mia){
     const vacant=(x,z,r)=>frames.every(f=>Math.abs(f.p.x-x)>r||Math.hypot(f.p.x-x,f.p.z-z)>r)
     if(mon){
@@ -577,11 +644,28 @@ export function makeModel(track,pit=null,rails=true){
         const leaf=(t,w)=>p(lean+t*length*u-w*v,height+t*lift-t*t*length*1.32,t*length*v+w*u)
         for(let k=0;k<4;k++){
           const a=k/4,b=a+.25,w=.52*Math.sin(Math.PI*a)+.04,r=.52*Math.sin(Math.PI*b)+.04
-          quad(j%3?'Palm':'Cedar',leaf(a,-w),leaf(b,-r),leaf(b,r),leaf(a,w))
+          if(uhd)quad('Frond',leaf(a,-w),leaf(b,-r),leaf(b,r),leaf(a,w),tex(0,a,1,b))
+          else quad(j%3?'Palm':'Cedar',leaf(a,-w),leaf(b,-r),leaf(b,r),leaf(a,w))
         }
       }
     }else{
       const radius=2.2+rand()*2.32,angle=rand()*6.28
+      if(uhd){
+        const leafRand=randomStream(Math.round(f.s*749+x*143))
+        for(let j=0;j<(outer?4:7);j++){
+          const a=angle+j*2.4,u=Math.cos(a),v=Math.sin(a)
+          const h=height+radius*(j===0?.52:leafRand()*.78-.46),d=j===0?0:radius*.58
+          const r=radius*(j===0?.91:.53+.21*leafRand())
+          const branch=p(lean+d*u,h,d*v)
+          if(j)beam('Timber',p(lean,height-radius*.92,0),branch,.073)
+          for(let k=0;k<2;k++){
+            const reach=(side,t)=>vec(branch,[up,(t-.5)*r*1.9],
+              [new V(k?u:v,0,k?v:-u),r*side],[new V(k?-v:u,0,k?u:v),(t-.5)*r*.67])
+            quad('Canopy',reach(-1,0),reach(-1,1),reach(1,1),reach(1,0),tex(0,1,1,0))
+          }
+        }
+        return
+      }
       const rings=[[-1,.13],[-.61,.87],[.13,1],[.75,.63],[1,.08]].map(([y,r])=>
         Array.from({length:7},(_,i)=>{
           const a=angle+i*Math.PI*2/7+y*.31,b=r*radius*(.8+rand()*.4)

@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs'
 import {makeModel} from './model.mjs'
 
 const read=p=>readFile(p,'utf8')
+const uhd=process.argv.includes('--uhd')
 const base=process.argv[2]||'tmp/gp-demo-final/short'
 const dest=process.argv[3]||'circuit-hd/AIF1-Circuits.html'
 const replays={}
@@ -28,6 +29,7 @@ const modules={
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
   'motion':'./tracks/motion.js',
+  'detail':'./circuit-hd/detail.js',
   'main':'./circuit-hd/viewer.js'
 }
 const sources={}
@@ -38,12 +40,19 @@ for(const id of ['shanghai','monaco','barcelona','miami','baku']){
   replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
   const pit=replays[id].header.pit_lane
-  files[id]=makeModel(JSON.parse(files[id+'.json']),pit)
+  files[id]=makeModel(JSON.parse(files[id+'.json']),pit,true,uhd)
   console.log(id,files[id].length)
   if(JSON.stringify(replays[id].header.checkpoints)!==JSON.stringify(JSON.parse(files[id+'.json']).checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
 }
 for(const name of ['04-gemini','06-gpt','03-claude'])files[name]=await readFile('models/'+name+'.glb')
+if(uhd){
+  // 回放按站解压，首屏只解析巴库。 Decode only the current race on first load.
+  for(const id of Object.keys(replays)){
+    files['race-'+id]=Buffer.from(JSON.stringify(replays[id]))
+    replays[id]=null
+  }
+}
 files.data=Buffer.from(JSON.stringify({sources,replays}))
 const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/octet-stream" id="pkg-'+id+'">'+gzipSync(bytes,{level:7}).toString('base64')+'</script>').join('\n')
 async function boot(){
@@ -72,6 +81,8 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
-const html=(await read('circuit-hd/template.html')).replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
+let template=await read('circuit-hd/template.html')
+if(uhd)template=template.replace('赛道 HD','赛道 UHD').replace('<body>','<body data-quality="uhd">')
+const html=template.replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
 await writeFile(dest,html,{flag:'wx'})
 console.log(dest,Buffer.byteLength(html),'bytes')

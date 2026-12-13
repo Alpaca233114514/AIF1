@@ -22,8 +22,16 @@ try{
     await page.screenshot({path:shots+'/track-'+name+'.jpg',quality:90})
   }
   await ready('baku')
+  const uhd=await page.locator('body').getAttribute('data-quality')==='uhd'
   assert.equal(await page.textContent('#shots [aria-pressed=true]'),'T8 城堡弯')
   await snap('baku-opening')
+  if(uhd){
+    assert.match(await page.title(),/UHD/)
+    assert.deepEqual(await page.evaluate(()=>Object.keys(replays).filter(id=>replays[id])),['baku'])
+    await page.setViewportSize({width:3840,height:2160})
+    await snap('baku-4k')
+    assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+  }
   await page.setViewportSize({width:390,height:844})
   await snap('baku-mobile')
   await page.setViewportSize({width:1360,height:840})
@@ -35,6 +43,7 @@ try{
   for(const id of ['shanghai','monaco','barcelona','miami','baku']){
     await page.click('button[data-track="'+id+'"]')
     await ready(id)
+    if(uhd)assert.ok(await page.evaluate(()=>Object.values(replays).filter(Boolean).length<=2))
     if(process.argv.includes('--preview')){
       await page.click('button[data-mode=model]')
       await page.locator('#shots button').first().click()
@@ -57,7 +66,7 @@ try{
       assert.equal(d.suggestedFilename(),id+'.'+ext)
       const lane=await page.evaluate(id=>window.replays[id].header.pit_lane,id)
       const json=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
-      const expected=ext==='glb'?makeModel(JSON.parse(json),lane):json
+      const expected=ext==='glb'?makeModel(JSON.parse(json),lane,true,uhd):json
       assert.ok((await readFile(await d.path())).equals(expected))
     }
     await page.click('button[data-mode=model]')

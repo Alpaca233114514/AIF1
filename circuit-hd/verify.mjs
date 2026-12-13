@@ -24,9 +24,17 @@ for(const [id,len] of Object.entries(lengths)){
   assert.equal(doc.extras.length,len)
   assert.deepEqual(doc.extras.checkpoints,t.checkpoints)
   assert.ok(doc.meshes.some(m=>m.name==='Checkpoint'))
-  if(process.argv[2]?.includes('Racing')||doc.meshes.some(m=>m.name==='Guardrail')){
-    const rail=doc.meshes.find(m=>m.name==='Guardrail')
-    assert.ok(doc.accessors[rail.primitives[0].attributes.POSITION].count>=rows.length*2*3*2*4)
+  const uhd=html.includes('data-quality="uhd"')
+  const rails=doc.meshes.filter(m=>doc.materials[m.primitives[0].material].name==='Guardrail')
+  if(uhd||process.argv[2]?.includes('Racing')||rails.length){
+    const count=rails.reduce((n,m)=>n+doc.accessors[m.primitives[0].attributes.POSITION].count,0)
+    assert.ok(count>=rows.length*2*3*2*4)
+  }
+  if(uhd){
+    assert.equal(doc.asset.generator,'AIF1 Circuit UHD')
+    assert.ok(rails.length>1)
+    for(const key of ['tarmac','kerb',id==='miami'?'frond':'canopy'])assert.ok(doc.images.some(img=>img.name===key),key)
+    assert.equal(doc.bufferViews.filter(v=>v.target===34963).length,1)
   }
   assert.equal(t.checkpoints.length,t.turns.length*3)
   assert.equal(t.sectors.reduce((a,b)=>a+b),len)
@@ -72,6 +80,13 @@ for(const [id,len] of Object.entries(lengths)){
   for(const mesh of doc.meshes){
     const attr=mesh.primitives[0].attributes
     const mat=doc.materials[mesh.primitives[0].material]
+    if(uhd){
+      const index=doc.accessors[mesh.primitives[0].indices],view=doc.bufferViews[index.bufferView]
+      const count=doc.accessors[attr.POSITION].count
+      assert.equal(index.count,count*1.5)
+      assert.ok(index.count*4<=view.byteLength)
+      assert.equal(glb.readUInt32LE(bin+view.byteOffset+(index.count-1)*4),count-1)
+    }
     if(mat.pbrMetallicRoughness.baseColorTexture){
       assert.equal(doc.accessors[attr.TEXCOORD_0].count,doc.accessors[attr.POSITION].count)
     }

@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // 静态阴影按赛道里程分块，车辆只参与近景。 Cache scenery by track distance, keep cars dynamic.
-export function shadowAtlas(renderer){
+export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   const tiles=new Map(),pending=new Set()
   const size=Math.min(2048,renderer.capabilities.maxTextureSize),radius=520
   const lens=new T.OrthographicCamera(-radius,radius,radius,-radius,1,1600)
@@ -20,6 +20,7 @@ export function shadowAtlas(renderer){
     material.customProgramCacheKey=()=>'aif-shadow-1'
   }
   function patch(shader){
+    if(filter)filter(shader)
     Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled})
     shader.vertexShader='varying vec3 trackPosition;\n'+shader.vertexShader.replace(
       '#include <worldpos_vertex>','#include <worldpos_vertex>\ntrackPosition=(modelMatrix*vec4(transformed,1.)).xyz;')
@@ -31,7 +32,7 @@ export function shadowAtlas(renderer){
       float aifShadow(float local){
         if(!farEnabled)return local;
         float d=distance(cameraPosition,trackPosition);
-        if(d<52.)return local;
+        if(d<${nearEnd}.)return local;
         vec3 uv=(farMatrix*vec4(trackPosition,1.)).xyz*.5+.5;
         vec2 edge=abs(uv.xy-.5);
         float weight=(1.-smoothstep(.45,.495,max(edge.x,edge.y)))*(1.-smoothstep(290.,390.,d));
@@ -47,7 +48,7 @@ export function shadowAtlas(renderer){
           float e=step(z,texelFetch(farMap,p+ivec2(1,1),0).r);
           farLight=mix(1.,mix(mix(a,b,f.x),mix(c,e,f.x),f.y),weight);
         }
-        return mix(local,farLight,smoothstep(52.,82.,d));
+        return mix(local,farLight,smoothstep(${nearEnd}.,${farStart}.,d));
       }
     `+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
   }
@@ -65,7 +66,7 @@ export function shadowAtlas(renderer){
     step=circuit.t.length/sections
     circuit.model.updateMatrixWorld(true)
     circuit.model.traverse(o=>{
-      if(!o.isMesh||!o.castShadow)return
+      if(!o.isMesh||!o.castShadow||o.material.alphaTest>0)return
       const proxy=new T.Mesh(o.geometry,depth)
       proxy.matrixAutoUpdate=false
       proxy.matrix.copy(o.matrixWorld)

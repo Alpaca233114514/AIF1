@@ -1,12 +1,12 @@
 import {Vector3 as V} from 'three'
 
-export function bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree,block,rand}){
+export function bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree,block,rand,uhd}){
   const tau=Math.PI*2
   const vacant=(p,r)=>frames.every(f=>Math.abs(f.p.x-p.x)>r+8||Math.hypot(f.p.x-p.x,f.p.z-p.z)>r+f.w+1.5)
   const oriented=(x,z,a)=>({pos:(u,h,v)=>new V(x+u*Math.cos(a)-v*Math.sin(a),h,z+u*Math.sin(a)+v*Math.cos(a))})
   // 城墙按街角折线砌筑，圆塔展开贴图。 Unroll the masonry around each bastion.
   function tower(x,z,r,h){
-    const n=32,at=(i,r,y)=>new V(x+Math.cos(i*tau/n)*r,y,z+Math.sin(i*tau/n)*r)
+    const n=uhd?96:32,at=(i,r,y)=>new V(x+Math.cos(i*tau/n)*r,y,z+Math.sin(i*tau/n)*r)
     function ring(key,y,top,a,b){
       for(let i=0;i<n;i++){
         const u=i*6/n,v=(i+1)*6/n
@@ -17,15 +17,20 @@ export function bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree
     ring('Limestone',ground,h-1.5,r+.42,r)
     ring('Sand',h-1.5,h-1.1,r,r+.43)
     ring('Turret',h-1.1,h,r+.43,r+.43)
+    if(uhd){
+      ring('Stone',h-1.72,h-1.62,r+.06,r+.21)
+      ring('Sand',h-1.62,h-1.35,r+.21,r+.21)
+      ring('Stone',h-.1,h+.03,r+.48,r+.48)
+    }
     for(let i=0;i<n;i++){
       const a=i*tau/n,f=oriented(x,z,a)
       quad('Sand',at(i,r+.43,h),at(i+1,r+.43,h),at(i+1,.01,h),at(i,.01,h))
-      if(i%2===0){
+      if(i%(n/16)===0){
         box('Turret',f,r,h,0,.86,1.16,r*.22)
         box('Sand',f,r,h+1.16,0,.92,.13,r*.22+.09)
         box('Stone',f,r+.12,h-1.88,0,.58,.56,.36)
       }
-      if(i%4===0)for(const y of [h-4.3,h-8.4]){
+      if(i%(n/8)===0)for(const y of [h-4.3,h-8.4]){
         box('DarkGlass',f,r+.13,y,0,.23,1.17,.19)
         box('Stone',f,r+.21,y+1.17,0,.16,.12,.48)
       }
@@ -78,6 +83,11 @@ export function bakuCity({frame,frames,world,ground,box,beam,quad,lettering,tree
         trim('Cloud',.02,y,z,.28,2.75,1.7)
         trim(i%2?'Glass':'DarkGlass',.17,y+.1,z,.09,2.45,1.34)
         trim('Stone',.25,y,z,.1,2.55,.07)
+        if(uhd){
+          trim('Stone',.26,y+1.74,z,.12,.072,1.38)
+          trim('Sand',.29,y+.03,z,.48,.1,1.65)
+          for(const sign of [-1,1])trim('Trim',.24,y,z+sign*.69,.12,2.59,.064)
+        }
         trim('Cloud',.2,y+2.75,z,.52,.2,2)
         if(i===1||i===0){
           trim('Sand',.62,y-.1,z,1.54,.22,2.84)

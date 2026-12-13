@@ -10,13 +10,17 @@ from gp_probe import run
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
+    quality = parser.add_mutually_exclusive_group()
+    quality.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
+    quality.add_argument("--uhd", action="store_true", help="build the five-circuit UHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     project = ROOT.parent
-    folder = project / "circuit-hd" if args.hd else ROOT
-    output = args.output or (folder / "AIF1-Circuits.html" if args.hd else project / "AIF1-Tracks-12L.html")
+    folder = project / "circuit-hd" if args.hd or args.uhd else ROOT
+    default = project / "AIF1-UHD.html" if args.uhd else (
+        folder / "AIF1-Circuits.html" if args.hd else project / "AIF1-Tracks-12L.html")
+    output = args.output or default
     if output.exists():
         parser.error(f"{output} 已存在，请用 --output 指定新文件名")
     if not (project / "node_modules/three/package.json").is_file():
@@ -32,7 +36,10 @@ def main():
         run(demo, ["short"], FIRST_SEASON, 2, showcase=True)
     if not (base / "回放").is_dir():
         parser.error(f"找不到 {base / '回放'}")
-    subprocess.run(["node", folder / "pack.mjs", base.resolve(), output.resolve()], cwd=project, check=True)
+    command = ["node", folder / "pack.mjs", base.resolve(), output.resolve()]
+    if args.uhd:
+        command.append("--uhd")
+    subprocess.run(command, cwd=project, check=True)
 
 
 if __name__ == "__main__":

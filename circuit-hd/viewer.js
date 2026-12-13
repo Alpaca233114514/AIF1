@@ -4,6 +4,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
+import {detail} from 'detail'
 
 const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
@@ -60,19 +61,22 @@ const sky=new T.Mesh(new T.SphereGeometry(6500,40,20),new T.ShaderMaterial({
 }))
 sky.renderOrder=-100
 scene.add(sky)
+const uhd=document.body.dataset.quality==='uhd'?detail(T,web,scene,sun,sky):null
 function lightView(s){
   if(mode==='map')return
   const chase=mode==='chase',center=chase?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target.clone()
-  const span=chase?105:Math.max(47,Math.min(135,ctrl.getDistance()*.83))
+  const span=chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83))
   const light=sky.material.uniforms.light.value
   atlas.prepare(circuit,s,light,split)
+  if(uhd)uhd.visibility(circuit.model,cam,chase)
+  if(uhd)uhd.align(center,span)
   sun.position.copy(center).addScaledVector(light,240)
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
   sun.shadow.camera.updateProjectionMatrix()
   sky.position.copy(cam.position)
 }
-const atlas=shadowAtlas(web)
+const atlas=shadowAtlas(web,uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 const colors=['#ff674f','#53c7ff','#ffd254']
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
@@ -80,6 +84,7 @@ const skin=['04-gemini','06-gpt','03-claude']
 const fleet=await Promise.all(skin.map(async name=>{
   const car=(await loader.parseAsync(await unpack(name),'')).scene
   car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
+  if(uhd){uhd.car(car);return car}
   const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
   contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
   car.add(contact)
@@ -214,14 +219,16 @@ function pose(t,s,offset=0){
   return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
 }
 async function load(id){
-  const [data,glb]=await Promise.all([unpack(id+'.json'),unpack(id)])
+  const [data,glb,demo]=await Promise.all([unpack(id+'.json'),unpack(id),
+    uhd?unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes))):null])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
+  if(uhd)uhd.scenery(model)
   model.traverse(o=>{
     if(!o.isMesh)return
     const mat=o.material
     if(!mat.transparent)atlas.receive(mat)
-    if(mat.map)mat.map.anisotropy=Math.min(8,web.capabilities.getMaxAnisotropy())
+    if(mat.map)mat.map.anisotropy=Math.min(uhd?uhd.samples(mat):8,web.capabilities.getMaxAnisotropy())
     if(mat.transparent){mat.depthWrite=false;mat.forceSinglePass=true}
     o.receiveShadow=!mat.transparent
     o.castShadow=!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
@@ -244,7 +251,7 @@ async function load(id){
   const root=new T.Group()
   root.add(model,ribbon)
   const downloads=[glb,data].map((v,i)=>URL.createObjectURL(new Blob([v],{type:i?'application/json':'model/gltf-binary'})))
-  return {root,model,ribbon,t,box,downloads}
+  return {root,model,ribbon,t,box,downloads,demo}
 }
 function updateMap(){
   const c=mini.getContext('2d'),center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -278,8 +285,10 @@ async function choose(id,custom){
   while(cache.size>2){
     const [key,old]=cache.entries().next().value
     cache.delete(key)
+    if(uhd)replays[key]=null
     old.then(releaseCircuit,()=>{})
   }
+  if(uhd)replays[id]=next.demo
   replay=custom||replays[id]
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
@@ -291,7 +300,7 @@ async function choose(id,custom){
   circuit.model.getObjectByName('Checkpoint').visible=!!replay.header.checkpoints
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
   const which=ids.indexOf(id)
-  $('#round').textContent='AIF1   /   ROUND  0'+(which+1)
+  $('#round').textContent=(uhd?'AIF1 UHD':'AIF1')+'   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
   $('p').textContent=track.name
   $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
@@ -316,6 +325,7 @@ async function choose(id,custom){
       }
     }
     rig(car)
+    uhd?.bindShadows(car)
     vehicles.push(car)
     const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
     dot.renderOrder=4+i
@@ -408,6 +418,7 @@ function view(key){
   const haze=sky.material.uniforms.haze.value.setHex(track.id==='barcelona'?0xfbe7ce:track.id==='miami'?0xc7ecff:0xd7e5f0)
   const startPose=pose(track,0)
   sky.material.uniforms.light.value.copy(startPose.left).multiplyScalar(-.75).addScaledVector(startPose.forward,-.52).addScaledVector(up,.92).normalize()
+  if(uhd)uhd.sunlight(startPose)
   scene.fog=top?null:new T.Fog(haze,chase?210:280,chase?1350:1700)
   circuit.ribbon.visible=top
   circuit.model.visible=!top
