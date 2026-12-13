@@ -11,7 +11,7 @@
 ## 角色来源
 
 - [Meow 原仓库](https://github.com/chen-006/meow-ai-arena) 的 art/ 原画按 [MIT](meow-LICENSE.txt) 署名。角色形象设计参考：小叶子XIYZ（B 站）／美术和制作：喵了个猫了个咪了个猫。新形象参考自小叶子XIYZ 的设计，由节目组制作。军需官为节目组原创。
-- 绿白 Astra、Sol、Fable、Opus 沿用本地已有角色贴图。文心大、小以 Meow 主力总览为参考，军需官以 `art/portraits/军需官.png` 为参考。Sonnet 使用 [Meow 旧头像](https://github.com/chen-006/meow-ai-arena/blob/main/ctf/renderer/assets/avatars/Sonnet.png) 参考，该目录的 [NOTICE](https://github.com/chen-006/meow-ai-arena/blob/main/ctf/renderer/assets/avatars/NOTICE.md) 将旧头像排除在 MIT 之外。
+- 绿白 Astra 使用 Meow 的 `art/portraits/GPT_大_Astra.png` 作参考，按原立绘的眼型、微笑和头部倾角重画。Sol、Fable、Opus 沿用本地已有角色贴图。文心大、小以 Meow 主力总览为参考，军需官以 `art/portraits/军需官.png` 为参考。Sonnet 使用 [Meow 旧头像](https://github.com/chen-006/meow-ai-arena/blob/main/ctf/renderer/assets/avatars/Sonnet.png) 参考，该目录的 [NOTICE](https://github.com/chen-006/meow-ai-arena/blob/main/ctf/renderer/assets/avatars/NOTICE.md) 将旧头像排除在 MIT 之外。
 - 原三款和 DeepSeek、GLM、Grok、Kimi、MiMo、千问、豆包沿用已有贴图。其余七张小形态按[蓝色大肥鱼](https://xn--pssy23gqgbz2d718b.com/)的角色设定和本地原图的配色，以文字描述做新的小形态。MiMo 原设 @甶丶，沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。多数其他原设来自 [ZipZipPipe](https://space.bilibili.com/4168597)。画集内的来源清单列出本地已有记录。部分旧稿无完整来源记录。
 - 角色图、画集和打包成品保留在本机。未确认整套角色图的对外发布和商业授权。车体与角色图的授权分开，车体署名及许可见 [README](../README.md)。
 
@@ -23,7 +23,7 @@
 
 ## 本轮内置 ImageGen 提示词记录
 
-原三款的历史提示词见 [PROMPTS.md](../PROMPTS.md)。本轮复用了十四张横图。下列为本轮补画内容。横图先使用共用段，后追加各自的角色段。军需官正式稿从原立绘重做，再以新全身像引导头像和横图，使用各自完整提示词。
+原三款的历史提示词见 [PROMPTS.md](../PROMPTS.md)。首版复用了十四张横图，随后单独重画了 16 号绿白 Astra。下列为本轮补画内容。横图先使用共用段，后追加各自的角色段。军需官正式稿从原立绘重做，再以新全身像引导头像和横图，使用各自完整提示词。
 
 ### 横图共用段
 
@@ -105,3 +105,9 @@ Create a square 1:1 transparent game avatar, close-up head and shoulders of this
 ### quartermaster（旧稿）
 
 Create ONE finished professional Japanese itasha vinyl texture, 2:1 ultra wide landscape, full bleed rectangular graphic. Flat 2D anime artwork ready to map onto an F1 sidepod. NOT a picture of a vehicle. Single large close-up face and collar, head upright in the middle, both eyes and smile entirely inside the central 28 percent of the image width, eyes just below mid-height. Face looking slightly to viewer's left, gaze toward us. Allow the very top of the head to crop slightly. Hair, layered curved speed ribbons and graphic motifs run all the way out of the right and left edges. Intentional negative space between sharp shapes. High-end detailed cel illustration, delicate crisp linework, expressive luminous iris rendering, rich shadows and controlled highlights, premium motorsport art direction. Completely wholesome, fully covered high collar. No lettering, no words or digits, no border, no car, no mockup, no additional faces, no frames, no blank backdrop. The reference is the exact character and outfit, Meow's quartermaster. Keep her playful smug open grin with tiny fang, both bright GREEN half-lidded eyes looking at us, blunt straight golden bangs, flowing blonde twin ponytails with square-hole coin hair ties, OLIVE cap and burgundy band with one gold square-hole coin. Show olive F1 race suit collar with burgundy tab and double ivory chevron shoulders. No hands, no abacus. Racing background in deep olive green and cream with gold square-hole coin motifs, sweeping burgundy and ivory checkered flag ribbons. Match her identity precisely. Render a solid opaque wide panorama.
+
+### astra（16 号绿白修订版）
+
+内置 ImageGen 以 `references/arena/art/portraits/GPT_大_Astra.png` 为唯一图像参考，使用以下完整提示词。成品为 `assets/astra.png`，车库和壁纸共用。
+
+Identity-preserving illustration edit. Use the supplied Meow GPT_大_Astra character artwork as the exact model. Make a faithful enlarged detail of HER ORIGINAL FACE and upper shoulders, then extend the hair and background on both sides to create a wide 2:1 panorama. Treat her face as a locked drawing: copy the exact proportions, the very slight head tilt towards the viewer's right, same gaze, same soft cheek contours, same little pointed chin, same delicate fine light lines, same small understated nose, and the same tiny gentle closed mouth smile as the original. Keep her original clear open soft green eyes with luminous irises and subtle lashes, exactly the original size and spacing relative to the face. Preserve the fresh, sweet, calm expression. Do not age up or down, glamorize, add lipstick or change to a different anime style. Precisely retain her original airy pale mint long wavy hair, wispy layered bangs, large dark green satin bow with its white-and-green interlocking knot ornament on the viewer's left, white ruffle collar and small green neck bow with gold clasp. Copy the light, soft pastel anime shading and fine detail of the reference. Frame as a close-up of one face and shoulders, face centered at x=50%, eyes around y=48%. Let her long wavy hair unfurl gracefully across the width. Behind her, extend a clean rich emerald green graphic with flowing pearl-white ribbons, delicate gold pinstripes and a subtle green-and-white racing check at the far edge. Full bleed opaque horizontal 2:1 banner, no other faces, no hands over the face, no text, no car, no border. The portrait must look exactly like a close-up of the supplied illustration.
