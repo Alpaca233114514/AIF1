@@ -2,13 +2,33 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar} from './motion.js'
+import {pitGhost,releaseCar,motion,rig,place} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
 const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
+{
+  const car=new Group()
+  for(const name of ['BODY','STEER_BASE','WHEEL_LF','WHEEL_RF','WHEEL_LR','WHEEL_RR',
+    'WING_REAR_1','WING_REAR_2','FRONTWINGMOVING_FL_1','FRONTWINGMOVING_FL_2',
+    'FRONTWINGMOVING_FR_1','FRONTWINGMOVING_FR_2']){
+    const node=new Group()
+    node.name=name
+    node.position.y=.3
+    car.add(node)
+  }
+  const design=JSON.parse(await readFile('tracks/designs/astra.json','utf8'))
+  design.front_wing.angle=28
+  rig(car,design)
+  const a={s:0,v:50,left:0,lateral_v:0,steer:.03,yaw:.1}
+  const state=motion(a,{...a,s:5,yaw:.2},.1,.5)
+  place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},state)
+  assert.ok(Math.abs(car.rotation.y-.15)<1e-8)
+  assert.ok(Math.abs(car.parts.wings[2].rotation.x-Math.PI/18)<1e-8)
+  assert.equal(motion({s:0,left:0},{s:5,left:0},.1,.5).yaw,null)
+}
 {
   const car=new Group(),body=new Mesh(),stripe=new Mesh(),shadow=new Mesh()
   shadow.name='GroundShadow'
@@ -21,7 +41,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4']){
+  for(const physics of ['grip-3','grip-4','grip-5']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)

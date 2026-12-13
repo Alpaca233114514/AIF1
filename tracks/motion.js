@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane){
-  const active=(physics==='grip-3'||physics==='grip-4')&&['IN','SERVICE','OUT'].includes(lane)
+  const active=['grip-3','grip-4','grip-5'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -52,13 +52,23 @@ export function releaseCar(car){
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }
 
-export function rig(car){
+export function rig(car,design){
   const get=name=>car.getObjectByName(name)
   car.parts={
     body:get('BODY'),steering:get('STEER_BASE'),
     wheels:['LF','RF','LR','RR'].map(pos=>get('WHEEL_'+pos)),
     wings:['WING_REAR_1','WING_REAR_2','FRONTWINGMOVING_FL_1','FRONTWINGMOVING_FL_2',
       'FRONTWINGMOVING_FR_1','FRONTWINGMOVING_FR_2'].map(get)
+  }
+  if(design){
+    car.parts.body.position.y=design.suspension.ride_height-.04
+    car.parts.wings.forEach((part,j)=>{
+      const front=j>=2,wing=front?design.front_wing:design.rear_wing
+      const scale=wing.width/(front?1.8:1)
+      part.position.x*=scale
+      part.scale.set(scale,1,wing.chord/(front?.28:.36))
+      part.userData.trim=T.MathUtils.degToRad(wing.angle-(front?18:24))
+    })
   }
 }
 
@@ -78,6 +88,7 @@ export function motion(a,b,seconds,t){
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
+          yaw:a.yaw===undefined?null:k('yaw'),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
 
@@ -86,7 +97,7 @@ export function place(car,point,state){
   const {speed,side,travel,ax,ay,wing}=state
   const normal=forward.clone().cross(left)
   const steer=state.steer??Math.atan(3.4*curve)
-  const yaw=Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer
+  const yaw=state.yaw??(Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer)
   car.position.copy(p).addScaledVector(normal,.019)
   car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
   car.rotateY(yaw)
@@ -98,7 +109,7 @@ export function place(car,point,state){
     const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
     wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
   })
-  parts.wings.forEach((part,j)=>part.rotation.x=wing*(j<2?-.27:-.14))
+  parts.wings.forEach((part,j)=>part.rotation.x=(part.userData.trim??0)+wing*(j<2?-.27:-.14))
 }
 
 export function powerStatus(c){

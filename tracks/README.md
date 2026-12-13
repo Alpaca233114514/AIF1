@@ -8,6 +8,16 @@
 
 造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
 
+## grip-5 试玩
+
+使用 `npm run build:race -- --output AIF1-Steering.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
+
+```powershell
+python -X utf8 tracks/race.py --humans 1 --car tracks/designs/astra.json --car tracks/designs/swift.json
+```
+
+A / D 按住时分三步增加方向输入。带方向松开 S 且不踩油门时，每 0.1 秒释放 32 个百分点的制动请求。松方向或踩油门可取消余压。手柄左杆和 LT 走连续输入，入弯时可以逐渐收 LT 并增加左杆开度。赛车仍自动跟随赛道，方向输入调节目标走线。AI 的速度和走线指令可同时变化，参见 [选手协议](PROTOCOL.md)。
+
 ## 从这里开始
 
 新构建的演示默认跟随第三位发车的 [Vector](drivers/vector.py)。在「跟车」或「跟车自由」里点「赛车线」可以随时开关路面箭头。绿色表示加速，黄色提示收油或轻刹，红色提示制动。箭头来自打包时 Vector 驾驶统一规格车单独跑的一圈，起跑格附近平滑接回整圈参考线。颜色固定，不随当前车速、胎况或对手重新计算。它只供观看和驾驶参考，选手自行决定走线，裁判不按箭头判分。

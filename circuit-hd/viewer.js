@@ -117,8 +117,9 @@ function keys(i){
   const value=j=>pad.buttons[j]?.value||0
   const dead=(v,d)=>Math.min(1,Math.max(0,(v-d)/(1-d)))
   const x=pad.axes[0]||0
-  return {gas:gas?1:dead(value(7),.04), brake:brake?1:dead(value(6),.04),
-          left:left||value(14)>.5?1:dead(-x,.14),right:right||value(15)>.5?1:dead(x,.14),
+  const digital=left||right||value(14)>.5||value(15)>.5
+  return {gas:gas?1:dead(value(7),.04), brake:brake||dead(value(6),.04),
+          left:digital?left||value(14)>.5:dead(-x,.14),right:digital?right||value(15)>.5:dead(x,.14),
           boost:boost||value(0)>.5}
 }
 function disconnect(index){
@@ -326,7 +327,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car)
+    rig(car,replay.header.physics==='grip-5'?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     vehicles.push(car)
     const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
@@ -641,7 +642,8 @@ function loop(t){
   if(live)pollPads()
   if(playing&&live){
     if(!pending&&t>=nextTick){
-      nextTick=t+replay.header.dt*1000
+      const step=replay.header.dt*1000
+      nextTick=Math.max(nextTick+step,t+.75*step)
       tick()
     }
     now=Math.min(duration,now+Math.max(0,t-last)*.001)
