@@ -4,10 +4,24 @@ import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions} from './motion.js'
+import {defaultDriver} from './motion.js'
+import {gridColors,liveResults} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
+{
+  const names=['P1','Vector','Nova']
+  const query='?driver=Nova'
+  assert.equal(defaultDriver({names},query),2)
+  assert.equal(defaultDriver({names},'?driver=missing'),1)
+  assert.equal(defaultDriver({names,humans:1},query),0)
+  assert.equal(defaultDriver({names,human_seats:2},query),0)
+  assert.deepEqual(gridColors([...names].reverse()),gridColors(names).reverse())
+  const cars=[{finish:12,penalty_s:5},{finish:15},{flag:'RETIRED'}]
+  assert.equal(liveResults({names,frames:[{cars}],header:{}},[2,3,1]),
+    '完赛顺序　Vector 15.000 s　P1 17.000 s (罚+5s)　Nova DNF')
+}
 for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
   assert.equal(powerStatus({attack_ticks:0,energy_kj}).percent,pct)
 }

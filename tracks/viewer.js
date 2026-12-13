@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,marker,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
+import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
@@ -173,7 +173,7 @@ const group=new T.Group()
 scene.add(group)
 const map=$('#map'),ctx=map.getContext('2d'),mini=document.createElement('canvas')
 mini.width=map.width;mini.height=map.height
-let toMap
+let toMap,carColors
 function section(t,s){
   return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
 }
@@ -275,9 +275,10 @@ async function choose(id,custom){
     $(key).href=next.downloads[i];$(key).download=id+(i?'.json':'.glb')
   }
   for(const car of vehicles)releaseCar(car)
-  for(const dot of dots){dot.geometry.dispose();dot.material.dispose()}
+  for(const dot of dots){dot.material.map.dispose();dot.material.dispose()}
   group.clear();vehicles.length=0;dots.length=0
   $('#driver').replaceChildren()
+  carColors=gridColors(replay.names)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const j=['Attack','Pace','Cruise'].indexOf(name)
@@ -291,8 +292,7 @@ async function choose(id,custom){
     }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
-    const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
-    dot.renderOrder=4+i
+    const dot=mapDot(carColors[i])
     dots.push(dot)
     group.add(dot,car)
   })
@@ -446,10 +446,10 @@ function render(take){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,compoundColor})
+  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor})
   if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
   const views=[]
-  ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
+  let nextGate
   for(const [i,car] of vehicles.entries()){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],fraction)
     if(car.stripes){
@@ -463,9 +463,7 @@ function render(take){
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
-    dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
-    dot.material.color.setHex(chosen?0xffffff:0x14161d)
-    dot.renderOrder=chosen?40:6
+    selectDot(dot,chosen,ctrl.getDistance(),car,cam)
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))
     }else if(following(mode)&&(split?i<2:chosen)){
@@ -510,11 +508,11 @@ function render(take){
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
       $('#checkpoint').classList.toggle('missed',missed)
-      if(gate)marker(ctx,toMap(pose(track,gate.s).p),'#ffcd60',8)
-    }else if(car.visible)marker(ctx,toMap(p),'#fff',8)
+      if(gate)nextGate=pose(track,gate.s).p
+    }
   }
   if(views.length){
-    marker(ctx,toMap(vehicles[focus].position),'#47ffcd',14)
+    drawMinimap(ctx,mini,toMap,vehicles,dots,focus,nextGate)
     const width=web.domElement.width/web.getPixelRatio()/views.length,height=web.domElement.height/web.getPixelRatio()
     web.setScissorTest(split)
     views.forEach(([eye,target,s],i)=>{

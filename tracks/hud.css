@@ -87,7 +87,8 @@ body[data-mode=map] #board{max-height:clamp(72px,100vh - 585px,30vh)}
 .metric b,#speed{font:italic 900 clamp(40px,6vh,74px)/1 Arial;letter-spacing:-.05em}
 .metric span{font-size:21px;color:#e6eef5}
 #board{width:clamp(234px,19vw,330px);max-height:33vh;overflow:auto;scrollbar-width:thin;margin-top:10px;font-size:13px}
-#board>div{display:grid;grid-template-columns:25px minmax(44px,1fr) auto auto auto;align-items:center;gap:8px;background:linear-gradient(95deg,#08101cdd,#0b1524a6);margin-bottom:2px;padding:6px 10px 6px 4px}
+#board>div{position:relative;display:grid;grid-template-columns:25px minmax(44px,1fr) auto auto auto;align-items:center;gap:8px;background:linear-gradient(95deg,#08101cdd,#0b1524a6);margin-bottom:2px;padding:6px 10px 6px 4px}
+#board>div:before{content:"";position:absolute;left:0;width:4px;height:68%;border-radius:0 3px 3px 0;background:var(--car-color);box-shadow:0 0 0 1px #07131e99}
 #board b{text-align:center;font:italic 700 16px Arial}
 #board span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board i:not(:empty){font:800 11px Arial;width:18px;height:18px;line-height:15px;border:2px solid currentColor;border-radius:50%;text-align:center}
