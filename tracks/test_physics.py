@@ -138,3 +138,51 @@ class PhysicsTests(unittest.TestCase):
                     live.tick([dict(gas=0.,brake=0.,left=stick,right=0.,boost=False)])
                 offsets.append(c["left"])
             self.assertTrue(all(b-a>.015*v for a,b in zip(offsets,offsets[1:])))
+
+    def test_recovered_tyre_is_not_reported_as_still_sliding(self):
+        for version in ("grip-9","grip-10"):
+            g = Game(1,0,physics=version)
+            c = g.cars[0]
+            c.update(s=3700.,left=0.,passed=39,v=35.,slip=1.)
+            for tick in range(7):
+                t = g.step({0:dict(v=96.,left=0.)})["telemetry"][0]
+                if version=="grip-10":
+                    self.assertNotIn("slip",t["reasons"])
+                    if not tick:
+                        self.assertIn("traction_recovery",t["reasons"])
+            if version=="grip-9":
+                self.assertGreater(c["slip"],.7)
+            else:
+                self.assertEqual(c["slip"],0.)
+
+    def test_slide_heat_depends_on_distance_and_axle(self):
+        results = []
+        for ds in (0.,1.,4.):
+            tyre = Tyres(2)
+            work = physics.TyreWork((2000.,)*4,(0.,.8),0.,0.,0.)
+            tyre.update(ds,ds*10,0.,0.,work.slip,False,1.,1.,work.loads,
+                        forces=work,progressive=True)
+            results.append(tyre.skin[2]-tyre.skin[0])
+        self.assertEqual(results[0],0.)
+        self.assertLess(0.,results[1])
+        self.assertLess(results[1],results[2])
+
+    def test_shanghai_long_corner_rear_grip(self):
+        from drivers.vector import Vector
+        def run(version):
+            g = GrandPrix(1,0,[PRESETS[0]],mode="short",physics=version)
+            driver = Vector(g.observe(0))
+            count = 0
+            peak = 0.
+            c = g.cars[0]
+            while c["completed"]<3 and not g.done:
+                g.step({0:driver.drive(g.observe(0))})
+                count += c["slip_rear"]>.08
+                peak = max(peak,max(g.rubber[0].skin))
+            self.assertEqual(c["completed"],3)
+            return count,peak
+        old,hot = run("grip-9")
+        current,peak = run("grip-10")
+        self.assertLess(current,old*.8)
+        self.assertLess(peak,hot-20.)
+        self.assertGreater(current,0)

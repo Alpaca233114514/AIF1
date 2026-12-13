@@ -57,7 +57,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -202,7 +202,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(header.physics==='grip-9'){
+      if(['grip-9','grip-10'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

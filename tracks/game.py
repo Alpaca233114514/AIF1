@@ -33,8 +33,8 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-9"
-SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8",PHYSICS)
+PHYSICS = "grip-10"
+SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8","grip-9",PHYSICS)
 AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
 SPORTING_VERSIONS = ("grip-4",*AXLE_VERSIONS)
 
@@ -81,7 +81,7 @@ class Game:
         self.machines = []
         self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
         self.suspended = self.axles and physics in SUSPENSION_VERSIONS
-        self.combined = self.suspended and physics in ("grip-7","grip-8",PHYSICS)
+        self.combined = self.suspended and physics in ("grip-7","grip-8","grip-9",PHYSICS)
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
@@ -136,9 +136,10 @@ class Game:
             if self.control and penalties:
                 self.rules = CONSTRUCTOR if self.machines else SPRINT
             dynamics.setup(self)
-        self.current_physics = self.physics == PHYSICS
+        self.current_physics = self.physics in ("grip-9", PHYSICS)
+        self.progressive_grip = self.physics == PHYSICS
         self.finish_records = {}
-        self.engine = PhysicsEngine(self) if self.physics in ("grip-8",PHYSICS) else None
+        self.engine = PhysicsEngine(self) if self.physics in ("grip-8","grip-9",PHYSICS) else None
 
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,

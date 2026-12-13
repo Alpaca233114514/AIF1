@@ -31,7 +31,7 @@ class Tyres:
         right = self.grip[1]+self.grip[3]
         self.corner = (sqrt(.34*left+.16*right), sqrt(.16*left+.34*right))
 
-    def update(self, ds, speed, accel, curve, slide, boost, scrub, scale, loads=None, *, forces=None):
+    def update(self, ds, speed, accel, curve, slide, boost, scrub, scale, loads=None, *, forces=None, progressive=False):
         if forces is None:
             lateral = min(2., abs(curve)*speed*speed/25)
             brake = min(1.2, max(0., -accel/32))
@@ -56,8 +56,12 @@ class Tyres:
             else:
                 # 后驱功只分给后轮，电机功率已包含在驱动力内。 Rear-drive work already includes deployment.
                 stress = load*(.52+.80*lateral+(.66 if i<2 else .42)*brake+(.49*power if i>=2 else 0.))
-            target = 35+min(1.,speed/22)*31+35*(stress-.48)+.16*speed
-            self.skin[i] += (target-self.skin[i])*.1/self.tau + 1.1*sliding*load
+            # 滑磨生热取决于滑行距离，重载时接地面积增加，单位面积温升趋缓。
+            # Slip heating scales with travel. A loaded contact patch spreads heat over more area.
+            heat = stress-.38*max(0.,stress-1.15) if progressive else stress
+            target = 35+min(1.,speed/22)*31+35*(heat-.48)+.16*speed
+            slip_heat = min(.42,.08*ds) if progressive else 1.1
+            self.skin[i] += (target-self.skin[i])*.1/self.tau + slip_heat*sliding*load
             self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
             hot = max(0., self.skin[i]-self.opt-14)
             self.damage[i] = min(.10,self.damage[i]+hot*.000002*scale)
