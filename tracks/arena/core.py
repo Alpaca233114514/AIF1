@@ -1,0 +1,339 @@
+"""对战平台核心：编译并启动选手程序，逐回合同时收发，运行单局并保存回放。
+
+所有游戏共用。游戏模块需要提供一个 Game 类：
+    Game(n, seed)            n 个参赛方，seed 决定地图
+    game.done、game.turn     是否结束、已结算的回合数
+    game.encode(i)           发给第 i 方的本回合输入（文本，以换行结尾）
+    game.decode(i, line)     把第 i 方的一行回复解析成指令（dict）；格式不对时抛出 ValueError
+    game.step(orders)        orders[i] 为第 i 方的指令（缺席为 {}），返回本回合帧（dict）
+    game.header()            回放头部：地图等静态信息（dict）
+    game.frame()             （可选）当前局面，用作回放的第 0 帧
+    game.result()            终局：至少含 "score"（每方得分，越高越好）
+    选手 CPU 和墙钟限制见 budget.py。故障步号与观测 turn 一致，从 0 开始。
+
+选手程序可以是 .cpp（自动编译）、可执行文件或 .py。
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+if __package__:
+    from . import budget
+else:
+    import budget
+
+CXX_FLAGS = ["-std=c++17", "-O2", "-ftemplate-depth=128", "-fconstexpr-depth=128",
+             "-Werror=return-type"]
+GCC_FLAGS = ["-fconstexpr-ops-limit=10000000", "-fmax-errors=20", "-fno-diagnostics-show-caret"]
+MAX_BINARY = 16 * 1024 * 1024
+
+
+def find_compiler():
+    cxx = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
+    if cxx:
+        return cxx
+    if os.name == "nt":   # 没加进 PATH 的 w64devkit：仓库根目录下的 tools/，或 C 盘根目录
+        here = Path(__file__).resolve()
+        for base in [*(p / "tools" for p in here.parents), Path("C:/")]:
+            guess = base / "w64devkit" / "bin" / "g++.exe"
+            if guess.is_file():
+                return str(guess)
+    return None
+
+
+def compile_cpp(source, build_dir):
+    """编译 C++ 源码，按内容哈希缓存。返回可执行文件路径；失败时抛出 RuntimeError 并附编译器输出。"""
+    source = Path(source)
+    cxx = find_compiler()
+    if not cxx:
+        raise RuntimeError("没有找到 C++ 编译器（g++ 或 clang++）")
+    raw = source.read_bytes()
+    try:
+        code = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError("源码必须为 UTF-8") from exc
+    if len(raw) > 1_048_576 or len(code) > 262_144 or "\0" in code:
+        raise RuntimeError("源码超过 262144 字符或 1 MiB，或含 NUL")
+    flags = CXX_FLAGS.copy()
+    if sys.platform != "darwin":
+        flags += ["-static", "-s"]
+    if "clang" not in Path(cxx).name.lower() and sys.platform != "darwin":
+        flags += GCC_FLAGS
+    digest = hashlib.sha256(raw + " ".join([cxx, *flags]).encode()).hexdigest()[:12]
+    build_dir = Path(build_dir)
+    build_dir.mkdir(parents=True, exist_ok=True)
+    exe = build_dir / f"{source.stem}-{digest}{'.exe' if os.name == 'nt' else ''}"
+    if exe.is_file():
+        if exe.stat().st_size > MAX_BINARY:
+            raise RuntimeError("编译产物超过 16 MiB")
+        return exe
+    tmp = exe.with_name(exe.stem + ".tmp" + exe.suffix)
+    try:
+        r = subprocess.run([cxx, *flags, str(source), "-o", str(tmp)], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=90)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("编译超过 90 秒")
+    if r.returncode != 0:
+        raise RuntimeError("编译失败：\n" + (r.stderr or r.stdout)[-3000:])
+    if tmp.stat().st_size > MAX_BINARY:
+        raise RuntimeError("编译产物超过 16 MiB")
+    os.replace(tmp, exe)
+    return exe
+
+
+def command_for(program, build_dir):
+    p = Path(program)
+    if p.suffix.lower() in (".cpp", ".cc", ".cxx"):
+        return [str(compile_cpp(p, build_dir).resolve())]
+    if p.suffix.lower() in (".py", ".pyc"):
+        return [sys.executable, "-X", "utf8", str(p.resolve())]
+    return [str(p.resolve())]
+
+
+class Bot:
+    """One persistent local driver. Each CPU interval ends at a complete reply."""
+
+    def __init__(self, command, name, match_ms=None):
+        self.match_ms = match_ms or budget.MATCH_MS
+        self.name = name
+        self.dead = self.clock_name = self.proc = None
+        self.faults = []
+        self.timeouts = self.stdout_bytes = 0
+        self.cpu_ms = 0.
+        self.samples = []
+        self.stderr = bytearray()
+        self.requests = queue.SimpleQueue()
+        self.replies = queue.SimpleQueue()
+        self.threads = []
+        self.dir = tempfile.TemporaryDirectory(prefix="arena_")
+        self.launched = time.perf_counter()
+        try:
+            self.proc = subprocess.Popen(command, cwd=self.dir.name, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.clock_name, self.read_cpu = budget.process_clock(self.proc)
+        except OSError as exc:
+            self.retire(0, f"无法启动或计时：{exc}")
+            return
+        for target in (self._exchange, self._read_stderr):
+            thread = threading.Thread(target=target, daemon=True)
+            thread.start()
+            self.threads.append(thread)
+
+    def _exchange(self):
+        # 写管道也可能阻塞，裁判线程独立守时。 Cover blocked writes as well as reads.
+        while (data := self.requests.get()) is not None:
+            try:
+                self.proc.stdin.write(data)
+                self.proc.stdin.flush()
+                buf = bytearray()
+                error = None
+                while True:
+                    chunk = self.proc.stdout.read1(budget.MAX_LINE + 2)
+                    if not chunk:
+                        error = "进程退出或未完整输出一行"
+                        break
+                    self.stdout_bytes += len(chunk)
+                    buf.extend(chunk)
+                    if self.stdout_bytes > budget.MAX_STDOUT:
+                        error = "标准输出超过整局上限"
+                        break
+                    if b"\n" in chunk:
+                        if buf.find(b"\n") != len(buf)-1:
+                            error = "每步只能输出一行"
+                        buf = buf[:-1].removesuffix(b"\r")
+                        break
+                    if len(buf) > budget.MAX_LINE + int(buf.endswith(b"\r")):
+                        break
+                if len(buf) > budget.MAX_LINE:
+                    error = f"单行输出超过 {budget.MAX_LINE} 字节"
+                arrived = time.perf_counter()
+                cpu = self.read_cpu()
+                self.replies.put((arrived, cpu, bytes(buf), error))
+                if error:
+                    return
+            except (OSError, ValueError) as exc:
+                self.replies.put((time.perf_counter(), self.cpu_ms, b"", f"进程通信或计时失败：{exc}"))
+                return
+
+    def _read_stderr(self):
+        try:
+            while chunk := self.proc.stderr.read1(4096):
+                self.stderr.extend(chunk[:budget.MAX_STDERR-len(self.stderr)])
+        except (OSError, ValueError):
+            pass
+
+    def send(self, text):
+        if self.dead:
+            return
+        first = not self.samples
+        start = self.launched if first else time.perf_counter()
+        self.deadline = start + (budget.FIRST_WALL_MS if first else budget.STEP_WALL_MS) / 1000
+        self.requests.put(text.encode("utf-8"))
+
+    def receive(self, turn, match_deadline):
+        if self.dead:
+            return None
+        end = min(self.deadline, match_deadline)
+        cpu = self.cpu_ms
+        while True:
+            # 接近整局 CPU 上限时，即使没有回复也复查。 Recheck the total even if the bot stalls.
+            remaining = max(0., end-time.perf_counter())
+            try:
+                arrived, cpu, raw, error = self.replies.get(
+                    timeout=min(remaining, max(.001, (self.match_ms-cpu)/1000)))
+                break
+            except queue.Empty:
+                if time.perf_counter() >= end:
+                    if end == self.deadline:
+                        self.retire(turn, "wall_timeout")
+                    return None
+                try:
+                    cpu = self.read_cpu()
+                except (OSError, ValueError) as exc:
+                    return self.retire(turn, f"CPU 计时失败：{exc}")
+                if cpu > self.match_ms:
+                    self.cpu_ms = cpu
+                    return self.retire(turn, "match_cpu_limit")
+        if arrived > end:
+            if end == self.deadline:
+                self.retire(turn, "wall_timeout")
+            return None
+        if error:
+            return self.retire(turn, error)
+        if cpu < self.cpu_ms:
+            return self.retire(turn, "CPU 计时异常")
+        used = cpu - self.cpu_ms
+        self.cpu_ms = cpu
+        self.samples.append(used)
+        if cpu > self.match_ms:
+            return self.retire(turn, "match_cpu_limit")
+        limit = budget.FIRST_MS if turn == 0 else budget.STEP_MS
+        if used > limit:
+            self.timeouts += 1
+            self.faults.append((turn, f"cpu_timeout {used:.3f} ms > {limit} ms"))
+            if self.timeouts >= budget.MAX_TIMEOUTS:
+                self.dead = "too_many_timeouts"
+                self.close()
+            return None
+        return raw.decode("utf-8", errors="replace")
+
+    def retire(self, turn, reason):
+        self.dead = reason
+        self.faults.append((turn, reason))
+        self.close()
+
+    def close(self):
+        p = self.proc
+        if p is not None:
+            self.requests.put(None)
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+            for thread in self.threads:
+                thread.join()
+            for pipe in (p.stdin, p.stdout, p.stderr):
+                pipe.close()
+            self.proc = None
+        self.dir.cleanup()
+
+    def report(self):
+        steps = sorted(self.samples[1:])
+        return dict(name=self.name, dead=self.dead, faults=self.faults, cpu_clock=self.clock_name,
+                    first_ms=round(self.samples[0], 3) if self.samples else None,
+                    avg_ms=round(sum(steps)/max(1, len(steps)), 3),
+                    p99_ms=round(steps[(99*len(steps)-1)//100], 3) if steps else None,
+                    max_ms=round(max(steps, default=0), 3), total_cpu_ms=round(self.cpu_ms, 3),
+                    timeouts=self.timeouts, stdout_bytes=self.stdout_bytes,
+                    stderr=self.stderr.decode("utf-8", errors="replace"))
+
+
+def play_turn(game, bots, orders, humans=0, match_deadline=float("inf")):
+    """Use the same input frame, timing and fault handling in live and batch races."""
+    turn = game.turn
+    for i, bot in enumerate(bots, humans):
+        if not bot.dead:
+            bot.send(game.encode(i))
+    faults = []
+    for i, bot in enumerate(bots, humans):
+        line = bot.receive(turn, match_deadline)
+        if line is not None:
+            try:
+                orders[i] = game.decode(i, line)
+            except ValueError as exc:
+                bot.faults.append((turn, f"bad_action: {str(exc)[:150]}"))
+        if bot.faults and bot.faults[-1][0] == turn:
+            faults.append(dict(team=i, reason=bot.faults[-1][1]))
+    # 整局截止时不结算半步。 Discard the entire incomplete tick at the match deadline.
+    if time.perf_counter() >= match_deadline:
+        return None
+    frame = game.step(orders)
+    if faults:
+        frame["faults"] = faults
+    return frame
+
+
+def replay_result(result):
+    # 分享回放时不附带车手调试输出。 Keep driver diagnostics out of shareable replays.
+    return {**result, "bots": [{k: v for k, v in bot.items() if k != "stderr"} for bot in result["bots"]]}
+
+
+def run_match(game_cls, commands, names, seed, record=True):
+    game = game_cls(len(commands), seed)
+    frames = [game.frame()] if record and hasattr(game, "frame") else []
+    bots = []
+    start = time.perf_counter()
+    limits = budget.policy(mode=getattr(game,"mode",None))
+    deadline = start + limits["match_wall_ms"] / 1000
+    compact = getattr(game,"multi",False) and record
+    stride = 0 if record=="actions" else 10 if getattr(game,"mode",None)=="gp" else 1
+    if getattr(game,"multi",False):
+        game.sample_stride = stride if record else 0
+    actions = []
+    try:
+        for cmd, name in zip(commands, names):
+            bots.append(Bot(cmd, name,limits["match_ms"]))
+        while not game.done and time.perf_counter() < deadline:
+            frame = play_turn(game, bots, {}, match_deadline=deadline)
+            if frame is None:
+                break
+            if compact:
+                if stride!=1:
+                    actions.append(frame["actions"])
+                if game.done or (stride and game.turn%stride==0):
+                    frames.append(frame)
+            elif record:
+                frames.append(frame)
+        elapsed = time.perf_counter() - start
+    finally:
+        for bot in bots:
+            bot.close()
+    result = game.result()
+    result.update(seed=seed, names=list(names), bots=[b.report() for b in bots],
+                  limits=limits, wall_ms=round(elapsed*1000, 3), match_wall_exceeded=not game.done)
+    if not record:
+        return result, None
+    replay = {"header": game.header(), "names": list(names), "result": replay_result(result), "frames": frames}
+    if compact and stride!=1:
+        replay.update(actions=actions,stride=stride)
+    return result, replay
+
+
+def save_replay(replay, path, viewer=None):
+    """保存回放 JSON；给出 viewer 模板时，另存一份可双击打开的 HTML。"""
+    import json
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(replay, ensure_ascii=False, separators=(",", ":"))
+    path.with_suffix(".json").write_text(raw, encoding="utf-8")
+    if viewer:
+        html = Path(viewer).read_text(encoding="utf-8").replace("/*__REPLAY__*/null", raw.replace("</", "<\\/"))
+        path.with_suffix(".html").write_text(html, encoding="utf-8")

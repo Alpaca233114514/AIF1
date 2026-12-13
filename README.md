@@ -1,1 +1,125 @@
-# AIF1
+# AIF1 · AI 方程式赛车
+
+在本机设计赛车、编写车手、跑排位和正赛。四站包括上海、摩纳哥、巴塞罗那和迈阿密。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
+
+## 快速试跑
+
+[下载源码 ZIP](https://github.com/Alpaca233114514/AIF1/archive/refs/heads/main.zip) 并解压，或在终端运行以下命令。只需 Python 3.10+ 标准库，无需安装其他依赖。车手在本机执行，请只运行可信的程序和账本。
+
+```sh
+git clone https://github.com/Alpaca233114514/AIF1.git
+cd AIF1
+python -X utf8 quicktest.py
+```
+
+Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让内置的 pace 和 attack 在上海跑一圈，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
+
+![上海站 HD 跟车视角，左上角为排名，右下角为轮胎和进站信息](docs/shanghai.jpg)
+
+## 先跑一场
+
+在项目根目录运行以下命令，可指定赛道和赛制。
+
+```powershell
+python -X utf8 tracks/race.py --track shanghai
+python -X utf8 tracks/race.py --track monaco --mode short
+```
+
+每条命令输出一行 JSON。查看 `stats.cars` 的完赛时间、圈数和旗语，查看 `bots` 的耗时和故障。回放保存在 `tracks/runs/`。复制结果中的 `replay` 路径执行 `python -X utf8 tracks/verify.py "回放路径"`。程序正常退出的车手也可能收到黑旗。
+
+| 想做什么 | 从这里开始 |
+| --- | --- |
+| 写 AI 车手 | [选手协议](tracks/PROTOCOL.md) · [Python](tracks/drivers/pace.py) · [C++17](tracks/drivers/starter.cpp)，C++ 需要 g++ 或 clang++ |
+| 比较策略 | [四站换位赛](tracks/README.md) · [轮胎、进站与大奖赛](tracks/GP.md) |
+| 改车和调校 | [造车手册](CONSTRUCTOR.md) · [三份预设](tracks/designs) · [设计趋同实验](tracks/CONVERGENCE.md) |
+| 办赛和计分 | [资格天梯与杯赛](tracks/LADDER.md) · [赛道目录](tracks/circuits.json) |
+| 键盘或手柄驾驶 | [操作说明](tracks/README.md#手柄与键盘) · [HD 赛道](circuit-hd/README.md) |
+
+单局默认 `sprint` 一圈，天梯用 `short` 12 圈，正式杯赛用 `gp` 54–78 圈。多圈赛须使用至少两种轮胎配方。每步 CPU 预算为首步 1000 ms、后续 10 ms，整场预算按模式区分，见 [budget.py](tracks/arena/budget.py)。排名仅在本地账本中计算。
+
+## 造车和天梯
+
+安装 Go 1.22+，确保 Go 和 Python 都在 PATH 中。下面用新的 `demo.db` 跑一个天梯周末。已报名的队伍可从 `ladder next` 继续。Linux 下编译产物为 `./aif1`。
+
+```powershell
+go build -trimpath ./cmd/aif1
+./aif1.exe build --db demo.db --team Nova --preset astra
+./aif1.exe build --db demo.db --team Lynx --preset apex
+./aif1.exe ladder register --db demo.db --team Nova --driver tracks/drivers/attack.py
+./aif1.exe ladder register --db demo.db --team Lynx --driver tracks/drivers/reserve.py
+./aif1.exe ladder next --db demo.db
+./aif1.exe ladder run --db demo.db --count 1
+./aif1.exe ladder board --db demo.db
+./aif1.exe ladder audit --db demo.db
+```
+
+默认账本为 `tracks/runs/constructors.sqlite3`。车手快照保存在数据库中，赛事回放放在同名 `.races` 目录，备份时需要一并保留。Windows 上运行 `python -X utf8 tracks/pack_constructor.py` 可生成独立的无图形参赛包，打包前先编译 CLI。
+
+## 观赛和驾驶
+
+新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
+
+本地独立构建可指定新文件名，已有同名文件会保留。高清版另含巴库表演赛。
+
+```powershell
+npm run build:race -- --output AIF1-Racing.html
+npm run build:race -- --hd --output AIF1-Racing-HD.html
+```
+
+从源码构建需要 Node.js 24、npm、本机 Chrome 和 WebGL 2。首次构建会导出三台车模，跑四场双车 12 圈比赛并复算，再生成可用 Chrome 或 Edge 离线打开的 `AIF1-Tracks-12L.html`。只需车库和造车工作台时可用 `npm run build:cars` 代替 `npm run build:race`。
+
+```powershell
+npm ci --ignore-scripts
+npm run build:race
+python -X utf8 tracks/race.py --mode short --humans 1
+```
+
+Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机或双人分屏。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
+
+- `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1.html`。
+- `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，目录中应含四站的 `回放/*.json.gz`。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
+- 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。没有私有贴图时，车库自动用车队配色和车号生成涂装。已有 GLB 会保留，打包前请确认其来源。
+
+## 本地验证
+
+```powershell
+go test ./...
+go build -trimpath ./cmd/aif1
+python -X utf8 -m unittest discover -s tracks -v
+npm run test:tracks
+npm test
+npm run test:studio
+node tracks/test-view.mjs AIF1-Tracks-12L.html
+node tracks/test-live.mjs AIF1-Tracks-12L.html short
+```
+
+图形测试需要先执行上面的安装和构建步骤。详见[完整换位赛复现流程](tracks/README.md#复现与核验)和 [GitHub Actions 配置](.github/workflows/ci.yml)。
+
+## 车模与尺寸
+
+三台车共用一套几何。车号为项目内的美术编号。每个 GLB 独立内嵌材质和贴图，可直接导入支持 glTF 2.0 的工具。原点在地平面，单位为米，+Y 向上，+Z 指向车头，+X 指向车手左侧。模型包围盒实测长 5.394 m、宽 1.881 m、 高 1.099 m，包含轮胎。按前后轮心计算轴距约 3.400 m。每台 178,470 个三角形，适合近景预览。
+
+- [car.js](car.js) 的 `createCar()` 返回独立的 `car` 和异步 `setLivery(key)`。传入 `gemini`、`gpt` 或 `claude` 即可换装，保留车辆位置和相机。底模在 [assets](assets)。可选角色版的[提示词](PROMPTS.md)仅作制作记录。
+- 车轮节点为 WHEEL_LF、WHEEL_RF、WHEEL_LR、WHEEL_RR。另保留 STEER_BASE、WING_REAR_1/2 和 FRONTWINGMOVING 系列节点。车模没有搭载动力学或自动驾驶系统。
+
+## FIA 规则基准
+
+截至 2026-12-13，按 [FIA 发布目录](https://www.fia.com/regulation/category/110/technical-regulations) 中 2026-12-10 发布的 [2027 赛季 Section C 第 5 版](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf) 整理。车辆为单座、开放式车轮、配 Halo 的概念车。下列条文用于建模和后续玩法参考。
+
+| 项目 | 规则摘要 | 条文 |
+| --- | --- | --- |
+| 基本尺寸 | 规定检查状态下，轴距不超过 3400 mm。车身受限部件距中心面每侧不超过 950 mm。轮胎、轮辋及 C10.7.6 指定附件例外。外形还受各部件参考体积约束，表前所列长宽高是模型测量值。 | [C2.3、C2.4](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=12) |
+| 空气动力学 | 前后翼可按规定在弯道和直道位置间调节。 | [C3.10.10](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=38)、[C3.11.6](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=43) |
+| 最低质量 | 排位赛、冲刺排位赛为 726 kg 加标称轮胎质量，其他场次为 724 kg 加标称轮胎质量。高温危险等附加条款另计。 | [C4.1](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=66) |
+| 动力 | 1.6 L 四冲程 90° V6 与 ERS-K 混合动力。ERS-K 直流电功率绝对值上限 375 kW，推进功率另受车速、赛段和模式约束。 | [C5.1](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=69)、[C5.2.7–8](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=72) |
+| 传动 | 仅后轮驱动，8 个前进挡。 | [C9.1](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=109)、[C9.6](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=115) |
+| 轮辋 | 前后轮辋的轮胎安装宽度分别为 315 ± 0.5 mm、401.3 ± 0.5 mm。 | [C10.7.2](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_c_technical_-_iss_05_-_2026-12-10.pdf#page=124) |
+
+这是一套以 2026 概念车为基础的可视化资产，未进行 FIA 全部参考体积、结构或安全合规验证。翼片和曲面接缝处可见局部图案拉伸，可选角色版左右车身的人像为镜像，文字与车号单独处理。
+
+## 来源与许可
+
+- [Qvist Designs](https://qvistdesigns.framer.website/) 的 F1 2026 concept (polygon model) 与 [DeX 的 AM26 方向盘](https://skfb.ly/pKNCK) 均采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[LibreCorsa 署名与改动记录](https://github.com/librecorsa/librecorsa/blob/a9ef3d93f981cf2aa95507082cbefa3990ac34df/CREDITS.md) 说明其完成单位调整、减面、部件拆分及方向盘组合。本项目使用其[车模文件](https://librecorsa.org/cars/f12026/model/f12026.glb)，补充 UV、轮胎标记、材质与三套涂装。没有复用其模拟器代码。
+- 三名角色原案均署名 [ZipZipPipe](https://space.bilibili.com/4168597)。原始参考图、角色贴图、概念图及对应车模仅保留在本地。[蓝色大肥鱼的授权说明](https://xn--pssy23gqgbz2d718b.com/about) 及三幅作品记录均未确认公开改编或商用授权。三维底模许可不覆盖角色图。公开发布前应另行核实授权。
+- 三维渲染和导出使用 [Three.js](https://github.com/mrdoob/three.js)（MIT），其内含的 [meshoptimizer](https://github.com/zeux/meshoptimizer) 解码器采用 MIT。测试使用 [Playwright Core](https://github.com/microsoft/playwright)（Apache-2.0）。
+- [赛道数据与裁判来源](tracks/README.md#来源) 分别保留了 [f1-circuits](tracks/source/LICENSE.md) 和 [meow-ai-arena](tracks/arena/LICENSE) 的 MIT 许可。本项目原创部分采用仓库的 [Apache-2.0](LICENSE) 许可，第三方材料适用各自的许可。

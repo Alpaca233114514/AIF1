@@ -1,0 +1,493 @@
+"""Persistent, local-only AIF1 ladder. Only run trusted driver programs and databases."""
+import argparse
+from contextlib import closing
+from datetime import datetime, timezone
+from functools import partial
+import gzip
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+import uuid
+
+from arena import core
+from constructor import FIELDS, Machine
+from game import Game, IDS, CIRCUITS, ROOT, carry_over
+from race_control import CONSTRUCTOR
+from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
+from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit
+from workshop import DB, quote, request
+
+
+def dump(data):
+    return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def equipment(entry,track):
+    return entry["setups"].get(track,entry["design"])
+
+
+def ticket(entry,track):
+    d = equipment(entry,track)
+    setup = [float(d[p][k]) for p,group in FIELDS.items() for k,spec in group.items() if spec[-1]]
+    return dump([entry["version"],*setup])
+
+
+def source(path):
+    if path.suffix.lower() not in (".cpp",".cc",".cxx",".py"):
+        raise ValueError("驾驶程序需要单文件 C++ 或 Python")
+    contents = path.read_text("utf-8-sig")
+    files = {"driver"+path.suffix.lower():contents}
+    if path.suffix.lower()==".py" and re.search(r"(?m)^\s*(from pace import|import pace\b)",contents):
+        files["pace.py"] = path.with_name("pace.py").read_text("utf-8-sig")
+    return files
+
+
+def command(files,folder,build):
+    folder.mkdir()
+    for name,content in files.items():
+        if name not in ("driver.cpp","driver.cc","driver.cxx","driver.py","pace.py"):
+            raise ValueError("invalid program bundle")
+        (folder/name).write_text(content,"utf-8")
+    return core.command_for(next(folder/k for k in files if k.startswith("driver.")),build)
+
+
+class Check(Game):
+    def step(self,orders):
+        result = super().step(orders)
+        self.done = self.done or self.turn>=80
+        return result
+
+
+def preflight(cmd,design,classic=False):
+    if not classic:
+        result,_ = core.run_match(partial(Game,designs=[design]),[cmd],["check"],0,record=False)
+        b = result["bots"][0]
+        if b["dead"] or b["faults"] or result["match_wall_exceeded"] or result["stats"]["cars"][0]["finish"] is None:
+            raise ValueError(f"单圈准入未通过 {IDS[0]} {b['dead']} {b['faults'][:1]}")
+        return
+    for seed in range(min(2,len(IDS))):
+        result,_ = core.run_match(partial(Check,designs=[design]),[cmd],["check"],seed,record=False)
+        b = result["bots"][0]
+        if b["dead"] or b["faults"] or result["match_wall_exceeded"]:
+            raise ValueError(f"体检失败 {IDS[seed]} {b['dead']} {b['faults'][:1]}")
+
+
+def status_of(car,dead):
+    if car.get("flag")=="BLACK":
+        return "DSQ"
+    if dead or car["finish"] is None:
+        return "DNF"
+    return "OK" if car.get("classified",True) else "NC"
+
+
+def measured(track,commands,names,designs,carry,folder,mode="sprint"):
+    game = partial(race_class(mode),designs=designs,carry=carry,track=track)
+    for _ in range(2):
+        result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
+        if not result["match_wall_exceeded"]:
+            break
+    else:
+        raise RuntimeError("两次触发全场墙钟时限，本场不计分")
+    path = folder/(uuid.uuid4().hex+".json.gz")
+    with gzip.open(path,"xt",encoding="utf-8",compresslevel=2) as f:
+        json.dump(replay,f,ensure_ascii=False,separators=(",",":"))
+    records = {}
+    for i,(name,c,b) in enumerate(zip(names,result["stats"]["cars"],result["bots"])):
+        records[name] = dict(finish=None if b["dead"] else c["finish"],splits=c["splits"],
+            slides=c["slides"],carry=carry_over(c),faults=len(b["faults"]),retired=b["dead"],
+            flag=c.get("flag"),strikes=c.get("strikes",0),reason=c.get("reason"),
+            peak_kmh=round(3.6*max(f["cars"][i]["v"] for f in replay["frames"]),3))
+        if "penalty_s" in c:
+            records[name].update(penalty_s=c["penalty_s"],adjusted_time=c["adjusted_time"])
+        if mode!="sprint":
+            records[name].update({k:c[k] for k in ("completed","classified","lap_start","stops","best_lap","used")})
+            records[name].update(peak_kmh=round(3.6*result["stats"]["peak"][i],3),
+                                 stints=result["stats"]["stints"][i])
+    return records,str(path)
+
+
+class Ladder:
+    def __init__(self,path,*,classic=False):
+        self.path = Path(path).resolve()
+        self.path.parent.mkdir(exist_ok=True,parents=True)
+        self.folder = self.path.with_name(self.path.name+".races")
+        self.folder.mkdir(exist_ok=True)
+        self.db = sqlite3.connect(self.path,timeout=30)
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY, rules TEXT, team TEXT, data TEXT);
+        CREATE INDEX IF NOT EXISTS entryTeam ON entries(rules,team,id);
+        CREATE TABLE IF NOT EXISTS qualifications(rules TEXT,team TEXT,track TEXT,ticket TEXT,data TEXT,
+          PRIMARY KEY(rules,team,track,ticket));
+        CREATE TABLE IF NOT EXISTS races(id INTEGER PRIMARY KEY,rules TEXT,series TEXT,data TEXT);
+        CREATE INDEX IF NOT EXISTS raceSeries ON races(rules,series,id);
+        CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
+        CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
+        """)
+        self.rules = CONSTRUCTOR if classic else VERSION
+        # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
+        with self.db:
+            for track,kind in CIRCUITS.items():
+                raw = (ROOT/(track+".json")).read_text("utf-8-sig")
+                row = self.db.execute("SELECT kind,geometry FROM circuits WHERE rules=? AND track=?",
+                                      (self.rules,track)).fetchone()
+                if row is None:
+                    self.db.execute("INSERT INTO circuits VALUES(?,?,?,?)",(self.rules,track,kind,raw))
+                elif row!=(kind,raw) and (row[0]!=kind or json.loads(row[1])!=json.loads(raw)):
+                    raise ValueError(f"{track} 已有记录，改变赛道请用新 ID 或新规则周期")
+            known = {k for k, in self.db.execute("SELECT track FROM circuits WHERE rules=?",(self.rules,))}
+            if known-set(IDS):
+                raise ValueError("赛道目录缺少已有赛道")
+
+    def close(self):
+        self.db.close()
+
+    def roster(self,*,six=False):
+        data = self.db.execute("""SELECT team,id,data FROM entries WHERE id IN
+            (SELECT MAX(id) FROM entries WHERE rules=? GROUP BY team) ORDER BY team""",(OLD_VERSION if six else self.rules,))
+        out = {}
+        for t,num,raw in data:
+            e = json.loads(raw)
+            e["revision"] = num
+            e["tickets"] = {k:ticket(e,k) for k in IDS}
+            out[t]=e
+        return out
+
+    def register(self,team,driver=None,track=None):
+        current = request(team,db=self.path)["state"]
+        d = current["registered"]
+        if not d:
+            raise ValueError("请先通过 build 登记赛车")
+        roster = self.roster()
+        old = roster.get(team)
+        if not old and not driver:
+            raise ValueError("首次报名需提供 --driver")
+        files = source(driver) if driver else old["files"]
+        changed = not old or files!=old["files"] or quote(Machine(d),old["design"])["parts"]
+        if track and changed:
+            raise ValueError("先登记驾驶程序及硬件，再提交分站调校")
+        v = (old["version"] if old else 0)+int(bool(changed))
+        hint = 1500
+        if changed:
+            if old:
+                hint = next(r["rating"] for r in board(self.events(),roster,CIRCUITS,False) if r["team"]==team)
+            with tempfile.TemporaryDirectory() as tmp:
+                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR)
+        else:
+            hint = old["hint"]
+        entry = dict(version=v,design=old["design"] if track else d,files=files,
+                     setups={} if changed else old["setups"].copy(),hint=hint)
+        if track:
+            entry["setups"][track] = d
+        if old and all(entry[k]==old[k] for k in entry):
+            return dict(team=team,version=v,revision=old["revision"],change="unchanged")
+        entry["created"] = now()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            latest = self.db.execute("SELECT MAX(id) FROM entries WHERE rules=? AND team=?",
+                                     (self.rules,team)).fetchone()[0]
+            if latest != (old["revision"] if old else None):
+                raise ValueError("报名版本已变化，请重试")
+            rev = self.db.execute("INSERT INTO entries(rules,team,data) VALUES(?,?,?)",
+                                  (self.rules,team,dump(entry))).lastrowid
+        return dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
+
+    def race_rules(self,series="",six=False):
+        if six:
+            return OLD_VERSION
+        return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
+
+    def events(self,series="",*,six=False):
+        return [dict(json.loads(raw),id=num) for num,raw in self.db.execute(
+            "SELECT id,data FROM races WHERE rules=? AND series=? ORDER BY id",(self.race_rules(series,six),series))]
+
+    def qualifying(self,t,e,k,cmd):
+        key = self.rules,t,k,"grip-2/"+ticket(e,k)
+        row = self.db.execute("SELECT data FROM qualifications WHERE rules=? AND team=? AND track=? AND ticket=?",key).fetchone()
+        if row:
+            data = json.loads(row[0])
+            if Path(data["file"]).is_file():
+                return data,True
+        records,file = measured(k,[cmd],[t],[equipment(e,k)],None,self.folder)
+        data = dict(records[t],file=file)
+        if data["finish"] is not None and not data["faults"]:
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO qualifications VALUES(?,?,?,?,?)",(*key,dump(data)))
+        return data,False
+
+    def weekend(self,plan,roster,series,prior):
+        mode = "sprint" if self.rules==CONSTRUCTOR else ("gp" if series else "short")
+        k = plan["track"]
+        teams = plan["teams"]
+        q,commands,entries = {},{},{}
+        with tempfile.TemporaryDirectory() as tmp:
+            for i,t in enumerate(teams):
+                e = roster[t]
+                cmd = command(e["files"],Path(tmp)/str(i),self.folder/"build")
+                commands[t]=cmd
+                q[t],hit = self.qualifying(t,e,k,cmd)
+                entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
+                    car=equipment(e,k)["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
+                    cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
+            tie = sorted(teams)
+            offset = IDS.index(k)%len(tie)
+            tie = tie[offset:]+tie[:offset]
+            grid = sorted((t for t in teams if q[t]["finish"] is not None),
+                          key=lambda t:(q[t]["finish"],q[t]["splits"][1],q[t]["splits"][0],tie.index(t)))
+            if not grid:
+                raise ValueError("全员未通过排位，没有有效比赛")
+            results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
+                                      [q[t]["carry"] for t in grid],self.folder,mode)
+            for slot,t in enumerate(grid,1):
+                result = results[t]
+                status = status_of(result,result["retired"])
+                entries[t].update(result,grid=slot,status=status)
+        event = dict(track=k,kind=CIRCUITS[k],mode=plan["mode"],distance=mode,time=now(),cars=points(list(entries.values()),mode),
+                     file=replay)
+        if mode=="short":
+            event["laps"] = LADDER_LAPS
+        # 结算时再核对快照，避免两个调度进程重复记分。 Reject stale concurrent race commits.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            count = self.db.execute("SELECT COUNT(*) FROM races WHERE rules=? AND series=?",
+                                    (self.race_rules(series),series)).fetchone()[0]
+            active = self.roster()
+            if count!=prior or any(active[t]["revision"]!=roster[t]["revision"] for t in teams):
+                raise ValueError("报名或赛程在比赛期间发生变化，本场未计分")
+            num = self.db.execute("INSERT INTO races(rules,series,data) VALUES(?,?,?)",
+                                  (self.race_rules(series),series,dump(event))).lastrowid
+        return dict(event,id=num)
+
+    def standings(self,samples=0,*,six=False):
+        events,roster = self.events(six=six),self.roster(six=six)
+        return dict(rules=self.race_rules(six=six),circuits=CIRCUITS,races=len(events),updated=now(),
+                    standings=board(events,roster,CIRCUITS,samples=samples),**extra_tables(events,roster))
+
+    def run(self,count):
+        races=[]
+        for _ in range(count):
+            events,roster = self.events(),self.roster()
+            plan = schedule(events,roster,CIRCUITS)
+            if not plan:
+                break
+            races.append(self.weekend(plan,roster,"",len(events)))
+        return dict(completed=len(races),exhausted=len(races)<count,events=races,board=self.standings())
+
+    def cup(self,name,count,sealed):
+        if not re.fullmatch(r"[\w-]{1,40}",name):
+            raise ValueError("赛季名称限 1 到 40 个文字、数字、短横线或下划线")
+        data = self.db.execute("SELECT data FROM championships WHERE rules=? AND name=?",
+                               (self.rules,name)).fetchone()
+        if data:
+            config = json.loads(data[0])
+            if sealed and not config["sealed"]:
+                raise ValueError("本赛季已经按报名制启动")
+        elif not count:
+            raise ValueError("找不到赛季")
+        else:
+            config = admission(self.events(),self.roster(),CIRCUITS)
+            config.update(calendar=list(IDS),sealed=sealed)
+            with self.db:
+                self.db.execute("INSERT INTO championships VALUES(?,?,?)",(self.rules,name,dump(config)))
+        events = self.events(name)
+        previous = len(events)
+        while True:
+            playoff = [e for e in events if e["mode"]=="playoff"]
+            rounds = [e for e in events if e["mode"]=="grand_prix"]
+            entrants = config["seeds"]
+            deciders = config["deciders"]
+            if len(playoff)<len(deciders):
+                mode,track,teams = "playoff",deciders[len(playoff)],entrants[4:12]
+                finalists = None
+            else:
+                finalists = entrants[:GRID]
+                if deciders:
+                    order = {r["team"]:(-r["points"],*[-x for x in r["places"]]) for r in championship(playoff)}
+                    finalists = entrants[:4]+sorted(entrants[4:12],key=order.get)[:4]
+                if len(rounds)==len(config["calendar"]):
+                    break
+                mode,track,teams = "grand_prix",config["calendar"][len(rounds)],finalists
+            if len(events)-previous>=count:
+                break
+            roster = self.roster()
+            if config["sealed"] and mode=="grand_prix":
+                for t in teams:
+                    design = request(t,db=self.path)["state"]["locked"].get(track)
+                    if not design or quote(Machine(design),roster[t]["design"])["parts"]:
+                        raise ValueError(f"{t} 需要封存 {track} 并登记相同硬件")
+                    roster[t]["setups"][track] = design
+            plan = dict(mode=mode,track=track,teams=teams)
+            events.append(self.weekend(plan,roster,name,len(events)))
+        return dict(name=name,**config,finalists=finalists,played=len(rounds),
+                    complete=len(rounds)==len(config["calendar"]),standings=championship(rounds),
+                    playoff=championship(playoff),events=events,**extra_tables(rounds))
+
+
+def admission(events,roster,catalog):
+    if len(roster)<2:
+        raise ValueError("至少需要两支车队")
+    if len(roster)<=GRID:
+        return dict(seeds=sorted(roster),deciders=[])
+    table = board(events,roster,catalog,False)
+    seeds = [r["team"] for r in table if not r["provisional"]]
+    if len(seeds)<GRID:
+        raise ValueError("不足八支转正车队，请继续天梯匹配")
+    rows = list(active_rows(events,roster))
+    unstable = False
+    if len(seeds)>GRID:
+        for track in catalog:
+            ratings = fit([r for r in rows if r["track"]!=track],roster)
+            if min(ratings[t] for t in seeds[:GRID])<=max(ratings[t] for t in seeds[GRID:])+1e-7:
+                unstable = True
+                break
+    deciders = []
+    if unstable:
+        for kind in ("speed","technical"):
+            options = [k for k in catalog if catalog[k]==kind and k not in deciders]
+            if options:
+                deciders.append(options[0])
+        deciders = list(dict.fromkeys(deciders+list(catalog)))[:2]
+    return dict(seeds=seeds,deciders=deciders)
+
+
+def audit(events):
+    from verify import verify
+    count = ticks = 0
+    def read(path):
+        nonlocal count,ticks
+        with gzip.open(path,"rt",encoding="utf-8") as f:
+            replay = json.load(f)
+        ticks += verify(replay)
+        count += 1
+        return replay
+    for event in events:
+        race = read(event["file"])
+        mode = race["header"].get("mode","sprint")
+        if event.get("distance","sprint")!=mode:
+            raise ValueError("正赛距离不符")
+        if mode=="short" and event.get("laps",6)!=race["header"]["laps"]:
+            raise ValueError("天梯圈数不符")
+        if mode!="sprint" and (mode=="gp")!=(event["mode"] in ("grand_prix","playoff")):
+            raise ValueError("赛制与正赛距离不符")
+        grid = sorted((c for c in event["cars"] if c["grid"]),key=lambda c:c["grid"])
+        if [c["grid"] for c in grid] != list(range(1, len(grid)+1)):
+            raise ValueError("发车位重复或缺失")
+        if race["names"]!=[c["team"] for c in grid] or race["header"]["track"]!=event["track"]:
+            raise ValueError("正赛阵容或赛道不符")
+        for c in event["cars"]:
+            q = read(c["q_file"])
+            if q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]:
+                raise ValueError("排位身份或赛道不符")
+            if q["header"].get("mode") or q["header"].get("carry") is not None:
+                raise ValueError("排位必须使用冷车单圈")
+            car = q["result"]["stats"]["cars"][0]
+            finish = None if q["result"]["bots"][0]["dead"] else car["finish"]
+            if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
+                raise ValueError("排位成绩不符")
+            if not c["grid"] and (c["status"]!="DNS" or c.get("classified") or c["finish"] is not None):
+                raise ValueError("未发车选手不能计分")
+            if c["grid"]:
+                i = c["grid"]-1
+                if (q["header"]["designs"][0]!=race["header"]["designs"][i]
+                        or carry_over(car)!=race["header"]["carry"][i]):
+                    raise ValueError("正赛设计或继承状态不符")
+                final = race["result"]["stats"]["cars"][i]
+                bot = race["result"]["bots"][i]
+                if (bot["name"] != c["team"] or c["retired"] != bot["dead"]
+                        or c["status"] != status_of(final, bot["dead"])
+                        or c["faults"] != len(bot["faults"]) or c["slides"] != final["slides"]
+                        or c["splits"] != final["splits"]):
+                    raise ValueError("正赛车手、状态或分段记录不符")
+                if mode!="sprint":
+                    if (any(final[k]!=c[k] for k in ("completed","classified","lap_start","stops","best_lap","used"))
+                            or c["stints"]!=race["result"]["stats"]["stints"][i]):
+                        raise ValueError("正赛圈数或轮胎记录不符")
+                time_s = final["finish"]
+                if any(final.get(k)!=c.get(k) for k in ("penalty_s","adjusted_time")):
+                    raise ValueError("正赛罚时或罚后时间不符")
+                if "flag" in final and (any(final[k] != c.get(k) for k in ("flag","strikes","reason"))
+                                        or (c["status"]=="DSQ") != (final["flag"]=="BLACK")):
+                    raise ValueError("正赛旗语不符")
+                if (None if race["result"]["bots"][i]["dead"] else time_s)!=c["finish"]:
+                    raise ValueError("正赛成绩不符")
+        if points([c.copy() for c in event["cars"]],mode)!=event["cars"]:
+            raise ValueError("积分不符")
+    return dict(events=len(events),replays=count,ticks=ticks)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self,message):
+        raise ValueError(message)
+
+
+def main():
+    p = Parser(prog="aif1 ladder",description="AIF1 本地天梯，仅运行可信车手和账本。",allow_abbrev=False)
+    actions = p.add_subparsers(dest="action",required=True)
+    for name in ["register","next","run","board","history","cup","audit","watch"]:
+        sub = actions.add_parser(name,allow_abbrev=False)
+        sub.add_argument("--db",type=Path,default=DB)
+        versions = sub.add_mutually_exclusive_group()
+        versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
+        if name in ("board","history","audit"):
+            versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
+        if name=="register":
+            sub.add_argument("--team",required=True)
+            sub.add_argument("--driver",type=Path)
+            sub.add_argument("--track",choices=IDS)
+        if name=="board":
+            sub.add_argument("--samples",type=int,default=100)
+        if name in ("cup","run","watch"):
+            sub.add_argument("--count",type=int,default=1,help="周末数，cup 设置 0 仅读取")
+        if name in ("cup","history","audit"):
+            sub.add_argument("--name",required=name=="cup",default="")
+        if name=="cup":
+            sub.add_argument("--sealed",action="store_true")
+    a = p.parse_args()
+    if getattr(a,"six",False) and getattr(a,"name",""):
+        p.error("--six 仅用于六圈天梯，不适用于杯赛")
+    if hasattr(a,"count") and a.count<int(a.action!="cup"):
+        p.error("invalid count")
+    with closing(Ladder(a.db,classic=a.classic)) as league:
+        if a.action=="register":
+            return league.register(a.team,a.driver,a.track)
+        if a.action=="next":
+            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS))
+        if a.action=="board":
+            if a.samples!=0 and not 40<=a.samples<=1000:
+                raise ValueError("samples 取 0 或 40 到 1000")
+            return league.standings(a.samples,six=a.six)
+        if a.action=="history":
+            return dict(events=league.events(a.name,six=a.six))
+        if a.action=="audit":
+            return audit(league.events(a.name,six=a.six))
+        if a.action=="cup":
+            return league.cup(a.name,a.count,a.sealed)
+        if a.action=="run":
+            return league.run(a.count)
+        # 每分钟有变化才输出一行。 Emit JSONL only when the board changes.
+        last = None
+        while True:
+            start = time.monotonic()
+            result = league.run(a.count)
+            key = [(r["team"],r["version"],r["rating"],r["races"]) for r in result["board"]["standings"]]
+            if key!=last or result["completed"]:
+                print(dump(result),flush=True)
+                last=key
+            time.sleep(max(0.,60+start-time.monotonic()))
+
+
+if __name__=="__main__":
+    try:
+        print(dump(main()))
+    except KeyboardInterrupt:
+        pass
+    except (ValueError,RuntimeError,KeyError,TypeError,IndexError,OSError,sqlite3.Error) as exc:
+        print(dump(dict(error=str(exc))),file=sys.stderr)
+        sys.exit(2)

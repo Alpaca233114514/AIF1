@@ -1,0 +1,194 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from game import ROOT
+from grand_prix import GrandPrix, LADDER_VERSION
+from arena import budget
+from ladder import Ladder, audit
+from ladder_rules import points
+from tyres import Tyres
+from workshop import request, PRESETS
+from verify import verify
+
+
+class GrandPrixTests(unittest.TestCase):
+    def test_twelve_laps_and_archive(self):
+        for track,laps in (("shanghai",54),("monaco",78),("barcelona",63),("miami",54)):
+            race=GrandPrix(1,0,track=track,mode="short")
+            self.assertEqual(race.header()["laps"],12)
+            self.assertEqual(race.observe(0)["total_laps"],12)
+            self.assertEqual(race.scale,laps/12)
+            self.assertEqual(race.max_ticks,30000)
+            self.assertEqual(race.match_ms,budget.policy(mode="short")["match_ms"])
+            old=GrandPrix(1,0,track=track,mode="short",legacy_six=True)
+            self.assertEqual(old.laps,6)
+            self.assertGreater(race.service,old.service)
+            self.assertEqual(race.service,25)
+            self.assertEqual(race.cap,race.transit)
+            self.assertLess(race.transit,old.transit)
+            self.assertNotEqual(race.rules,old.rules)
+
+    def test_truncated_compact_replay(self):
+        g = GrandPrix(1,0)
+        g.sample_stride = 10
+        first = g.frame()
+        tick = g.step({0:g.decode(0,"95 0 0 3")})
+        self.assertNotIn("cars",tick)
+        result = dict(g.result(),match_wall_exceeded=True,limits={"match_wall_ms":600000},wall_ms=600001)
+        doc = dict(header=g.header(),names=["Driver"],actions=[tick["actions"]],stride=10,
+                   frames=[first],result=result)
+        self.assertEqual(verify(doc),1)
+        doc["actions"][0][0]["pit"]=1
+        with self.assertRaises(ValueError):
+            verify(doc)
+
+    def test_stock_and_release(self):
+        g = GrandPrix(2,0)
+        g.step({0:dict(v=70,pit=3)})
+        g.stock[0][2]=0
+        g.step({0:dict(v=70,pit=3)})
+        self.assertEqual(g.pits[0]["request"],0)
+        a,b=g.cars
+        a.update(lane="OUT",s=g.length+g.exit-1,completed=1,v=g.cap)
+        g.pits[0]["line"]=g.length
+        b.update(s=g.exit-2,v=60.)
+        g.pit_step(0,False)
+        self.assertTrue(g.pits[0]["release"])
+        self.assertEqual(a["lane"],"OUT")
+        b["s"]+=150.
+        g.pit_step(0,False)
+        self.assertEqual(a["lane"],"TRACK")
+
+    def test_layout(self):
+        for track,laps in zip(("shanghai","monaco","barcelona","miami"),(54,78,63,54)):
+            g = GrandPrix(22,0,track=track)
+            self.assertEqual(g.laps,laps)
+            self.assertLess(g.entry,g.boxes[0])
+            self.assertLess(g.boxes[-1],g.exit)
+            self.assertEqual(g.decode(0,"80 0 1 3")["pit"],3)
+            self.assertNotIn("pit",g.decode(0,"80 0"))
+            with self.assertRaises(ValueError):
+                g.decode(0,"80 0 0 7")
+            self.assertEqual(g.observe(0)["match_ms"],80000)
+
+    def test_load_and_heat(self):
+        cold = Tyres(2)
+        hot = Tyres(2)
+        for _ in range(200):
+            cold.update(1,10,0,0,False,False,1,1)
+            hot.update(5,50,-16,.01,False,False,1,1)
+        self.assertLess(hot.life[1],hot.life[0])
+        self.assertLess(hot.life[1],hot.life[3])
+        self.assertGreater(hot.skin[1],cold.skin[1])
+        before = hot.grip[1]
+        hot.life[1]=0
+        hot.refresh()
+        self.assertLess(hot.grip[1],before)
+
+    def test_request_cancel_privacy_and_grip(self):
+        g = GrandPrix(2,0,mode="short")
+        g.step({0:g.decode(0,"80 0 0 1")})
+        old = g.frame()
+        g.step({0:g.decode(0,"80 0 0 3")})
+        self.assertEqual(g.observe(0)["car"]["pit"]["requested"],3)
+        self.assertNotIn("tyres",g.observe(1)["cars"][0])
+        self.assertNotIn("pit",g.observe(1)["cars"][0])
+        g.step({0:g.decode(0,"80 0 0 4")})
+        self.assertEqual(g.pits[0]["request"],0)
+        self.assertEqual(old["cars"][0]["stock"],[2,2,2])
+        self.assertEqual(old["cars"][0]["pit"]["request"],0)
+        for p in (0,len(g.rows)-1):
+            self.assertEqual(g.preview_limits(0,p),super(GrandPrix,g).preview_limits(0,p))
+
+    def test_lap_traffic(self):
+        g = GrandPrix(2,0)
+        a,b = g.cars
+        a.update(s=g.length+3,completed=1,lap=2,left=0.)
+        b.update(s=-3.,left=0.,v=50.)
+        g.step({0:dict(v=1),1:dict(v=80)})
+        self.assertLessEqual(b["s"],a["s"]-g.length-a["length"]+1e-6)
+        self.assertTrue(g.control.yellow)
+
+    def test_stops_overlap_and_rejoin(self):
+        g = GrandPrix(2,0)
+        for i,c in enumerate(g.cars):
+            c.update(s=g.length+g.entry-i*9,lane="IN",passed=len(g.checkpoints),
+                     splits=[35,65],v=80.,used=["MEDIUM"])
+            g.pits[i].update(request=3,line=g.length)
+        g.turn=1000
+        g.control.minimum=200
+        for _ in range(450):
+            g.step({0:dict(v=60),1:dict(v=60)})
+            a,b=g.cars
+            if a["lane"]!="TRACK" and b["lane"]!="TRACK":
+                self.assertGreaterEqual(a["s"]-b["s"],5.999)
+                self.assertLessEqual(a["v"],g.cap+1e-6)
+            if all(c["lane"]=="TRACK" for c in g.cars):
+                break
+        for c in g.cars:
+            self.assertEqual((c["lane"],c["stops"],c["completed"],c["strikes"]),("TRACK",1,1,0))
+            self.assertEqual(c["used"],["MEDIUM","HARD"])
+
+    def test_finish_and_two_hours(self):
+        g = GrandPrix(3,0)
+        g.turn = 73000
+        for i,c in enumerate(g.cars):
+            c.update(completed=49-i,lap_start=7201.,passed=len(g.checkpoints),splits=[7220,7260],
+                     s=(50-i)*g.length-1-i*8,v=55.,left=0.,used=["MEDIUM","SOFT"] if i!=1 else ["MEDIUM"])
+        for _ in range(5):
+            if not g.done:
+                g.step({j:dict(v=60) for j in range(3)})
+        self.assertEqual(g.winner,50)
+        self.assertEqual(g.cars[1]["reason"],"tyre_rule")
+        self.assertTrue(g.cars[2]["classified"])
+        self.assertGreater(g.result()["score"][0],g.result()["score"][2])
+
+    def test_points(self):
+        rows = [dict(status="OK",completed=l,lap_start=t,classified=valid) for l,t,valid in
+                [(54,6100,True),(53,6030,True),(54,6100,True),(47,6110,False)]]
+        self.assertEqual([r["points"] for r in points(rows,"gp")],[21.5,21.5,15,0])
+
+    def test_time_penalties_preserve_laps_and_share_ties(self):
+        for mode in ("gp","short"):
+            g = GrandPrix(4,0,mode=mode)
+            for i,c in enumerate(g.cars):
+                laps = g.laps-int(i==3)
+                raw = [100.25,103.25,105.25,95.25][i]
+                c.update(completed=laps,lap_start=raw,finish=raw,classified=True,status="OK")
+            g.control.warn(0,g.cars[0],"squeeze")
+            self.assertEqual(g.observe(1)["cars"][0]["penalty_s"],5)
+            result = g.result()
+            scores = result["score"]
+            self.assertGreater(scores[1],scores[0])
+            self.assertEqual(scores[0],scores[2])
+            self.assertGreater(scores[2],scores[3])
+            rows = points(result["stats"]["cars"],mode)
+            self.assertEqual([r["place"] for r in rows],[1,2,2,4])
+            self.assertEqual(rows[1]["points"],16.5 if mode=="gp" else 6.5)
+            self.assertEqual(rows[1]["adjusted_time"],105.25)
+            self.assertEqual(g.cars[0]["lap_start"],100.25)
+
+    def test_short_ladder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp)/"ladder.db"
+            ladder = Ladder(db)
+            try:
+                for team,driver in (("A","attack.py"),("B","pace.py")):
+                    request(team,"build",PRESETS[0],db=db)
+                    ladder.register(team,ROOT/"drivers"/driver)
+                event=ladder.run(1)["events"][0]
+                self.assertEqual(event["distance"],"short")
+                self.assertEqual(event["laps"],12)
+                self.assertEqual(max(c["completed"] for c in event["cars"]),12)
+                self.assertEqual(ladder.standings()["rules"],LADDER_VERSION)
+                self.assertEqual(ladder.events(six=True),[])
+                self.assertEqual(ladder.race_rules(six=True),"constructor-gp-2")
+                self.assertNotEqual(ladder.race_rules("Cup"),ladder.race_rules(six=True))
+                self.assertTrue(any(c["classified"] for c in event["cars"]))
+                self.assertEqual(audit([event])["replays"],3)
+                event["cars"][0]["completed"]+=1
+                with self.assertRaises(ValueError):
+                    audit([event])
+            finally:
+                ladder.close()

@@ -221,3 +221,38 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# AIF1
+node_modules/
+/tmp/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.env.*
+*.pem
+*.key
+*.db
+*.db-*
+*.sqlite*
+*.races/
+*.json.gz
+/tracks/runs/
+
+# Local art and recordings / 本地角色素材与录屏
+/references/
+/liveries/
+/assets/*.png
+/models/
+/演示/
+
+# Generated outputs / 本地构建与测试产物
+/aif1
+/aif1.exe
+/*.zip
+/AIF1*.html
+/tracks/*.glb
+/circuit-hd/*.html
+!/circuit-hd/template.html
+/circuit-hd/models*/
+/circuit-hd/check*/

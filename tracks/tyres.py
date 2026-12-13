@@ -1,0 +1,58 @@
+"""Deterministic dry tyres. Order is FL, FR, RL, RR. Distances in metres."""
+from math import sqrt
+
+NAMES = ("SOFT", "MEDIUM", "HARD")
+# 峰值摩擦、等效寿命、最佳胎温、升温时间。 Peak friction, life (km), optimum, warm-up (s).
+SPECS = ((1.021, 113., 94., 7.), (1., 190., 98., 10.), (.995, 275., 102., 14.))
+
+
+class Tyres:
+    def __init__(self, compound):
+        self.kind = compound
+        self.peak, self.km, self.opt, self.tau = SPECS[compound-1]
+        self.distance = 0.
+        self.life = [1.]*4
+        self.skin = [75.]*4
+        self.core = [72.]*4
+        self.damage = [0.]*4
+        self.grip = [0.]*4
+        self.refresh()
+
+    def refresh(self):
+        for i, life in enumerate(self.life):
+            delta = .62*self.skin[i]+.38*self.core[i]-self.opt
+            heat = min(.19, .00013*delta**2)
+            loss = .045*(1-life)+.45*max(0., .36-life)**1.65+.82*max(0., .15-life)
+            self.grip[i] = self.peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
+        self.brake = min(1.04, .33*sum(self.grip[:2])+.17*sum(self.grip[2:]))
+        self.drive = min(1.04, sum(self.grip[2:])*.5)
+        # 弯中外侧承重更多。 Outside tyres carry more load in corners.
+        left = self.grip[0]+self.grip[2]
+        right = self.grip[1]+self.grip[3]
+        self.corner = (sqrt(.34*left+.16*right), sqrt(.16*left+.34*right))
+
+    def update(self, ds, speed, accel, curve, slide, boost, scrub, scale):
+        lateral = min(2., abs(curve)*speed*speed/25)
+        brake = min(1.2, max(0., -accel/32))
+        power = min(1.3, max(0., accel/11)+.15*boost)
+        work = .52+.80*lateral+.42*brake+.25*power
+        self.distance += ds
+        for i in range(4):
+            outside = (i%2 == 1) == (curve > 0)
+            load = 1+(.32 if outside else -.32)*min(lateral,1.)
+            load *= 1+(.24 if i<2 else -.24)*(brake-power*.62)
+            stress = load*(work+.24*(brake if i<2 else power))
+            target = 35+min(1.,speed/22)*31+35*(stress-.48)+.16*speed
+            self.skin[i] += (target-self.skin[i])*.1/self.tau + 1.1*slide*load
+            self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
+            hot = max(0., self.skin[i]-self.opt-14)
+            self.damage[i] = min(.10,self.damage[i]+hot*.000002*scale)
+            wear = (ds*stress*(1+hot*.025)+slide*32*load)*scrub*scale
+            self.life[i] = max(0., self.life[i]-wear/(1000*self.km))
+        self.refresh()
+
+    def state(self):
+        return dict(compound=NAMES[self.kind-1], distance=round(self.distance,2),
+                    life=[round(v,5) for v in self.life], temperature=[round(v,1) for v in self.skin],
+                    core=[round(v,1) for v in self.core], damage=[round(v,5) for v in self.damage],
+                    grip=[round(v,5) for v in self.grip])

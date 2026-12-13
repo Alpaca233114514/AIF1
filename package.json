@@ -1,0 +1,17 @@
+{
+  "name": "aif1-garage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test.mjs",
+    "build:cars": "node test.mjs --build",
+    "build:race": "python -X utf8 tracks/build_viewer.py",
+    "test:tracks": "node tracks/test.mjs",
+    "test:studio": "node tracks/test-studio.mjs",
+    "pack:show": "node pack-show.mjs",
+    "test:show": "node test-show.mjs"
+  },
+  "dependencies": { "three": "0.180.0" },
+  "devDependencies": { "playwright-core": "1.56.1" }
+}

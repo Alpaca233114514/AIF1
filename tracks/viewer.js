@@ -1,0 +1,596 @@
+import {shadowAtlas} from 'shadows'
+import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit} from 'motion'
+import * as T from 'three'
+import {GLTFLoader} from 'loader'
+import {OrbitControls} from 'orbit'
+import {RoomEnvironment} from 'room'
+
+const $=s=>document.querySelector(s)
+const V=T.Vector3,up=new V(0,1,0)
+const web=new T.WebGLRenderer({antialias:true,alpha:true})
+web.setPixelRatio(Math.min(2,devicePixelRatio))
+$('#scene').append(web.domElement)
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(),ctrl=new OrbitControls(cam,web.domElement)
+ctrl.maxPolarAngle=1.51
+ctrl.minDistance=6
+ctrl.zoomToCursor=true
+const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
+scene.environment=env.fromScene(room,.05).texture
+env.dispose();room.dispose()
+scene.environmentIntensity=.57
+const sun=new T.DirectionalLight(0xfff5dc,2.1)
+sun.position.set(180,380,260)
+web.shadowMap.enabled=true
+web.shadowMap.type=T.PCFShadowMap
+sun.castShadow=true
+sun.shadow.mapSize.set(2048,2048)
+sun.shadow.bias=-.00018
+sun.shadow.normalBias=.042
+Object.assign(sun.shadow.camera,{near:.5,far:500,left:-105,right:105,top:105,bottom:-105})
+sun.shadow.camera.updateProjectionMatrix()
+const sunlight=sun.position.clone().normalize()
+function lightView(s){
+  if(mode==='map')return
+  atlas.prepare(circuit,s,sunlight,split)
+  const center=mode==='chase'?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target
+  sun.position.copy(center).addScaledVector(sunlight,240)
+  sun.target.position.copy(center)
+}
+scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.64))
+const atlas=shadowAtlas(web)
+const loader=new GLTFLoader(),cache=new Map()
+const colors=['#ff674f','#53c7ff','#ffd254']
+const ids=['shanghai','monaco','barcelona','miami']
+const skin=['04-gemini','06-gpt','03-claude']
+const fleet=await Promise.all(skin.map(async name=>{
+  const car=(await loader.parseAsync(await unpack(name),'')).scene
+  car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
+  const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
+  contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
+  car.add(contact)
+  return car
+}))
+let circuit,track,replay,mode='map',playing=false,now=0,duration=0,request=0,last=0,dirty=true
+const live=document.body.dataset.live==='1',pressed=new Set()
+const pads=[],startHeld=[]
+const orders=[0,0],compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff'}
+const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎'}
+const corners=['FL','FR','RL','RR'].map(name=>{
+  const cell=document.createElement('div')
+  cell.innerHTML=name+'<strong></strong><span></span><i></i>'
+  $('#wheels').append(cell)
+  return cell
+})
+let padWarning='',lastHelp=''
+let humans=0,pending=false,finished=false,split=false,nextTick=0
+async function post(path,data){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  if(!r.ok)throw Error('local referee '+r.status)
+  return r.json()
+}
+function keys(i){
+  const names=i===0?['KeyW','KeyS','KeyA','KeyD','ShiftLeft']:['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftRight']
+  const [gas,brake,left,right,boost]=names.map(code=>pressed.has(code))
+  const pad=pads[i]
+  if(!pad)return {gas,brake,left,right,boost}
+  const value=j=>pad.buttons[j]?.value||0
+  const dead=(v,d)=>Math.min(1,Math.max(0,(v-d)/(1-d)))
+  const x=pad.axes[0]||0
+  return {gas:gas?1:dead(value(7),.04), brake:brake?1:dead(value(6),.04),
+          left:left||value(14)>.5?1:dead(-x,.14),right:right||value(15)>.5?1:dead(x,.14),
+          boost:boost||value(0)>.5}
+}
+function disconnect(index){
+  const slot=pads.findIndex(p=>p?.index===index)
+  if(slot<0)return
+  pads[slot]=null;startHeld[slot]=false
+  padWarning='P'+(slot+1)+' 手柄已断开，可用键盘继续'
+  pressed.clear();setPlay(false)
+}
+function pollPads(){
+  if(!humans||finished)return
+  let found=[]
+  try{found=Array.from(navigator.getGamepads?.()||[]).filter(p=>p&&p.connected)}catch{}
+  const standard=found.filter(p=>p.mapping==='standard')
+  // 保留座位分配，拔出 P1 时不移动 P2。 Preserve the other player's slot on disconnect.
+  for(const p of pads)if(p&&!standard.some(q=>q.index===p.index))disconnect(p.index)
+  for(const pad of standard){
+    let slot=pads.findIndex(p=>p?.index===pad.index)
+    if(slot===-1){
+      slot=Array.from({length:humans},(_,i)=>i).find(i=>!pads[i])
+      if(slot===undefined)continue
+      padWarning=''
+    }
+    pads[slot]=pad
+    const start=!!pad.buttons[9]?.pressed
+    if(start&&!startHeld[slot]&&!document.hidden&&document.hasFocus()&&(playing||!pending))$('#play').click()
+    startHeld[slot]=start
+  }
+  let help=split?'P1　WASD + 左 Shift　　P2　方向键 + 右 Shift':'W 加速　S 刹车　A / D 走线　左 Shift 增压　·　手柄按任意键连接'
+  if(pads.some(Boolean)){
+    const seats=pads.map((p,i)=>p?'P'+(i+1):'').filter(Boolean)
+    help=seats.join(' / ')+' 手柄　左杆走线　RT 油门　LT 刹车　A / × 增压　Start 发车或暂停'
+  }else if(found.length)help='手柄未识别为标准布局，请切至标准模式或使用键盘'
+  if(padWarning)help=padWarning
+  if(replay?.header.mode)help+=split?'　换胎 1–4 / 7–0':'　1 软　2 中　3 硬　4 取消'
+  if(help!==lastHelp){$('#keys').textContent=help;lastHelp=help}
+}
+function connectionError(e){
+  setPlay(false)
+  $('#status').hidden=false
+  $('#status').textContent='裁判连接中断，请检查本地比赛窗口并刷新网页。'
+  console.error(e)
+}
+async function startLive(id){
+  if(pending)return
+  pending=true
+  try{
+    setPlay(false)
+    const match=await post(id?'/start':'/session',id?{track:id}:{})
+    humans=match.humans;finished=!!match.done
+    padWarning='';lastHelp=''
+    split=humans===2
+    document.body.classList.add('live')
+    document.body.classList.toggle('split',split)
+    $('#keys').textContent=split?'P1　WASD + 左 Shift　　　 P2　方向键 + 右 Shift':'W 加速　S 刹车　A / D 走线　左 Shift 增压'
+    if(!humans)$('#keys').textContent='AI 实时赛'
+    mode=humans?'chase':'map'
+    await choose(match.header.track,match)
+    now=duration
+    dirty=true
+  }finally{pending=false}
+}
+async function tick(){
+  pending=true
+  try{
+    const inputs=Array.from({length:humans},(_,i)=>({...keys(i),pit:orders[i]}))
+    orders.fill(0)
+    const msg=await post('/tick',{turn:replay.frames.at(-1).turn,inputs})
+    if(replay.header.mode)recordStints(msg.frame)
+    if(replay.header.mode==='gp'&&replay.frames.length>300)replay.frames.splice(0,100)
+    replay.frames.push(msg.frame);duration=msg.frame.turn*replay.header.dt
+    finished=msg.done
+    if(finished){
+      setPlay(false);now=duration
+      const order=msg.score.map((v,i)=>i).sort((a,b)=>msg.score[b]-msg.score[a])
+      $('#keys').textContent='完赛顺序　'+order.map(i=>replay.names[i]+(msg.frame.cars[i].finish?' '+raceTime(msg.frame.cars[i]).toFixed(3)+'s'+penaltyLabel(msg.frame.cars[i]):msg.frame.cars[i].flag==='BLACK'?' DSQ':' DNF')).slice(0,4).join('　')
+    }
+    dirty=true
+  }catch(e){connectionError(e)}finally{pending=false}
+}
+const vehicles=[],dots=[]
+const group=new T.Group()
+scene.add(group)
+const map=$('#map'),ctx=map.getContext('2d'),mini=document.createElement('canvas')
+mini.width=map.width;mini.height=map.height
+let toMap
+function section(t,s){
+  return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
+}
+function pose(t,s,offset=0){
+  const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
+  const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
+  const k=j=>T.MathUtils.lerp(a[j],b[j],u-i)
+  const forward=new V(k(4),k(5),k(6)).normalize()
+  const left=up.clone().cross(forward).normalize()
+  const f=u-i,trackStep=t.length/n
+  const chord=f*(1-f),h=trackStep*chord
+  const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
+  return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
+}
+async function load(id){
+  const [data,glb]=await Promise.all([unpack(id+'.json'),unpack(id)])
+  const t=JSON.parse(new TextDecoder().decode(data))
+  const model=(await loader.parseAsync(glb,'')).scene
+  model.traverse(o=>{
+    if(!o.isMesh)return
+    o.receiveShadow=true
+    o.castShadow=!['Asphalt','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Rubber'].includes(o.material.name)
+    atlas.receive(o.material)
+  })
+  const ribbon=new T.Group(),box=new T.Box3(),parts=[[],[],[]]
+  const row=t.samples
+  for(const [i,a] of row.entries()){
+    const b=row[(i+1)%row.length],out=parts[section(t,a[0])]
+    const edge=(r,h)=>[r[1]+h*r[6],r[2]+1.1,r[3]-h*r[4]]
+    const w=t.id==='monaco'?5.7:8.1
+    out.push(...edge(a,-w),...edge(b,-w),...edge(b,w),...edge(a,-w),...edge(b,w),...edge(a,w))
+    box.expandByPoint(new V(a[1],a[2],a[3]))
+  }
+  parts.forEach((v,i)=>{
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(v,3))
+    const obj=new T.Mesh(geo,new T.MeshBasicMaterial({color:colors[i],side:T.DoubleSide,depthTest:false,depthWrite:false}))
+    obj.renderOrder=2;ribbon.add(obj)
+  })
+  const root=new T.Group()
+  root.add(model,ribbon)
+  const downloads=[glb,data].map((v,i)=>URL.createObjectURL(new Blob([v],{type:i?'application/json':'model/gltf-binary'})))
+  return {root,model,ribbon,t,box,downloads}
+}
+function updateMap(){
+  const c=mini.getContext('2d'),center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
+  const scale=Math.min(385/size.x,247/size.z)
+  toMap=v=>[220+(v.x-center.x)*scale,150+(v.z-center.z)*scale]
+  c.clearRect(0,0,440,300)
+  c.lineWidth=6;c.lineJoin='round';c.lineCap='round'
+  for(let i=0;i<3;i++){
+    c.beginPath()
+    for(const r of track.samples)if(section(track,r[0])===i)c.lineTo(...toMap(new V(r[1],r[2],r[3])))
+    c.strokeStyle=colors[i];c.stroke()
+  }
+}
+function setPlay(on){
+  if(on)padWarning=''
+  playing=on;last=performance.now()
+  $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
+}
+async function choose(id,custom){
+  const ticket=++request
+  setPlay(false)
+  $('#status').hidden=false
+  $('#status').textContent='正在装载赛道…'
+  const loading=cache.get(id)??load(id)
+  cache.delete(id);cache.set(id,loading)
+  const next=await loading
+  if(ticket!==request)return
+  if(circuit)scene.remove(circuit.root)
+  circuit=next;track=next.t;scene.add(circuit.root)
+  atlas.reset(circuit)
+  while(cache.size>2){
+    const [key,old]=cache.entries().next().value
+    cache.delete(key)
+    old.then(releaseCircuit,()=>{})
+  }
+  replay=custom||replays[id]
+  orders.fill(0)
+  document.body.classList.toggle('gp',!!replay.header.mode)
+  $('#strategy').hidden=!replay.header.mode
+  if(replay.header.mode){
+    replay.stints=replay.names.map(()=>[])
+    replay.frames.forEach(f=>recordStints(f))
+  }
+  circuit.model.getObjectByName('Checkpoint').visible=!!replay.header.checkpoints
+  now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
+  const which=ids.indexOf(id)
+  $('#round').textContent='AIF1   /   ROUND  0'+(which+1)
+  $('h1').textContent=track.cn
+  $('p').textContent=track.name
+  $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
+  $('#sectors').innerHTML=track.sectors.map((len,i)=>'<div class="row" style="--c:'+colors[i]+'">S'+(i+1)+'　'+(len/1000).toFixed(3)+' km</div>').join('')
+  document.querySelectorAll('[data-track]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.track===id))
+  for(const [i,key] of ['#save','#json'].entries()){
+    $(key).href=next.downloads[i];$(key).download=id+(i?'.json':'.glb')
+  }
+  for(const car of vehicles)car.stripes?.dispose()
+  for(const dot of dots){dot.geometry.dispose();dot.material.dispose()}
+  group.clear();vehicles.length=0;dots.length=0
+  $('#driver').replaceChildren()
+  replay.names.forEach((name,i)=>{
+    $('#driver').add(new Option(name,i))
+    const j=['Attack','Pace','Cruise'].indexOf(name)
+    const car=fleet[j<0?i%3:j].clone()
+    if(replay.header.mode){
+      car.stripes=new T.MeshBasicMaterial()
+      for(const pos of ['LF','RF','LR','RR']){
+        const wheel=car.getObjectByName('WHEEL_'+pos)
+        for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
+      }
+    }
+    rig(car)
+    vehicles.push(car)
+    const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
+    dot.renderOrder=4+i
+    dots.push(dot)
+    group.add(dot,car)
+  })
+  $('#driver').selectedIndex=live?0:Math.max(0,replay.names.indexOf('Attack'))
+  const clips=live?[]:highlights(replay),jump=$('#clips')
+  jump.hidden=!clips.length
+  jump.replaceChildren(new Option('精彩片段',''),...clips.map((clip,j)=>new Option(clip.label,j)))
+  jump.onchange=()=>{
+    if(!jump.value)return
+    const clip=clips[+jump.value]
+    $('#driver').selectedIndex=clip.seat
+    $('#rate').value='1×'
+    now=clip.at
+    jump.value=''
+    view('chase');setPlay(true)
+  }
+  $('#labels').replaceChildren()
+  for(const [i,label] of ['起点','S2','S3'].entries()){
+    const el=document.createElement('span')
+    el.textContent=label;el.style.background=i?colors[i]:'#fff'
+    $('#labels').append(el)
+  }
+  updateMap();view(mode)
+  $('#status').hidden=true
+  document.body.dataset.track=id
+}
+function view(key){
+  if(!track)return
+  mode=key
+  const W=innerWidth,H=innerHeight,chase=mode==='chase',top=mode==='map'
+  document.body.classList.toggle('chase',chase)
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
+  ctrl.enabled=!chase
+  web.setSize(W,H);cam.aspect=W/H/(split?2:1);cam.clearViewOffset()
+  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:61):32
+  cam.updateProjectionMatrix()
+  scene.background=chase?new T.Color(0xc6dff6):null
+  scene.fog=chase?new T.Fog(0xc6dff6,210,1350):null
+  circuit.ribbon.visible=top
+  circuit.model.visible=!top
+  const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
+  if(!chase){
+    const wide=W>950&&H>600,small=!wide&&H>600
+    const gpMap=top&&!!replay.header.mode
+    const freeW=wide?(gpMap?Math.max(W*.35,W-740):W*.625):W*.9
+    const freeH=H-(wide?248:small?(gpMap?540:410):148)
+    const span=Math.max(size.x/freeW,(top?size.z:size.z*.71)/Math.max(freeH,H*.32))
+    const range=span*H/(2*Math.tan(cam.fov*Math.PI/360))*(top?1.04:1.2)
+    cam.setViewOffset(W,H,wide&&!gpMap?-W*.133:0,small?(gpMap?16:-65):0,W,H)
+    ctrl.maxDistance=range*2.5
+    if(top){
+      ctrl.target.copy(center)
+      cam.position.copy(center).addScaledVector(new V(0,1,.06).normalize(),range)
+    }else{
+      const start=pose(track,-14)
+      ctrl.target.copy(start.p)
+      const zoom=small?1.55:1
+      cam.position.copy(start.p).addScaledVector(start.forward,-71*zoom).addScaledVector(start.left,44*zoom).addScaledVector(up,57*zoom)
+    }
+    ctrl.update()
+  }
+  document.body.dataset.mode=key;dirty=true
+}
+const reasons={missed_gate:'漏门',rear_end:'追尾',obstruction:'停车阻塞',squeeze:'持续挤压',recovery_timeout:'挪车超时',tyre_rule:'未使用两种配方'}
+function recordStints(frame){
+  if(!frame.turn)return
+  frame.cars.forEach((c,i)=>{
+    const last=replay.stints[i].at(-1)
+    if(!last||last.stops!==c.stops)replay.stints[i].push({turn:frame.turn,compound:c.compound,stops:c.stops})
+  })
+}
+function showStrategy(c,focus,turn){
+  const t=c.tyres,shade=compoundColor[c.compound]
+  $('#lap').textContent='LAP '+c.lap+' / '+replay.header.laps
+  $('#compound').textContent=tyreName[c.compound]+' · '+c.age+' 圈'
+  $('#compound').style.color=shade
+  corners.forEach((cell,i)=>{
+    const pct=Math.round(100*t.life[i])+'%'
+    cell.children[0].textContent=pct
+    cell.children[1].textContent=Math.round(t.temperature[i])+'°'
+    cell.style.setProperty('--life',pct)
+    cell.style.setProperty('--color',t.life[i]<.2?'#ff5959':shade)
+  })
+  const list=replay.stints[focus].filter(s=>s.turn<=turn)
+  $('#stints').replaceChildren(...list.map((s,i)=>{
+    const el=document.createElement('span')
+    el.textContent=s.compound[0]
+    el.style.flex=(list[i+1]?.turn??turn+1)-s.turn
+    el.style.setProperty('--compound',compoundColor[s.compound])
+    return el
+  }))
+  const state={IN:'进站',SERVICE:'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
+  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':c.flag==='BLACK'?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+}
+function raceTime(c){
+  const raw=c.classified?c.lap_start:c.finish
+  return raw==null?null:Math.round((raw+(c.penalty_s||0))*1e6)/1e6
+}
+function penaltyLabel(c){
+  return c.penalty_s?' (罚+'+c.penalty_s+'s)':''
+}
+function flags(idx,focus){
+  const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
+  const signal=$('#signal'),penalty=$('#penalty')
+  signal.hidden=penalty.hidden=true
+  if(!control)return
+  const name=i=>replay.names[i]?.slice(0,12)
+  if(control.vsc){
+    const list=control.incidents
+    const r=list.find(r=>r.seat===focus)||list[0]
+    const who=r?name(r.seat)+(list.length>1?' 等'+list.length+'车':'')+' 挪车 '+(r.ticks*replay.header.dt).toFixed(1)+' s':'保持车序'
+    signal.textContent='黄旗 VSC　'+Math.round(control.speed_limit*3.6)+' km/h　禁止超车　'+who
+    signal.className='yellow'
+    signal.hidden=false
+  }else if(prior.control?.vsc){
+    signal.textContent='绿旗　恢复比赛'
+    signal.className=''
+    signal.hidden=false
+  }
+  const alerts=cars.map((c,i)=>i).filter(i=>{
+    const c=cars[i],p=prior.cars[i]
+    return c.flag==='BLACK'?p.flag!=='BLACK'||i===focus||i<humans:c.strikes>p.strikes
+  })
+  if(alerts.length){
+    penalty.textContent=alerts.slice(0,2).map(i=>{
+      const c=cars[i]
+      return name(i)+'　'+(c.flag==='BLACK'?'黑旗退赛':'黑白旗 '+c.strikes+'/3')+' · '+reasons[c.reason]+penaltyLabel(c)
+    }).join('　')
+    penalty.className=alerts.some(i=>cars[i].flag==='BLACK')?'penalty black':'penalty'
+    penalty.hidden=false
+  }
+}
+function render(){
+  const tick=now/replay.header.dt
+  let lo=0,hi=replay.frames.length
+  while(hi-lo>1){
+    const mid=(lo+hi)>>1
+    if(replay.frames[mid].turn<=tick+1e-7)lo=mid
+    else hi=mid
+  }
+  const idx=lo,from=replay.frames[idx].turn
+  const pos=idx+(tick-from)/((replay.frames[idx+1]?.turn-from)||1)
+  const a=replay.frames[idx].cars,b=(replay.frames[idx+1]||replay.frames[idx]).cars
+  const focus=$('#driver').selectedIndex
+  flags(idx,focus)
+  const checkpoints=replay.header.checkpoints
+  const atEnd=live?finished:idx===replay.frames.length-1
+  const gp=!!replay.header.mode
+  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
+  const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
+  $('#board').textContent=ranking.map(i=>rank(i)+'  '+replay.names[i].slice(0,14)+'  '+(a[i].flag==='BLACK'?'DSQ':a[i].finish?raceTime(a[i]).toFixed(3)+'s':atEnd?'DNF '+progress(a[i]).toFixed(1)+' m':Math.floor(a[i].s)+' m')+penaltyLabel(a[i])).join('\n')
+  if(gp){
+    showStrategy(a[focus],focus,from)
+    const leader=a[ranking[0]]
+    $('#board').textContent='POS  DRIVER       TYRE  PIT    '+(atEnd?'GAP':'LAP')+'\n'+ranking.map(i=>{
+      const c=a[i],name=replay.names[i].slice(0,11).padEnd(12)
+      const lost=leader.completed-c.completed
+      const finish=lost>0?'+'+lost+' LAP':i===ranking[0]?raceTime(c)?.toFixed(2):'+'+(raceTime(c)-raceTime(leader)).toFixed(2)
+      const state=c.flag==='BLACK'?'DSQ':atEnd&&!c.classified?'NC':c.finish?finish:atEnd?'DNF':c.lane==='TRACK'?'L'+c.lap:c.lane
+      return String(rank(i)).padStart(2)+'   '+name+c.compound[0]+String(c.age).padStart(2)+'    '+c.stops+'    '+state+penaltyLabel(c)
+    }).join('\n')
+  }
+  const views=[]
+  ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
+  for(const [i,car] of vehicles.entries()){
+    const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
+    if(car.stripes)car.stripes.color.set(compoundColor[a[i].compound])
+    const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
+    const state=motion(a[i],b[i],seconds,pos-idx)
+    const {s,left}=state,point=pose(track,s,left),p=point.p
+    const yaw=place(car,point,state)
+    const chosen=i===focus
+    car.visible=a[i].flag!=='BLACK'&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
+    const dot=dots[i];dot.visible=a[i].flag!=='BLACK'&&mode==='map'&&(chosen||!a[i].finish)
+    dot.position.copy(p).y+=3
+    dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
+    dot.material.color.setHex(chosen?0xffffff:0x14161d)
+    dot.renderOrder=chosen?40:6
+    if(mode==='chase'&&(split?i<2:chosen)){
+      views.push(chaseView(pose,track,point,state,yaw))
+    }
+    const power=powerStatus(a[i])
+    const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
+    const speed=Math.round(k('v')*3.6)
+    const local=s-(a[i].completed||0)*track.length
+    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
+    const gate=checkpoints?.[a[i].passed]
+    const missed=a[i].misses>replay.frames[Math.max(0,idx-10)].cars[i].misses
+    const label=gate?'T'+gate.turn+' '+({entry:'入弯',apex:'弯心',exit:'出弯'})[gate.phase]+'　'+Math.max(0,Math.ceil(gate.s-local))+' m':'全部通过'
+    const cp=checkpoints?(missed&&gate?'漏门，向内回正再过门':label)+'　'+a[i].passed+'/'+checkpoints.length:''
+    if(i<humans){
+      const ds=track.length/track.samples.length
+      let advisory=96
+      for(let d=0;d<250;d+=ds){
+        const at=Math.floor((s+d+track.length)%track.length/ds)
+        const curve=Math.abs(track.samples[at][8])
+        const limit2=power?19.6/Math.max(curve-.0036,.0001):29/Math.max(curve,.001)
+        advisory=Math.min(advisory,Math.sqrt(limit2+46*Math.max(0,d-18)))
+      }
+      const braking=k('v')>advisory+.3&&!a[i].finish
+      const el=$(split?'#dash'+i:'#hud')
+      el.style.borderColor=braking?'#ff674f':'#dcff57'
+      el.dataset.brake=braking?'1':'0'
+    }
+    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+'\n'+cp
+    if(chosen){
+      $('#speed').textContent=Math.round(k('v')*3.6)
+      $('#energy').hidden=!power
+      if(power){
+        $('#energy span').textContent=power.text
+        $('#energy strong').textContent='ERS '+power.percent+'%'
+        $('#energy').style.setProperty('--fill',power.percent+'%')
+        $('#energy').style.setProperty('--energy',power.color)
+      }
+      $('#distance').textContent=info
+      $('#checkpoint').textContent=cp
+      $('#checkpoint').style.color=missed?'#ff826a':'#dcff57'
+      if(gate){
+        ctx.beginPath();ctx.arc(...toMap(pose(track,gate.s).p),9,0,Math.PI*2)
+        ctx.fillStyle='#dcff57';ctx.fill()
+      }
+      ctx.beginPath();ctx.arc(...toMap(p),11,0,Math.PI*2);ctx.fillStyle='white';ctx.fill()
+    }
+  }
+  if(views.length){
+    const width=innerWidth/views.length
+    web.setScissorTest(split)
+    views.forEach(([eye,target,s],i)=>{
+      cam.position.copy(eye);cam.lookAt(target)
+      web.setViewport(width*i,0,width,innerHeight)
+      web.setScissor(width*i,0,width,innerHeight)
+      lightView(s);web.render(scene,cam)
+    })
+    web.setScissorTest(false);web.setViewport(0,0,innerWidth,innerHeight)
+  }else {lightView();web.render(scene,cam)}
+  const gates=[0,track.sectors[0],track.sectors[0]+track.sectors[1]]
+  for(const [i,el] of [...$('#labels').children].entries()){
+    const p=pose(track,gates[i]).p.project(cam)
+    el.hidden=mode!=='map'||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1
+    el.style.left=(p.x+1)*innerWidth/2+'px'
+    el.style.top=(1-p.y)*innerHeight/2-21+'px'
+  }
+  $('time').textContent=Math.floor(now/60)+':'+(now%60).toFixed(1).padStart(4,'0')
+  $('#seek').value=now
+}
+function loop(t){
+  if(live)pollPads()
+  if(playing&&live){
+    if(!pending&&t>=nextTick){
+      nextTick=t+replay.header.dt*1000
+      tick()
+    }
+    now=Math.min(duration,now+Math.max(0,t-last)*.001)
+    last=t;dirty=true
+  }else if(playing){
+    now=Math.min(duration,now+Math.max(0,t-last)*.001*parseFloat($('#rate').value))
+    last=t
+    if(now>=duration)setPlay(false)
+    dirty=true
+  }
+  if(dirty){render();dirty=false}
+  requestAnimationFrame(loop)
+}
+ctrl.addEventListener('change',()=>dirty=true)
+$('#seek').oninput=e=>{setPlay(false);now=Math.abs(+e.target.value-duration)<1e-7?duration:+e.target.value;dirty=true}
+$('#driver').onchange=()=>{view('chase')}
+$('#play').onclick=()=>{if(live&&finished)return;if(!live&&now>=duration)now=0;setPlay(!playing)}
+document.querySelectorAll('button[data-track]').forEach(b=>b.onclick=()=>live?restart(b.dataset.track):choose(b.dataset.track))
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
+web.domElement.ondblclick=()=>view(mode)
+window.onresize=()=>view(mode)
+$('label').onkeydown=e=>{if(e.key==='Enter')$('#load').click()}
+$('#load').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  try{
+    const stream=file.name.endsWith('.gz')?file.stream().pipeThrough(new DecompressionStream('gzip')):file.stream()
+    const r=await new Response(stream).json()
+    if(r.stride===0){alert('这是天梯动作记录。请先用 verify.py --expand 导出观赛回放。');return}
+    if(r.header.format!=='AIF1/1'||!ids.includes(r.header.track)||r.header.dt!==.1||
+      !Array.isArray(r.names)||!r.names.length||r.names.length>22||!r.names.every(n=>typeof n==='string')||
+      !Array.isArray(r.frames)||!r.frames.length||!r.frames.every(f=>Array.isArray(f.cars)&&f.cars.length===r.names.length&&
+      f.cars.every(c=>[c.s,c.left,c.v].every(Number.isFinite))))throw Error('format')
+    await choose(r.header.track,r)
+  }catch{alert('无法读取该文件。请选择 AIF1 裁判生成的 JSON 或 JSON.GZ 回放。')}
+  e.target.value=''
+}
+async function restart(id){
+  if(!track)return
+  setPlay(false)
+  while(pending)await new Promise(r=>setTimeout(r,20))
+  await startLive(id).catch(connectionError)
+}
+if(live){
+  window.addEventListener('gamepaddisconnected',e=>disconnect(e.gamepad.index))
+  $('#restart').onclick=()=>restart(track.id)
+  window.addEventListener('keydown',e=>{
+    if(humans&&replay?.header.mode&&!e.repeat){
+      const n=['Digit1','Digit2','Digit3','Digit4','Digit7','Digit8','Digit9','Digit0'].indexOf(e.code)
+      if(n>=0&&n<humans*4)orders[Math.floor(n/4)]=n%4+1
+    }
+    if(e.code==='Space'){e.preventDefault();if(!e.repeat)$('#play').click();return}
+    if(humans&&/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)){
+      e.preventDefault()
+      pressed.add(e.code)
+    }
+  })
+  window.addEventListener('keyup',e=>pressed.delete(e.code))
+  window.addEventListener('blur',()=>{pressed.clear();setPlay(false)})
+  await startLive()
+}else await choose('shanghai')
+requestAnimationFrame(loop)

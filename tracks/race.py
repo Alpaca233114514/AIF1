@@ -1,0 +1,257 @@
+"""Local match CLI and optional keyboard bridge for the web viewer."""
+import argparse
+import gzip
+import json
+import sys
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from arena import core
+from game import DT, Game, IDS, ROOT, carry_over
+from constructor import load_grid
+from grand_prix import race_class
+from dynamics import brake_limit, clamp
+from functools import partial
+
+RUNS = ROOT / "runs"
+
+
+def keyboard(car, keys):
+    speed = car["v"]
+    if keys["brake"]:
+        v = max(0, speed-(brake_limit(speed)+.001*speed**2)*DT*keys["brake"])
+    elif keys["gas"]:
+        v = min(96, speed+DT*(12-.00095*speed**2+4*keys["boost"])*keys["gas"])
+        if keys["gas"] == 1:
+            v = 96
+    else:
+        v = max(0, speed-.3)
+    reach = min(1.5,.4+.055*speed)
+    left = clamp(car["left"]+reach*(keys["left"]-keys["right"]),-9.,9.)
+    return dict(v=v, left=left, boost=int(keys["boost"]))
+
+
+def save(replay):
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    RUNS.mkdir(exist_ok=True)
+    path = RUNS / f'{stamp}-{replay["header"]["track"]}.json.gz'
+    with gzip.open(path, "xt", encoding="utf-8") as f:
+        json.dump(replay, f, ensure_ascii=False, separators=(",", ":"))
+    return path
+
+
+class Live:
+    def __init__(self, commands, names, humans, seed, designs=None,mode="sprint"):
+        self.mode = mode
+        self.designs = designs
+        self.commands, self.names, self.humans = commands, names, humans
+        self.bots = []
+        self.reset(seed)
+
+    def close(self):
+        for bot in self.bots:
+            bot.close()
+        self.bots.clear()
+
+    def reset(self, seed):
+        self.close()
+        self.game = race_class(self.mode)(len(self.names), seed, self.designs)
+        self.replay = dict(header=self.game.header(), names=self.names, frames=[self.game.frame()])
+        if self.mode=="gp":
+            self.replay.update(actions=[],stride=10)
+        return dict(**self.replay, humans=self.humans)
+
+    def tick(self, inputs):
+        g = self.game
+        if g.done:
+            raise ValueError("finished")
+        if len(inputs) != self.humans or not all(isinstance(k, dict) and type(k.get("boost")) is bool and
+                all(isinstance(k.get(a), (float, int)) and 0 <= k[a] <= 1
+                    for a in ("gas", "brake", "left", "right")) for k in inputs):
+            raise ValueError("bad controls")
+        orders = {i: keyboard(g.cars[i], keys) for i, keys in enumerate(inputs)}
+        for i,cmd in orders.items():
+            c = g.cars[i]
+            # 在路缘预留消除横向惯性的距离。 Reserve room to settle lateral velocity at the kerb.
+            p = g.index(c["s"])
+            edge = min(g.rows[(p+j)%len(g.rows)][7] for j in range(0,31,5))-1.45
+            drift = c["lateral_v"]*abs(c["lateral_v"])/20
+            cmd["left"] = clamp(cmd["left"],-edge-min(0.,drift),edge-max(0.,drift))
+        if g.multi:
+            for i,k in enumerate(inputs):
+                if type(k.get("pit",0))!=int or not 0<=k.get("pit",0)<=4:
+                    raise ValueError("bad tyre request")
+                orders[i]["pit"] = k.get("pit",0)
+                if g.cars[i]["lane"]!="TRACK":
+                    orders[i]["left"] = 0.
+        # 等玩家发车再启动 AI。 Keep the pre-race pause outside the startup deadline.
+        if not g.turn:
+            for cmd, name in zip(self.commands, self.names[self.humans:]):
+                self.bots.append(core.Bot(cmd, name, getattr(g,"match_ms",None)))
+        frame = core.play_turn(g, self.bots, orders, self.humans)
+        if self.mode=="gp":
+            self.replay["actions"].append(frame["actions"])
+            if g.done or not g.turn%10:
+                self.replay["frames"].append(frame)
+            self.last_frame = frame
+        else:
+            self.replay["frames"].append(frame)
+        out = dict(frame=frame, done=g.done)
+        if g.done:
+            for bot in self.bots:
+                bot.close()
+            self.replay["result"] = core.replay_result(dict(
+                **g.result(), names=self.names, bots=[b.report() for b in self.bots],
+                limits=core.budget.policy(live=True,mode=self.mode)))
+            out["file"] = save(self.replay).name
+            out["score"] = self.replay["result"]["score"]
+            self.bots.clear()
+        return out
+
+
+def serve(live, port, html, auto_open):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, data, mime="application/json"):
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path != "/" or self.headers.get("Host") != host:
+                return self.send_error(404)
+            self.reply(html.read_bytes().replace(b"<body>", b'<body data-live="1">', 1), "text/html; charset=utf-8")
+
+        def do_POST(self):
+            if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://"+host
+                    or self.headers.get("Content-Type") != "application/json"):
+                return self.send_error(403)
+            try:
+                size = int(self.headers["Content-Length"])
+                if not 0 < size <= 2048:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(size))
+                if self.path == "/session":
+                    out = dict(**live.replay, humans=live.humans, done=live.game.done)
+                    if live.mode=="gp":
+                        out.pop("actions")
+                        if live.game.turn%10 and not live.game.done:
+                            out["frames"] = [*out["frames"],live.last_frame]
+                elif self.path == "/start":
+                    out = live.reset(IDS.index(data["track"]))
+                elif self.path == "/tick" and data["turn"] == live.game.turn:
+                    out = live.tick(data["inputs"])
+                else:
+                    return self.send_error(409)
+            except (ValueError, TypeError, KeyError):
+                return self.send_error(400)
+            self.reply(json.dumps(out, separators=(",", ":")).encode())
+
+    with HTTPServer(("127.0.0.1", port), Handler) as server:
+        host = f"127.0.0.1:{server.server_port}"
+        print("http://"+host+"/", flush=True)
+        if auto_open:
+            webbrowser.open("http://"+host+"/")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+def qualify(commands, names, seed, designs):
+    results = []
+    for i, design in enumerate(designs):
+        result, replay = core.run_match(partial(Game, designs=[design]), [commands[i]], [names[i]], seed)
+        path = save(replay)
+        car = result["stats"]["cars"][0]
+        bot = result["bots"][0]
+        if result["match_wall_exceeded"] or bot["dead"] or bot["faults"] or car["finish"] is None:
+            raise RuntimeError(f"排位未有效完赛，请检查 {path}")
+        results.append(dict(entry=i, driver=names[i], car=design["car_name"], finish=car["finish"],
+                            carry=carry_over(car), replay=str(path)))
+    return sorted(results, key=lambda r:r["finish"])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--track", choices=IDS, default=IDS[0])
+    parser.add_argument("--mode",choices=["sprint","short","gp"],default="sprint")
+    entries = parser.add_mutually_exclusive_group()
+    entries.add_argument("--car", type=Path, action="append", help="one design per seat, humans first")
+    entries.add_argument("--team", action="append", help="frozen team entry per seat")
+    parser.add_argument("--db", type=Path, help="constructor ledger for --team")
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--weekend", action="store_true", help="solo qualifying then hot-start sprint")
+    parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-browser", action="store_true")
+    viewer = ROOT.parent/"AIF1-Racing.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Penalties.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Tracks-12L.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Tracks-GP.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Tracks-VSC.html"
+    parser.add_argument("--viewer", type=Path, default=viewer if viewer.is_file() else ROOT.parent/"AIF1-Tracks.html")
+    parser.add_argument("players", nargs="*", type=Path)
+    args = parser.parse_args()
+    if args.db and not args.team:
+        parser.error("--db requires --team")
+    drivers = args.players
+    if not drivers and args.humans < 2:
+        drivers = [ROOT/"drivers"/"pace.py"]
+        if not args.humans:
+            drivers.append(ROOT/"drivers"/"attack.py")
+    if not 1 <= len(drivers)+args.humans <= 22:
+        parser.error("expected 1 to 22 seats")
+    if not all(p.is_file() for p in drivers):
+        parser.error("driver file missing")
+    try:
+        designs = load_grid(args.car, len(drivers)+args.humans)
+        if args.team:
+            from workshop import frozen_grid
+            designs = frozen_grid(args.team, len(drivers)+args.humans, args.track, args.db)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    if args.weekend and (args.live or args.humans or not designs):
+        parser.error("--weekend requires AI drivers and --car or --team entries")
+    commands = [core.command_for(p.resolve(), RUNS/"build") for p in drivers]
+    names = [f"P{i+1}" for i in range(args.humans)] + [p.stem for p in drivers]
+    seed = IDS.index(args.track)
+    if args.live or args.humans:
+        if not args.viewer.is_file():
+            parser.error(f"找不到观赛文件 {args.viewer}。在源码根目录运行 npm run build:race，或用 --viewer 指定已有 HTML")
+        live = Live(commands, names, args.humans, seed, designs,args.mode)
+        try:
+            serve(live, args.port, args.viewer, not args.no_browser)
+        finally:
+            live.close()
+    else:
+        grid, carry = None, None
+        if args.weekend:
+            grid = qualify(commands, names, seed, designs)
+            order = [r["entry"] for r in grid]
+            commands = [commands[i] for i in order]
+            names = [names[i] for i in order]
+            designs = [designs[i] for i in order]
+            carry = [r["carry"] for r in grid]
+        result, replay = core.run_match(partial(race_class(args.mode), designs=designs, carry=carry), commands, names, seed)
+        if grid:
+            result["qualifying"] = grid
+        result["replay"] = str(save(replay))
+        print(json.dumps(result, ensure_ascii=True))
+        if result["match_wall_exceeded"] or any(b["dead"] or b["faults"] for b in result["bots"]):
+            sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

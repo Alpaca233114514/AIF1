@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIF1 · 五站赛道 HD</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10141b;color:#f6f8fb;font:14px Arial,"Microsoft YaHei",sans-serif;overflow:hidden;--lime:#dcff57;--muted:#a4adbd;--line:#ffffff22;--pad:clamp(18px,3.5vw,68px)}
+#scene,#labels{position:fixed;inset:0}#scene{background:radial-gradient(ellipse at 65% 45%,#283341,#10151c 73%)}
+#scene:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:46px 46px;pointer-events:none}
+#scene canvas{display:block;position:relative;cursor:grab}#labels{pointer-events:none}
+#labels span{position:absolute;transform:translate(-50%,-50%);font:bold 12px monospace;color:#12171f;padding:4px 7px;border:1px solid #13171e;border-radius:4px}
+header,nav,.actions,footer,.group,.row,section{display:flex;align-items:center}
+header,footer{position:fixed;left:0;right:0;justify-content:space-between;padding:0 var(--pad);background:#10141be8;backdrop-filter:blur(12px)}
+header{top:0;height:78px;border-bottom:1px solid var(--line)}
+strong{font:italic 1000 29px Arial;letter-spacing:-2px}strong i{color:var(--lime)}
+button,a,label,select{appearance:none;font:inherit;font-weight:bold;background:none;color:inherit;cursor:pointer;white-space:nowrap;border:none;padding:10px 14px;text-decoration:none;border-radius:6px}
+button:hover,a:hover,label:hover,select:hover{background:#ffffff16}
+nav{gap:16px;height:100%}nav button{border-radius:0;color:#b8bfcb;height:100%;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--lime);color:var(--lime)}
+.actions{gap:8px}.actions>*{border:1px solid #ffffff30}
+article{position:fixed;top:23%;left:var(--pad);pointer-events:none;max-width:28vw}
+small{font:bold 12px monospace;color:var(--lime);letter-spacing:2px}
+h1{font-size:clamp(32px,4.5vw,88px);letter-spacing:-.055em;margin:14px 0 2px;line-height:1.2}
+p{font-size:clamp(13px,1.22vw,21px);color:var(--muted);margin:6px 0 30px}
+section{gap:34px;margin-bottom:30px}b{font:600 31px Arial;letter-spacing:-1px}em{font:13px Arial;color:var(--muted);margin-left:5px}
+.row{gap:14px;font:15px monospace;margin:13px 0;color:#bac6d8}.row:before{content:"";width:22px;height:4px;background:var(--c)}
+#status{position:fixed;top:48%;left:50%;transform:translate(-50%,-50%);background:#111925;padding:16px;border-radius:6px;z-index:2}
+footer{bottom:0;height:88px;border-top:1px solid var(--line);gap:24px}
+.group{gap:5px}.modes{background:#ffffff0d;padding:4px;border-radius:9px}
+.modes button[aria-pressed=true]{background:#414953}
+#play{background:var(--lime);color:#10141b;min-width:80px}
+input[type=range]{flex:1;min-width:60px;accent-color:var(--lime);cursor:pointer}
+time{font:14px monospace}select{background:#242c36;padding:10px}
+#hud{position:fixed;bottom:118px;left:var(--pad);background:#10141bde;border-left:4px solid var(--lime);padding:15px 24px}
+body[data-mode=model] article,body[data-mode=model] #hint{background:#10141bea;padding:18px 22px;border-radius:10px}
+body[data-mode=model] #hint{padding:7px 12px}
+#hud b{font-size:44px}#hud div{font:15px monospace;color:#c9d5e3;margin-top:3px}
+#map{position:fixed;top:99px;right:var(--pad);width:220px;background:#10141bc9;border-radius:10px}
+body:not(.chase) :is(#hud,#map),body.chase :is(article,#labels){display:none}
+#hint{position:fixed;right:var(--pad);bottom:106px;color:var(--muted);font-size:13px;pointer-events:none}body.chase #hint{display:none}
+@media(max-width:950px){nav{gap:0}header{height:104px;flex-wrap:wrap;padding-top:6px}nav{order:3;width:100%;justify-content:space-between;height:45px}
+button,a,label,select{padding:9px}footer{flex-wrap:wrap;gap:7px;height:108px;align-content:center}time{font-size:12px}#hint{display:none}article{top:124px;max-width:92vw}h1{font-size:32px;display:inline-block;margin:2px 10px 5px 0}p{display:inline;font-size:13px}small{display:block;font-size:10px}section{gap:15px;margin-bottom:4px}b{font-size:19px}.row{display:inline-flex;gap:4px;font-size:12px;margin:3px 7px 2px 0}.row:before{width:10px}#map{width:130px;top:119px}#hud{bottom:122px;padding:7px 12px}#hud b{font-size:27px}.modes{order:5}#driver{order:6}#rate{order:7}#play{min-width:62px}}
+@media(max-height:600px){article{display:none}header{height:55px;flex-wrap:nowrap}nav{order:0;width:auto}footer{height:55px;flex-wrap:nowrap}#hud{bottom:65px}#map{top:62px}#hint{display:none}.actions{display:none}}
+#board{position:fixed;left:var(--pad);top:94px;min-width:170px;background:#10141be3;padding:10px 14px;border-radius:8px;font:14px/1.8 monospace;white-space:pre;max-height:42vh;overflow:auto}
+body:not(.chase) #board,body.split :is(#map,#board,#hud),body.live :is(#seek,#rate,.actions),body.split :is(.modes,#driver),#keys,#restart,.dash{display:none}
+body.live :is(#keys,#restart){display:block}#keys{color:#ccd6e2}#restart{background:#323c48}
+body.split .dash{display:block;position:fixed;bottom:112px;background:#10141be0;border-left:4px solid var(--lime);padding:12px 15px;font:600 16px/1.7 monospace;white-space:pre}
+#dash0{left:3%}#dash1{left:53%}
+body.split #scene:after{content:"";position:fixed;top:0;bottom:0;left:50%;width:2px;background:#10141b}
+@media(max-width:950px){#keys{font-size:12px}#board{top:120px;font-size:11px;min-width:100px}.dash{font-size:12px!important;padding:6px!important}}
+[data-brake="1"]:after{content:"刹车";font-weight:bold;color:#ff826a;display:block;margin-top:4px}
+#flags{position:fixed;top:94px;left:50%;transform:translateX(-50%);max-width:92vw;text-align:center;pointer-events:none;z-index:1;font-weight:700;line-height:1.55}
+#flags div{width:max-content;max-width:100%;margin:auto;padding:6px 14px;background:#69efab;color:#0c1916;border-radius:5px}
+#flags .yellow{background:#ffda47;color:#191606}
+#flags .penalty{margin-top:5px;background:#10141bf2;color:#fff;border-left:5px solid #fafafa}
+#flags .black{border-left-color:#ff614f}
+@media(max-width:950px){#flags{top:110px;font-size:12px;width:94vw}body:not(.chase) #flags{top:auto;bottom:116px}}
+@media(max-height:600px){body #flags{top:61px;bottom:auto}}
+#strategy{position:fixed;right:var(--pad);bottom:145px;background:#111720ef;border:1px solid #ffffff1f;border-radius:12px;padding:16px;width:258px;box-shadow:0 8px 22px #0002}
+#strategy h2{font:700 14px monospace;margin:0 0 12px;display:flex;justify-content:space-between;color:var(--lime)}
+#strategy h2 span{color:#fff}
+#wheels{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;font:13px monospace}
+#wheels div{display:grid;grid-template-columns:auto 1fr auto;gap:4px;align-items:center;color:#bacadb}
+#wheels strong{font:700 14px monospace;letter-spacing:0;color:white;text-align:center}
+#wheels i{grid-column:1/-1;background:#36414e;height:4px;border-radius:2px}
+#wheels i:before{display:block;content:"";background:var(--color);height:100%;width:var(--life);border-radius:2px}
+#stints{display:flex;gap:2px;margin:15px 0 8px}
+#stints span{background:var(--compound);color:#10141b;border-radius:3px;font:700 12px/20px monospace;text-align:center;overflow:hidden}
+#pitinfo{color:#cfdaea;font:13px/1.65 monospace;white-space:pre-line}
+body.gp:not(.chase):not(.split) #board{display:block;left:auto;right:var(--pad);top:104px;max-height:calc(100vh - 510px)}
+body.split #strategy,body.gp #hint{display:none}
+@media(max-width:950px),(max-height:700px){body.gp:not(.chase) #board{display:none}#strategy{transform:scale(.83);transform-origin:right bottom;bottom:124px}}
+@media(max-width:620px),(max-height:550px){body.chase #strategy{display:none}#strategy{bottom:120px}}
+body[data-mode=model] :is(#strategy,#board,article){display:none!important}
+body[data-mode=model] #hint{display:block;bottom:106px;right:var(--pad);color:white}
+@media(max-width:620px){body[data-mode=model] #hint{display:none}}
+#shots{display:none;position:fixed;left:var(--pad);bottom:105px;background:#10141be8;padding:4px;border-radius:9px}
+body[data-mode=model] #shots{display:flex}
+#shots button[aria-pressed=true]{color:var(--lime);background:#ffffff17}
+@media(max-width:950px){#shots{bottom:120px}body[data-mode=model] #hint{display:none}}
+@media(max-height:600px){#shots{bottom:64px}body[data-mode=model] #hint{display:none}}
+#hud #energy:not([hidden]){display:flex;justify-content:space-between;gap:16px;padding:3px 0 8px;margin:0 0 8px;color:var(--energy);font:bold 14px/1.3 system-ui;background:linear-gradient(90deg,var(--energy) var(--fill),#414957 var(--fill)) bottom/100% 4px no-repeat}
+#energy strong{font:inherit;letter-spacing:.04em;color:inherit}
+@media(max-width:600px){#hud #energy:not([hidden]){font-size:12px}}
+#clips{width:92px;color:var(--lime);border:1px solid var(--line);padding:9px}
+@media(max-width:950px){#clips{width:76px;font-size:12px;padding:7px}}
+</style></head>
+<body>
+<div id="scene"></div><div id="labels"></div><div id="status" role="status">正在装载赛道…</div>
+<header><strong>AI<i>F1</i></strong>
+<nav aria-label="赛道"><button data-track="shanghai">上海</button><button data-track="monaco">摩纳哥</button><button data-track="barcelona">巴塞罗那</button><button data-track="miami">迈阿密</button><button data-track="baku">巴库</button></nav>
+<div class="actions"><label for="load" tabindex="0">导入回放</label><input id="load" type="file" accept=".gz,.json" hidden><a id="save" download>GLB ↓</a><a id="json" download>JSON ↓</a></div></header>
+<article><small id="round"></small><h1></h1><p></p><section id="stats"></section><div id="sectors"></div></article>
+<canvas id="map" width="440" height="300"></canvas>
+<div id="board"></div><div class="dash" id="dash0"></div><div class="dash" id="dash1"></div>
+<div id="flags"><div id="signal" hidden></div><div id="penalty" hidden></div></div>
+<div id="hud"><b id="speed"></b><em>km/h</em><div id="energy" hidden><strong></strong><span></span></div><div id="distance"></div><div id="checkpoint"></div></div>
+<aside id="strategy" hidden>
+  <h2><span id="lap"></span><span id="compound"></span></h2>
+  <div id="wheels"></div><div id="stints"></div><div id="pitinfo"></div>
+</aside>
+<div id="shots" aria-label="观景位置"></div>
+<div id="hint">拖动旋转　·　滚轮缩放　·　双击赛道复位</div>
+<footer><button id="play">▶ 播放</button><time></time><input id="seek" type="range" aria-label="回放进度" value="0" min="0" step="0.01">
+<span id="keys"></span><button id="restart">重新发车</button>
+<select id="clips" aria-label="精彩片段" hidden></select>
+<select id="rate" aria-label="播放速度"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option><option>16×</option><option>64×</option></select>
+<select id="driver" aria-label="跟车对象"></select>
+<div class="group modes"><button data-mode="map">全图</button><button data-mode="model">三维</button><button data-mode="chase">跟车</button></div></footer>
+<!--PACK-->
+</body></html>
