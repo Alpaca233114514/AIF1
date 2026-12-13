@@ -1,13 +1,80 @@
 import unittest
+import steering
 from copy import deepcopy
 from race import Live, keyboard
 from workshop import PRESETS
 from game import Game, DT, IDS
 from grand_prix import GrandPrix
+from tyres import Tyres
 from drivers.pace import race_line, RacingLine
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_slide_heat_and_wear_stay_on_the_sliding_axle(self):
+        normal,front,rear = Tyres(2),Tyres(2),Tyres(2)
+        for tyres,slip in ((normal,(0.,0.)),(front,(.5,0.)),(rear,(0.,.5))):
+            tyres.update(3.,30.,0.,0.,slip,False,1.,1.,[2000.]*4)
+        for i in range(4):
+            hot,cool = (front,rear) if i<2 else (rear,front)
+            self.assertEqual(cool.skin[i],normal.skin[i])
+            self.assertEqual(cool.life[i],normal.life[i])
+            self.assertGreater(hot.skin[i],normal.skin[i])
+            self.assertLess(hot.life[i],normal.life[i])
+
+    def test_low_speed_yaw_impulse_and_timestep(self):
+        def circle(h):
+            c = {"wheel_load":[1.]*4}
+            steering.reset_turn(c)
+            side = left = 0.
+            for _ in range(round(3/h)):
+                rate = c["yaw_rate"]
+                next_side,*_ = steering.turn(c,3.,side,-left,1/30,1/30,9.81*.96,9.81*1.04,h,combined=True)
+                moment = steering.A*c["fy_front"]-steering.B*c["fy_rear"]
+                self.assertAlmostEqual(c["yaw_rate"]-rate,h*moment/steering.INERTIA)
+                left += (side+next_side)*h*.5
+                side = next_side
+            self.assertLess(abs(left),.01)
+            self.assertAlmostEqual(c["yaw_rate"],.1,delta=.002)
+            return c["yaw_rate"]
+        self.assertAlmostEqual(circle(.025),circle(.0125),delta=.001)
+
+    def test_reversal_marks_only_the_saturated_axle(self):
+        for speed,ticks,axle in ((30.,10,"front"),(40.,12,"rear")):
+            g = GrandPrix(1,0,track="shanghai",mode="short")
+            g.turn = 10
+            c = g.cars[0]
+            c.update(s=3700.,v=speed,left=0.,passed=39)
+            for t in range(ticks):
+                g.step({0:dict(v=0.,left=9. if t<8 else -9.)})
+            self.assertGreater(c["slip"],0)
+            self.assertGreater(c["slides"],0)
+            self.assertGreater(c["slip_"+axle],.1)
+            self.assertEqual(c["slip_rear" if axle=="front" else "slip_front"],0.)
+
+    def test_curvature_alone_does_not_cause_tyre_slip(self):
+        g = Game(1,0,track="shanghai")
+        c = g.cars[0]
+        c.update(s=3700.,left=0.,v=55.,passed=39)
+        for row in g.rows:
+            row[8] = .02
+        g.straights = [False]*len(g.rows)
+        f = g.step({0:dict(v=96.,left=0.)})
+        self.assertEqual(c["slip"],0.)
+        self.assertLess(f["telemetry"][0]["scrub"],2.)
+
+    def test_drive_and_brake_share_steering_grip(self):
+        c = dict(yaw_rate=0.,steer=.5,fy_front=0.,fy_rear=0.)
+        def forces(x):
+            fa,ra,*_ = steering.tyres(c,30.,-.5,10.,10.,.025,x)
+            return fa,ra
+        coast = forces(0.)
+        drive = forces(10.)
+        brake = forces(-20.)
+        self.assertEqual(drive[0],coast[0])
+        self.assertLess(drive[1],coast[1])
+        self.assertLess(brake[0],coast[0])
+        self.assertLess(brake[1],coast[1])
+
     def test_analog_range_and_steering_lag(self):
         for speed in (100,200,300):
             offsets = []

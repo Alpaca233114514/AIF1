@@ -38,6 +38,7 @@ class Tyres:
         work = .52+.80*lateral+.42*brake+.25*power
         self.distance += ds
         for i in range(4):
+            sliding = slide[i//2] if isinstance(slide,tuple) else slide
             if loads is not None:
                 load = 4*loads[i]/sum(loads)
             else:
@@ -46,11 +47,13 @@ class Tyres:
                 load *= 1+(.24 if i<2 else -.24)*(brake-power*.62)
             stress = load*(work+.24*(brake if i<2 else power))
             target = 35+min(1.,speed/22)*31+35*(stress-.48)+.16*speed
-            self.skin[i] += (target-self.skin[i])*.1/self.tau + 1.1*slide*load
+            self.skin[i] += (target-self.skin[i])*.1/self.tau + 1.1*sliding*load
             self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
             hot = max(0., self.skin[i]-self.opt-14)
             self.damage[i] = min(.10,self.damage[i]+hot*.000002*scale)
-            wear = (ds*stress*(1+hot*.025)+slide*32*load)*scrub*scale
+            # 按实际滑行距离累积额外磨损。 Extra wear scales with distance spent sliding.
+            slide_distance = ds*sliding if isinstance(slide,tuple) else 32*sliding
+            wear = (ds*stress*(1+hot*.025)+slide_distance*load)*scrub*scale
             self.life[i] = max(0., self.life[i]-wear/(1000*self.km))
         self.refresh()
 

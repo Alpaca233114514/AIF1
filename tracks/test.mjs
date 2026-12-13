@@ -46,7 +46,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)

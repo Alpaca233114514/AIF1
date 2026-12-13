@@ -29,7 +29,10 @@ IDS = tuple(CIRCUITS)
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-6"
+PHYSICS = "grip-7"
+SUSPENSION_VERSIONS = ("grip-6",PHYSICS)
+AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
+SPORTING_VERSIONS = ("grip-4",*AXLE_VERSIONS)
 
 
 def carry_over(car):
@@ -71,8 +74,9 @@ class Game:
                      for g in self.track["grid"][:n]]
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
-        self.axles = physics in ("grip-5",PHYSICS) and recovery and not (classic or legacy or ghost)
-        self.suspended = self.axles and physics == PHYSICS
+        self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
+        self.suspended = self.axles and physics in SUSPENSION_VERSIONS
+        self.combined = self.suspended and physics == PHYSICS
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
@@ -102,7 +106,7 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
-        self.sporting = self.physics in ("grip-4","grip-5",PHYSICS)
+        self.sporting = self.physics in SPORTING_VERSIONS
         self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
         if self.kerbs:
@@ -354,6 +358,9 @@ class Game:
                         rc.contact(i,None,c["s"],"wall")
                     # 护栏吸收法向动量并产生切向摩擦。 Inelastic normal impact with tangential wall friction.
                     normal=abs(c["lateral_v"])
+                    if self.combined:
+                        # 撞墙抹去横移速度，但轮胎仍需恢复。 A wall impulse cancels side speed, not tyre recovery.
+                        c["slip"]=max(c["slip"],min(1.,normal/4.))
                     trace["impact_mps"]=round(normal,3)
                     c["aero_damage"]=min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
                     v = max(0.,math.sqrt(max(0.,v*v-normal**2))-.4*normal)

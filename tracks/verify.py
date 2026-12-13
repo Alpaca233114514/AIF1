@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from game import Game, IDS, PHYSICS
+from game import Game, IDS, SPORTING_VERSIONS, SUSPENSION_VERSIONS
 from grand_prix import GrandPrix
 from race_control import SPRINT, CONSTRUCTOR
 
@@ -18,9 +18,9 @@ def verify(doc, expand=False):
     args = len(doc["names"]), IDS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
     humans = doc.get("human_seats",0)
-    if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics!=PHYSICS):
+    if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics not in SUSPENSION_VERSIONS):
         raise ValueError("invalid human seats")
-    recovery = physics in ("grip-2","grip-3","grip-4","grip-5",PHYSICS)
+    recovery = physics in ("grip-2","grip-3",*SPORTING_VERSIONS)
     if "mode" in h:
         g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],
@@ -30,7 +30,7 @@ def verify(doc, expand=False):
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
-    if "telemetry" not in h and physics not in ("grip-3","grip-4","grip-5",PHYSICS):
+    if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):
         g.record_telemetry = False
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")

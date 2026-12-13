@@ -40,6 +40,8 @@ def setup(game):
             c["slip"] = 0.
         if game.sporting:
             c["aero_damage"]=0.
+        if game.combined:
+            c.update(slip_front=0.,slip_rear=0.)
         if game.axles:
             reset_turn(c)
         c.update(lateral_v=0., ax=0., ay=0., steer=0., travel=0., straight=False,
@@ -48,6 +50,12 @@ def setup(game):
 
 def brake_limit(v):
     return min(46., 20.+.0045*v*v)
+
+
+def power_limit(v, mass, down, base_kw, deployment, derate, tyre):
+    kw = (base_kw+deployment)*(1-derate)
+    traction = (.89+kw/1800+deployment/1000)*(9.81+.42*down/mass)
+    return kw, min(kw*1000/(mass*max(35,v)),traction*(tyre.drive if tyre else 1.))
 
 
 def brake_capacity(game, i):
@@ -106,6 +114,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
     reasons = trace["reasons"]
     guided = game.kerbs
     slide = False
+    slide_f = slide_r = 0.
     h = dt/SUBSTEPS
     mass = machine.mass if machine else 800.
     base_kw = machine.power-machine.motor if machine else 620.
@@ -142,6 +151,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
         corner = tyre.corner[k>0]**2 if tyre else grip
         available = (2.08 if machine else 2.)*(9.81+down/mass)*corner
         bend = (speed2-side*side if guided else speed2)*k/ratio
+        requested = (target-v)/((SUBSTEPS-step)*h if guided else h)
+        longitudinal = 0.
         if game.axles:
             c["aero_front"] = clamp(FRONT*down+bias,0.,down)
             c["aero_rear"] = down-c["aero_front"]
@@ -165,7 +176,18 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
             # 连续走线按子步插值。 Interpolate moving line targets between driver ticks.
             last = c.get("line_target",offset)
             goal = last+(offset-last)*(step+1)/SUBSTEPS
-            side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h)
+            if game.combined:
+                braking = min(46.,mu*(9.81+down/mass))*grip
+                deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
+                kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
+                thrust = min(rear,thrust*(1-.72*c["slip"]))
+                if pedal_input is not None:
+                    requested = (thrust if pedal_input>0 else braking)*pedal_input-resist
+                elif not v and not target:
+                    requested = -resist
+                longitudinal = clamp(requested+resist,-min(braking,v/h,front+rear),thrust)
+            side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h,
+                                           combined=game.combined,longitudinal=longitudinal)
         else:
             want = clamp(19*(offset-left)-8*side,-11.,11.)
             if game.sporting:
@@ -181,7 +203,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
         # 摩擦椭圆限制出弯牵引和拖刹。 Combined lateral and longitudinal tyre demand.
         usage = abs(lateral)/available
         spare = sqrt(max(0.,1-min(1.,usage)**2))
-        braking = brake_limit(v)*grip
+        if not game.combined:
+            braking = brake_limit(v)*grip
         if not game.sporting:
             guard = game.guards[i][p]*sqrt(grip)
         if game.recovery and not game.sporting:
@@ -196,11 +219,14 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
         if guided and abs(left)+.94>row[7] and game.bounds[p]>row[7]-1.1 and abs(left)-.94<row[7]+.94:
             trace["kerb"]=True
         off = abs(left)>game.bounds[p]+1e-8
-        overload = max(0.,abs(bend)/available-1.)
+        if game.combined:
+            overload = max(c["slip_front"],c["slip_rear"])
+            slide_f += 1. if off else c["slip_front"]
+            slide_r += 1. if off else c["slip_rear"]
+        else:
+            overload = max(0.,abs(bend)/available-1.)
         late = overload>.08 if game.sporting else v > guard+1.8 or usage > 1.08
         slide |= late or off
-        # 目标是步末速度，避免第一子步猛刹后再补油。 Track the tick endpoint across remaining substeps.
-        requested = (target-v)/((SUBSTEPS-step)*h if guided else h)
         if late and not game.sporting:
             if requested > -braking:
                 reasons.add("guard" if v > guard+1.8 else "saturation")
@@ -223,14 +249,17 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
             reasons.add("off")
             if not game.sporting:
                 requested = min(requested, (12-v)/h)
-        deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
-        kw = (base_kw+deployment)*(1-derate)
-        traction = (.89+kw/1800+deployment/1000)*(9.81+.42*down/mass)
-        thrust = min(kw*1000/(mass*max(35,v)),traction*(tyre.drive if tyre else 1.))
-        if game.recovery:
-            thrust *= 1-.72*c["slip"]
-        force = clamp(requested+resist,-braking*spare,thrust*spare)
-        if game.axles:
+        if game.combined:
+            force = clamp(longitudinal,-front*sf-rear*sr,rear*sr)
+            suspension.drive = force
+            spare = min(1.,abs(force/longitudinal)) if longitudinal else 1.
+        else:
+            deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
+            kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
+            if game.recovery:
+                thrust *= 1-.72*c["slip"]
+            force = clamp(requested+resist,-braking*spare,thrust*spare)
+        if game.axles and not game.combined:
             # 前后轴共同制动，后轴驱动。 Both axles brake, only the rear drives.
             braking = min(46.,mu*(9.81+down/mass))*grip
             brake_room = min(1.,(front*sf+rear*sr)/braking)
@@ -248,11 +277,12 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
                 suspension.drive = force
             spare = brake_room if force<0 else sr
         # 饱和时轮胎擦滑消能，不允许瞬间切速。 Scrub dissipates speed at saturation.
-        scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
-        if game.sporting:
-            scrub = min(36.,max(0.,usage-.97,overload)*32) + (6. if off else 0.)
         if game.axles:
-            scrub = min(36.,loss+overload*32) + (min(6.,.6*v) if off else 0.)
+            scrub = min(36.,loss if game.combined else loss+overload*32) + (min(6.,.6*v) if off else 0.)
+        elif game.sporting:
+            scrub = min(36.,max(0.,usage-.97,overload)*32) + (6. if off else 0.)
+        else:
+            scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
         v1 = clamp(v+h*(force-resist-scrub),0.,96.)
         throttle = max(0.,force)/max(.01,thrust)
         # 按实际轮上力折算，保留同一步内先刹后加的两段。 Integrate both pedals across substeps.
@@ -278,6 +308,8 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
         v,side = v1,side1
     if suspension:
         suspension.publish(c)
+    if game.combined:
+        c.update(slip_front=slide_f/SUBSTEPS,slip_rear=slide_r/SUBSTEPS)
     if game.axles:
         c["line_target"] = offset
     trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pedal/SUBSTEPS,4),

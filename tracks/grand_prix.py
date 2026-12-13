@@ -223,7 +223,8 @@ class GrandPrix(Game):
             k = c["ay"]/max(25.,c["v"]**2)
             if c["lane"]=="IN":
                 c.update(straight=False,attack_ticks=0,overtake=False)
-        t.update(ds if self.classic else ds_tyre,c["v"],(c["v"]-old["v"])/DT,k,c["slides"]>old["slides"],boost,
+        slide = (c["slip_front"],c["slip_rear"]) if self.combined else c["slides"]>old["slides"]
+        t.update(ds if self.classic else ds_tyre,c["v"],(c["v"]-old["v"])/DT,k,slide,boost,
                  self.machines[i].scrub if self.machines else 1.,self.scale,c.get("wheel_load"))
         c["wear"] = 1-min(t.life)
         self.peak[i] = max(self.peak[i],c["v"])

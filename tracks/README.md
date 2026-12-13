@@ -8,9 +8,9 @@
 
 造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
 
-## grip-6 试玩
+## grip-7 试玩
 
-使用 `npm run build:race -- --output AIF1-Grip6.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
+使用 `npm run build:race -- --output AIF1-Grip7.html` 构建，双击根目录的 `AIF1-Play.cmd`。选 2 开统一车，选 5 开 Astra 对阵驾驶 Swift 的 Vector。自定义赛车可在下列命令中替换对应的设计路径。
 
 ```powershell
 python -X utf8 tracks/race.py --humans 1 --car tracks/designs/astra.json --car tracks/designs/swift.json
