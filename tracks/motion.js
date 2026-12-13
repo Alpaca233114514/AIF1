@@ -2,6 +2,56 @@ import * as T from 'three'
 
 const {clamp,lerp}=T.MathUtils
 
+const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
+
+export function pitGhost(car,physics,lane){
+  const active=(physics==='grip-3'||physics==='grip-4')&&['IN','SERVICE','OUT'].includes(lane)
+  if(active===!!car.ghost?.active)return
+  if(!car.ghost){
+    // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
+    const materials=new Map(),parts=[]
+    car.traverse(mesh=>{
+      if(!mesh.isMesh)return
+      const {material,castShadow,renderOrder}=mesh
+      if(mesh.name==='GroundShadow'){
+        parts.push({mesh,visible:mesh.visible})
+        return
+      }
+      if(!materials.has(material)){
+        const tint=material.clone()
+        tint.onBeforeCompile=material.onBeforeCompile
+        tint.customProgramCacheKey=material.customProgramCacheKey
+        tint.transparent=true
+        tint.opacity*=.45
+        tint.depthWrite=false
+        tint.forceSinglePass=true
+        if(material===car.stripes)tint.color=material.color
+        materials.set(material,tint)
+      }
+      // 先写外壳深度，避免轮胎和内部零件叠加成实色。 Blend only the nearest skin of the car.
+      const depth=new T.Mesh(mesh.geometry,ghostDepth)
+      depth.renderOrder=5
+      parts.push({mesh,material,castShadow,renderOrder,depth})
+    })
+    car.ghost={materials,parts}
+  }
+  const {materials,parts}=car.ghost
+  car.ghost.active=active
+  for(const {mesh,material,castShadow,renderOrder,depth,visible} of parts){
+    if(!depth){mesh.visible=!active&&visible;continue}
+    mesh.material=active?materials.get(material):material
+    mesh.castShadow=!active&&castShadow
+    mesh.renderOrder=active?6:renderOrder
+    if(active)mesh.add(depth)
+    else mesh.remove(depth)
+  }
+}
+
+export function releaseCar(car){
+  car.stripes?.dispose()
+  if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
+}
+
 export function rig(car){
   const get=name=>car.getObjectByName(name)
   car.parts={
