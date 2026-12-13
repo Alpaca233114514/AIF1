@@ -144,6 +144,8 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics=self.physics) if self.recovery else {}),
+                    **(dict(stewarding="contact-1") if self.sporting and self.control
+                       and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),

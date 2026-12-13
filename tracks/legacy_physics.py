@@ -112,7 +112,7 @@ def step(self, orders, previous, active, traces, yellow, DT, MARGIN):
             if end_left != left:
                 reasons.add("wall")
                 if rc:
-                    rc.contact(i,None,c["s"],"wall")
+                    rc.contact(i,None,c["s"],"wall",abs(c["lateral_v"]))
                 # 护栏吸收法向动量并产生切向摩擦。 Inelastic normal impact with tangential wall friction.
                 normal=abs(c["lateral_v"])
                 if self.combined:

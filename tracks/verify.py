@@ -32,6 +32,8 @@ def verify(doc, expand=False):
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
     if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):
         g.record_telemetry = False
+    if g.sporting and g.control and "stewarding" not in h:
+        g.control.legacy_contact_flags=True
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")
     snapshots = iter(doc["frames"])
