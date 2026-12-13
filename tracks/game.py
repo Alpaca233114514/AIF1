@@ -28,6 +28,7 @@ IDS = tuple(CIRCUITS)
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
+PHYSICS = "grip-3"
 
 
 def carry_over(car):
@@ -41,7 +42,7 @@ class Game:
     multi = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
-                 classic=False, penalties=True, recovery=True):
+                 classic=False, penalties=True, recovery=True, physics=PHYSICS):
         key = IDS[seed % len(IDS)] if track is None else track
         if key not in IDS:
             raise ValueError("unknown circuit")
@@ -96,6 +97,7 @@ class Game:
         self.gates = (a, a + b, self.length)
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
+        self.physics = physics if self.recovery else None
         self.record_telemetry = self.recovery
         self.control = None
         if n > 1 and not (legacy or ghost):
@@ -110,7 +112,7 @@ class Game:
 
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
-                    **(dict(physics="grip-2") if self.recovery else {}),
+                    **(dict(physics=self.physics) if self.recovery else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),

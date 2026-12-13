@@ -2,7 +2,7 @@
 from math import floor, sqrt
 import dynamics
 from arena import budget
-from game import Game, DT, MARGIN
+from game import Game, DT, MARGIN, PHYSICS
 from race_control import RaceControl, running, adjusted_time, VSC_SPEED
 from tyres import NAMES, Tyres
 
@@ -24,9 +24,9 @@ class GrandPrix(Game):
     multi = True
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
-                 classic=False,penalties=True,recovery=True):
+                 classic=False,penalties=True,recovery=True,physics=PHYSICS):
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
-                         penalties=penalties,recovery=recovery)
+                         penalties=penalties,recovery=recovery,physics=physics)
         if mode not in ("short","gp"):
             raise ValueError("unknown race mode")
         self.mode = mode
@@ -246,12 +246,14 @@ class GrandPrix(Game):
         if yellow:
             cap = min(cap,VSC_SPEED)
         room = max(0.,goal-x)
-        for j,other in enumerate(self.cars):
-            if i==j or other["lane"]=="TRACK" or not running(other):
-                continue
-            gap = other["s"]-self.pits[j]["line"]-x
-            if gap>0:
-                room = min(room,max(0.,gap-6.))
+        # 仅旧回放在维修区排队。 Ghost pit traffic still yields to cars on track at release.
+        if self.physics != PHYSICS:
+            for j,other in enumerate(self.cars):
+                if i==j or other["lane"]=="TRACK" or not running(other):
+                    continue
+                gap = other["s"]-self.pits[j]["line"]-x
+                if gap>0:
+                    room = min(room,max(0.,gap-6.))
         if self.classic:
             v = cap if short else min(cap,c["v"]+1.2)
             if inbound and not short:
@@ -268,7 +270,9 @@ class GrandPrix(Game):
                               <self.control.gap(other,c)+(other["v"]-cap)*to_exit
                               <max(12,7+max(0.,cap-other["v"])**2/50)
                               for j,other in enumerate(self.cars))
-                if waiting and x <= goal-24:
+                if waiting and self.physics == PHYSICS:
+                    room = max(0.,goal-x-24)
+                elif waiting and x <= goal-24:
                     room = min(room,goal-x-24)
             p["release"] = waiting
             stopping = inbound or waiting or room < goal-x

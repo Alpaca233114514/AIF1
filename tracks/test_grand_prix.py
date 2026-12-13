@@ -111,7 +111,7 @@ class GrandPrixTests(unittest.TestCase):
         self.assertTrue(g.control.yellow)
 
     def test_stops_overlap_and_rejoin(self):
-        g = GrandPrix(2,0)
+        g = GrandPrix(2,0,physics="grip-2")
         for i,c in enumerate(g.cars):
             c.update(s=g.length+g.entry-i*9,lane="IN",passed=len(g.checkpoints),
                      splits=[35,65],v=80.,used=["MEDIUM"])
@@ -129,6 +129,38 @@ class GrandPrixTests(unittest.TestCase):
         for c in g.cars:
             self.assertEqual((c["lane"],c["stops"],c["completed"],c["strikes"]),("TRACK",1,1,0))
             self.assertEqual(c["used"],["MEDIUM","HARD"])
+
+    def test_pit_ghost_and_ordered_release(self):
+        for seed in range(4):
+            g=GrandPrix(22,seed,mode="short")
+            g.turn=1000
+            for i,c in enumerate(g.cars):
+                c.update(s=g.length+g.entry,lane="IN",passed=len(g.checkpoints),
+                         splits=[35,65],v=g.cap,used=["MEDIUM"])
+                g.pits[i].update(request=3,line=g.length)
+            service=[0]*22
+            passed_service=False
+            for _ in range(900):
+                g.step({i:dict(v=60,left=0) for i in range(22)})
+                a,b=g.cars[:2]
+                passed_service |= a["lane"]=="SERVICE" and b["s"]>a["s"]
+                for i,c in enumerate(g.cars):
+                    service[i]+=c["lane"]=="SERVICE"
+                    if c["lane"]!="TRACK":
+                        self.assertLessEqual(c["v"],g.cap+.001)
+                road=[c for c in g.cars if c["lane"]=="TRACK"]
+                for c in road:
+                    for other in road:
+                        if c is other or abs(c["left"]-other["left"])>=2:
+                            continue
+                        self.assertGreaterEqual(abs(g.control.gap(c,other)),5.394-1e-6)
+                if len(road)==22:
+                    break
+            self.assertTrue(passed_service)
+            self.assertEqual(service,[25]*22)
+            self.assertEqual(len(road),22)
+            for c in road:
+                self.assertEqual((c["stops"],c["completed"],c["strikes"]),(1,1,0))
 
     def test_finish_and_two_hours(self):
         g = GrandPrix(3,0)
