@@ -84,7 +84,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         thrust = min(rear,thrust*(1-.72*c["slip"]))
         if game.progressive_grip and route is None:
             # 外轮越过路肩后牵引渐降。 Reduce drive progressively as the outside tyres leave the kerb.
-            thrust *= 1-.45*clamp((abs(left)-game.bounds[p]-.16)/.8,0.,1.)
+            outside = clamp((abs(left)-game.bounds[p]-.16)/.8,0.,1.)
+            thrust *= 1-.32*outside*clamp((v-12.)/14.,0.,1.)
         # 零速指令允许坡道驻车，松开踏板时仍能溜车。 Hold on a grade only with a stop or brake request.
         demand = requested+resist if target else min(0.,requested+resist)
         if pedal is not None:
