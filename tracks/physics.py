@@ -82,12 +82,22 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
         kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
         thrust = min(rear,thrust*(1-.72*c["slip"]))
+        if game.progressive_grip and route is None:
+            # 外轮越过路肩后牵引渐降。 Reduce drive progressively as the outside tyres leave the kerb.
+            outside = clamp((abs(left)-game.bounds[p]-.16)/.8,0.,1.)
+            thrust *= 1-.32*outside*clamp((v-12.)/14.,0.,1.)
         # 零速指令允许坡道驻车，松开踏板时仍能溜车。 Hold on a grade only with a stop or brake request.
         demand = requested+resist if target else min(0.,requested+resist)
         if pedal is not None:
             demand = (thrust if pedal>0 else braking)*pedal
         stop = max(0.,v/h-resist)
         longitudinal = clamp(demand,-min(braking,stop,front+rear),thrust)
+        if game.progressive_grip and longitudinal>0.:
+            # 给已经建立的后轴侧向力留出余量。 Preserve the existing rear cornering force before applying torque.
+            reserve = sqrt(max(0.,rear*rear-c["fy_rear"]**2))
+            if reserve<longitudinal:
+                reasons.add("grip")
+                longitudinal = reserve
         look = (s+.105*v)/game.ds
         j = floor(look)%len(game.rows)
         ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
@@ -115,9 +125,19 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         slide |= overload>.08 or (off and v>0.)
         slide_f += (1. if off and v else c["slip_front"])/SUBSTEPS
         slide_r += (1. if off and v else c["slip_rear"])/SUBSTEPS
-        c["slip"] = max(overload,c["slip"]-h/3)
-        if c["slip"] and demand>0:
-            reasons.add("slip")
+        if game.progressive_grip:
+            # 护栏冲击的恢复独立于轮胎瞬态侧偏。 Wall impacts recover separately from tyre saturation.
+            if c.get("wall_slip",0.)>0.:
+                c["wall_slip"] = max(0.,c["wall_slip"]-h/3)
+            c["slip"] = max(overload,c["slip"]-h/.65,c.get("wall_slip",0.))
+            if overload>.08:
+                reasons.add("slip")
+            elif c["slip"]>.08 and demand>0:
+                reasons.add("traction_recovery")
+        else:
+            c["slip"] = max(overload,c["slip"]-h/3)
+            if c["slip"] and demand>0:
+                reasons.add("slip")
         scrub = min(36.,loss)+(min(6.,.6*v) if off else 0.)
         v1 = clamp(v+h*(force-resist-scrub),0.,96.)
         if route is not None:
@@ -141,6 +161,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
         v,side = v1,side1
 
+    if "slip" in reasons:
+        reasons.discard("traction_recovery")
     suspension.publish(c)
     attitude(c)
     forces = TyreWork(tuple(loads),(slide_f,slide_r),lateral_work,braking_work,drive_work)
@@ -233,6 +255,8 @@ class PhysicsEngine:
     def impact(self,i,c,v,trace):
         normal = trace["impact_mps"]
         c["slip"] = max(c["slip"],min(1.,normal/4.))
+        if self.game.progressive_grip:
+            c["wall_slip"] = max(c.get("wall_slip",0.),min(1.,normal/4.))
         trace["impact_mps"] = round(normal,3)
         c["aero_damage"] = min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
         reset(c,self.game.suspensions[i])
@@ -284,7 +308,7 @@ class PhysicsEngine:
         t = g.rubber[i]
         scrub = g.machines[i].scrub if g.machines else 1.
         t.update(travel,motion.speed,0.,0.,work.slip,motion.boost,scrub,getattr(g,"scale",1.),
-                 work.loads,forces=work)
+                 work.loads,forces=work,progressive=g.progressive_grip)
         if "wall" in reasons or "contact" in reasons or not v:
             trace.update(tyre_slip=list(work.slip),tyre_load=[round(x,2) for x in work.loads])
         if g.multi or g.machines:
