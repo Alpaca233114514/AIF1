@@ -1,0 +1,53 @@
+<div class="actions">
+  <button id="guide" aria-pressed="true" title="示范赛车线 · 绿加速 / 黄收油 / 红制动"><svg viewBox="0 0 24 24"><path d="m4 18 8-5 8 5M5 11l7-5 7 5"/></svg>赛车线</button>
+  <button id="details" aria-pressed="false" title="展开踏板、走线与轮胎遥测"><svg viewBox="0 0 24 24"><path d="M5 20V9m7 11V3m7 17v-8" stroke-width="4"/></svg>遥测</button>
+  <label for="load" tabindex="0" title="导入回放"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg><span>导入回放</span></label>
+  <input id="load" type="file" accept=".gz,.json" hidden>
+  <a id="save" download title="下载赛道模型">GLB ↓</a><a id="json" download title="下载赛道数据">JSON ↓</a>
+</div></header>
+<article><small id="round"></small><h1></h1><p></p><section id="stats"></section><div id="sectors"></div></article>
+<div id="standing">
+  <div class="metric"><small>POS</small><b id="position"></b><span id="field"></span></div>
+  <div id="board" aria-label="车手排名"></div>
+</div>
+<div class="dash" id="dash0"></div><div class="dash" id="dash1"></div>
+<div id="flags"><div id="signal" hidden></div><div id="penalty" hidden></div></div>
+<div id="route">
+  <canvas id="map" width="440" height="300"></canvas>
+  <div id="checkpoint"></div>
+</div>
+<div id="hud">
+  <svg id="dial" viewBox="0 0 240 220" aria-hidden="true">
+    <path class="track" pathLength="400"/><path class="fill" pathLength="400"/>
+    <g id="ticks"></g><path id="needle" d="M120 2v19"/>
+  </svg>
+  <div id="readout"><b id="speed"></b><small>KM/H</small></div>
+  <div id="energy" hidden><strong></strong><span></span></div>
+</div>
+<aside id="strategy" hidden>
+  <div class="metric"><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
+  <div id="laptime"></div>
+  <div id="compound"></div>
+  <div id="pitinfo"></div>
+</aside>
+<div id="data">
+  <div id="target"></div>
+  <div id="throttle" class="pedal">油门<i></i><span></span></div>
+  <div id="brake" class="pedal">刹车<i></i><span></span></div>
+  <span id="force"></span><div id="intervention"></div><div id="offset"></div>
+  <div id="distance"></div>
+  <div id="wheels"></div><div id="stints"></div>
+</div>
+<div id="hint"></div>
+<footer>
+  <input id="seek" type="range" aria-label="回放进度" value="0" min="0" step="0.01">
+  <button id="play">▶ 播放</button><time></time><span id="duration"></span>
+  <span id="keys"></span><button id="restart">重新发车</button>
+  <select id="clips" aria-label="精彩片段" hidden></select>
+  <select id="rate" aria-label="播放速度"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option><option>16×</option><option>64×</option></select>
+  <select id="driver" aria-label="跟车对象"></select>
+  <div class="modes" role="group" aria-label="视角">
+    <button data-mode="map">全图</button><button data-mode="model">三维</button>
+    <button data-mode="free">赛道自由</button><button data-mode="chase">跟车</button><button data-mode="orbit">跟车自由</button>
+  </div>
+</footer>

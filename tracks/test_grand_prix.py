@@ -110,8 +110,40 @@ class GrandPrixTests(unittest.TestCase):
         self.assertLessEqual(b["s"],a["s"]-g.length-a["length"]+1e-6)
         self.assertTrue(g.control.yellow)
 
+    def test_blue_flag_has_no_automatic_yield(self):
+        g=GrandPrix(2,0)
+        a,b=g.cars
+        a.update(s=g.length+10,completed=1,lap=2,left=0.,v=60.)
+        b.update(s=32.,left=0.,v=45.)
+        g.step({0:dict(v=60,left=0),1:dict(v=45,left=0)})
+        self.assertEqual(g.observe(1)["car"]["blue_for"],0)
+        self.assertEqual((b["v"],b["left"]),(45,0))
+        self.assertIsNone(a["blue_for"])
+
+    def test_pit_speed_and_serving_before_tyre_change(self):
+        g=GrandPrix(1,0,mode="short")
+        c,p=g.cars[0],g.pits[0]
+        g.turn=800
+        c.update(s=g.length+g.entry-1.,passed=len(g.checkpoints),splits=[25.,50.],
+                 v=40.,left=-3.,used=["MEDIUM"])
+        p["request"]=3
+        g.step({0:dict(v=40,left=-3)})
+        self.assertEqual((c["lane"],c["v"],c["penalty_s"]),("IN",40.,5))
+        for _ in range(150):
+            if c["lane"]=="SERVICE":
+                break
+            g.step({})
+        self.assertEqual(g.observe(0)["car"]["pit"]["serving"],50)
+        for _ in range(50):
+            g.step({})
+        self.assertEqual((p["wait"],c["compound"],c["penalty_s"]),(25,"MEDIUM",0))
+        for _ in range(25):
+            g.step({})
+        self.assertEqual((c["compound"],c["stops"]),("HARD",1))
+        self.assertEqual(g.control.penalties,[dict(turn=801,seat=0,reason="pit_speed",seconds=5)])
+
     def test_stops_overlap_and_rejoin(self):
-        g = GrandPrix(2,0)
+        g = GrandPrix(2,0,physics="grip-2")
         for i,c in enumerate(g.cars):
             c.update(s=g.length+g.entry-i*9,lane="IN",passed=len(g.checkpoints),
                      splits=[35,65],v=80.,used=["MEDIUM"])
@@ -129,6 +161,38 @@ class GrandPrixTests(unittest.TestCase):
         for c in g.cars:
             self.assertEqual((c["lane"],c["stops"],c["completed"],c["strikes"]),("TRACK",1,1,0))
             self.assertEqual(c["used"],["MEDIUM","HARD"])
+
+    def test_pit_ghost_and_ordered_release(self):
+        for seed in range(4):
+            g=GrandPrix(22,seed,mode="short")
+            g.turn=1000
+            for i,c in enumerate(g.cars):
+                c.update(s=g.length+g.entry,lane="IN",passed=len(g.checkpoints),
+                         splits=[35,65],v=g.cap,used=["MEDIUM"])
+                g.pits[i].update(request=3,line=g.length)
+            service=[0]*22
+            passed_service=False
+            for _ in range(900):
+                g.step({i:dict(v=18,left=0) for i in range(22)})
+                a,b=g.cars[:2]
+                passed_service |= a["lane"]=="SERVICE" and b["s"]>a["s"]
+                for i,c in enumerate(g.cars):
+                    service[i]+=c["lane"]=="SERVICE"
+                    if c["lane"]!="TRACK":
+                        self.assertLessEqual(c["v"],g.cap+.001)
+                road=[c for c in g.cars if c["lane"]=="TRACK"]
+                for c in road:
+                    for other in road:
+                        if c is other or abs(c["left"]-other["left"])>=2:
+                            continue
+                        self.assertGreaterEqual(abs(g.control.gap(c,other)),5.394-1e-6)
+                if len(road)==22:
+                    break
+            self.assertTrue(passed_service)
+            self.assertEqual(service,[25]*22)
+            self.assertEqual(len(road),22)
+            for c in road:
+                self.assertEqual((c["stops"],c["completed"],c["strikes"]),(1,1,0))
 
     def test_finish_and_two_hours(self):
         g = GrandPrix(3,0)

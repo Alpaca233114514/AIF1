@@ -15,7 +15,7 @@ import uuid
 
 from arena import core
 from constructor import FIELDS, Machine
-from game import Game, IDS, CIRCUITS, ROOT, carry_over
+from game import Game, IDS, CIRCUITS, ROOT, PHYSICS, carry_over
 from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit
@@ -209,7 +209,7 @@ class Ladder:
             "SELECT id,data FROM races WHERE rules=? AND series=? ORDER BY id",(self.race_rules(series,six),series))]
 
     def qualifying(self,t,e,k,cmd):
-        key = self.rules,t,k,"grip-2/"+ticket(e,k)
+        key = self.rules,t,k,PHYSICS+"/"+ticket(e,k)
         row = self.db.execute("SELECT data FROM qualifications WHERE rules=? AND team=? AND track=? AND ticket=?",key).fetchone()
         if row:
             data = json.loads(row[0])

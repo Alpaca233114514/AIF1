@@ -11,14 +11,16 @@ from verify import verify
 class GameTests(unittest.TestCase):
     def test_gate_coverage(self):
         for seed, turns in enumerate([16, 19, 14, 19]):
-            g = Game(1, seed)
+            g = Game(1, seed,physics="grip-3")
             self.assertEqual(len(g.checkpoints), 3*turns)
             self.assertEqual([cp["s"] for cp in g.checkpoints[1::3]], g.track["turns"])
             for i, cp in enumerate(g.checkpoints):
                 c = dict(s=cp["s"]-1, passed=i, left=0.)
                 self.assertEqual(g._crossings(c, 1, 0), i+1)
                 self.assertEqual(g._crossings(c, .99, 0), i)
-                edge = cp["halfWidth"]-MARGIN
+                edge = g.gate_limit(cp)
+                self.assertGreaterEqual(edge,cp["halfWidth"]-MARGIN-1e-5)
+                self.assertLessEqual(edge,cp["halfWidth"]-MARGIN+.94001)
                 for sign in [-1, 1]:
                     c["left"] = sign*(edge-.1)
                     self.assertEqual(g._crossings(c, 2, sign*(edge+.1)), i+1)
@@ -28,9 +30,9 @@ class GameTests(unittest.TestCase):
             self.assertGreater(g.observe(0)["nextCheckpoint"]["s"], 0)
 
     def test_missing_gate_requires_retry(self):
-        g = Game(1, 0)
+        g = Game(1, 0,physics="grip-3")
         c, cp = g.cars[0], g.checkpoints[0]
-        c.update(s=cp["s"]-.45, left=cp["halfWidth"]-MARGIN-.01, v=10.)
+        c.update(s=cp["s"]-.45, left=g.gate_limit(cp)-.01, v=10.)
         for _ in range(2):
             g.step({0: g.decode(0, "15 9")})
         self.assertEqual(c["misses"], 1)
@@ -110,13 +112,16 @@ class GameTests(unittest.TestCase):
         doc = dict(names=["A"], header=game.header(), frames=frames, result=dict(game.result(), names=["A"]))
         verify(doc, expand=True)
         self.assertEqual(doc["frames"][1]["faults"], frames[1]["faults"])
+        doc["frames"][1]["telemetry"][0]["brake"] = .5
+        with self.assertRaisesRegex(ValueError,"state mismatch"):
+            verify(doc)
         doc["names"] = ["B"]
         with self.assertRaisesRegex(ValueError, "driver order"):
             verify(doc)
 
     def test_wall_riding_does_not_earn_unconfirmed_progress(self):
         for seed in range(4):
-            g = Game(2, seed)
+            g = Game(2, seed,physics="grip-3")
             orders = {0:g.decode(0, "96 9"), 1:g.decode(1, "96 -9")}
             while not g.done:
                 g.step(orders)

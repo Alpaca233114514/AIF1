@@ -7,9 +7,10 @@ const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSand
 try{
   const shots='tmp/check/live-'+Date.now()
   await mkdir(shots,{recursive:true})
-  for(const h of [2,1,0]){
-    const gp=process.argv[3]==='short'
-    const server=spawn('python',['-X','utf8','tracks/race.py','--mode',gp?'short':'sprint','--live','--humans',String(h),'--no-browser','--viewer',process.argv[2]||'AIF1-Tracks.html'],{windowsHide:true})
+  const gp=process.argv[3]==='short'
+  const daily=['attack','pace','vector']
+  for(const [h,drivers] of [[2,[]],[1,[]],[0,[]],...(gp?[[0,daily]]:[])]){
+    const server=spawn('python',['-X','utf8','tracks/race.py','--mode',gp?'short':'sprint','--live','--humans',String(h),'--no-browser','--viewer',process.argv[2]||'AIF1-Tracks.html',...drivers.map(name=>'tracks/drivers/'+name+'.py')],{windowsHide:true})
     server.stderr.on('data',s=>console.log(String(s)))
     try{
       const url=String((await once(server.stdout,'data'))[0]).trim()
@@ -33,12 +34,17 @@ try{
       await page.click('#play')
       await page.keyboard.up('w');await page.keyboard.up('ShiftLeft')
       if(h===2)await page.keyboard.up('ArrowUp')
-      await page.screenshot({path:shots+'/track-live'+h+'.jpg'})
+      await page.screenshot({path:shots+'/track-live'+(drivers.length?'daily':h)+'.jpg'})
       const state=await page.evaluate(async()=>await (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json())
       const cars=state.frames.at(-1).cars
       if(gp&&h)assert.equal(cars[0].compound,'SOFT')
       if(gp&&h===2)assert.equal(cars[1].compound,'HARD')
-      assert.equal(cars.length,2)
+      assert.equal(cars.length,drivers.length||2)
+      if(drivers.length){
+        assert.deepEqual(state.names,daily)
+        assert.equal(state.header.laps,12)
+      }
+      assert.equal(await page.locator('#driver').evaluate(el=>el.selectedIndex),h?0:state.names.indexOf('vector'))
       assert.ok(cars.every(c=>c.v>5))
       if(h)assert.ok(cars[0].boost<80)
       if(h===2)assert.equal(cars[1].boost,80)

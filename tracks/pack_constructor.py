@@ -9,10 +9,10 @@ files = ["CONSTRUCTOR.md","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_
 files += ["tracks/"+name for name in (
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","dynamics.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","gp_probe.py","strategy_probe.py","GP.md",
-    "league.py","verify.py","race_control.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
+    "league.py","verify.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
-    "drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
+    "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
     "designs/astra.json","designs/apex.json","designs/swift.json",
     "arena/bt.py","arena/core.py","arena/budget.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
 files += ["tracks/"+track+".json" for track in IDS]

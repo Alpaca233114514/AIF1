@@ -163,9 +163,9 @@ for line in sys.stdin:
         race = self.ladder.run(1)["events"][0]
         winner, blocker = race["cars"]
         self.assertEqual(winner["status"], "OK")
-        self.assertEqual((blocker["status"],blocker["points"],blocker["flag"]), ("DSQ",0,"BLACK"))
+        self.assertEqual((blocker["status"],blocker["points"],blocker["flag"]), ("DNF",0,"RETIRED"))
         self.assertEqual(audit([race])["replays"],3)
-        blocker["status"] = "DNF"
+        blocker["status"] = "DSQ"
         with self.assertRaises(ValueError):
             audit([race])
 

@@ -39,7 +39,70 @@ const cache=new Map()
 export function surface(name){
   if(cache.has(name))return cache.get(name)
   let bytes
-  if(name==='masonry'){
+  if(name==='canopy'){
+    const leaf=randomStream(612)
+    bytes=texture(512,512,(x,y)=>{
+      const u=x/512,v=y/512
+      const broad=noise(u,v,9),clump=noise(u,v,22),fine=noise(u,v,93,122)
+      const d=1-Math.hypot(2*u-1,2*v-1)
+      const density=d+.45*broad+.33*clump+.44*fine+leaf()*.15
+      const c=(1.11-.58*v+.65*broad+.74*clump+fine*.83+.33*leaf())
+      return [55*c,85*c,45*c,Math.min(d*30,density*7-.98)*255]
+    },true)
+  }else if(name==='frond'){
+    bytes=texture(256,512,(x,y)=>{
+      const u=Math.abs(x-128)/128,v=y/512
+      const rib=(v*35-u*(1+2*v)+5)%1
+      const c=.79+rib*.42+.24*noise(u,v,14,90)
+      return [91*c,127*c,51*c,u<.037||rib>.11+u*.24&&u<.96?255:0]
+    },true)
+  }else if(name==='kerb'){
+    bytes=texture(128,32,(x,y)=>gray(175+50*noise(x/128,y/32,56,17)+40*Math.sin(y*.53)))
+  }else if(name==='facade'){
+    bytes=texture(1024,640,(x,y)=>{
+      const u=x%256,v=y%320,i=(x>>8)+4*Math.floor(y/320)
+      const shade=14*noise(x/1024,y/640,93,64)
+      if(v<10)return gray(126+shade)
+      if(v<49||v>256||u<16||u>239)return gray(219+shade-68*Math.exp(-v/28))
+      if(v>247)return gray(246)
+      if(u<22||u>233||v<58||Math.abs(u-128)<3||Math.abs(v-103)<3)return gray(126+shade)
+      const blind=v<[80,143,212,114,60,152,95,189][i]
+      const c=blind?152+(v%6)*5:98-v*.29+15*Math.sin(i*74)+shade
+      return [c*.76,c,c*1.18]
+    })
+  }else if(name==='spectators'){
+    const seat=randomStream(743)
+    const colors=[[220,42,44],[232,136,36],[232,229,204],[51,108,159],[27,48,73],[47,123,118]]
+    const rows=Array.from({length:56},()=>({
+      shirt:colors[Math.floor(seat()*colors.length)],skin:seat(),cap:seat()>.44,
+      height:seat()*13,lean:seat()*6-3,empty:seat()<.09
+    }))
+    bytes=texture(1792,80,(x,y)=>{
+      const {shirt,skin,cap,height,lean,empty}=rows[x>>5]
+      const dy=y-16-height,dx=x%32-15.5-lean*(1-y/80)
+      if(!empty){
+        const tone=[226-87*skin,175-89*skin,138-70*skin]
+        if(cap&&Math.abs(dx)<10&&dy>-10&&dy<-5)return shirt
+        if((dx/7)**2+(dy/10)**2<1)return dy<-4?[52,39,32]:tone
+        if(dy>7&&Math.abs(dx)<Math.min(14,5+(dy-7)*1.25)){
+          if(dy<11&&Math.abs(dx)<4)return tone
+          return shirt.map(c=>c*(1.21-y*.009+dx*.013+(seat()-.5)*.13))
+        }
+      }
+      return y>38?[40,53,70]:[18,25,36]
+    })
+  }else if(name==='tarmac'){
+    const pebble=randomStream(1445)
+    bytes=texture(2048,1024,(x,y)=>{
+      const u=x/2048,v=y/1024
+      const stone=pebble()+pebble()-1
+      const lanes=32*noise(u,v,185,4)+17*noise(u,v,56,2)
+      const shoulder=Math.max(0,1-9*Math.min(1-u,u))
+      const joint=x%512<2?23:0
+      const c=168+stone*62+23*noise(u,v,118,75)+17*noise(u,v,8)+lanes-joint
+      return gray(c+shoulder*(9-80*(pebble()<.18)))
+    })
+  }else if(name==='masonry'){
     const grain=randomStream(821)
     bytes=texture(1024,1024,(x,y)=>{
       const row=y>>6,u=(x+(row%2)*64)%1024

@@ -72,13 +72,6 @@ class Live:
                     for a in ("gas", "brake", "left", "right")) for k in inputs):
             raise ValueError("bad controls")
         orders = {i: keyboard(g.cars[i], keys) for i, keys in enumerate(inputs)}
-        for i,cmd in orders.items():
-            c = g.cars[i]
-            # 在路缘预留消除横向惯性的距离。 Reserve room to settle lateral velocity at the kerb.
-            p = g.index(c["s"])
-            edge = min(g.rows[(p+j)%len(g.rows)][7] for j in range(0,31,5))-1.45
-            drift = c["lateral_v"]*abs(c["lateral_v"])/20
-            cmd["left"] = clamp(cmd["left"],-edge-min(0.,drift),edge-max(0.,drift))
         if g.multi:
             for i,k in enumerate(inputs):
                 if type(k.get("pit",0))!=int or not 0<=k.get("pit",0)<=4:
@@ -192,7 +185,11 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Racing.html"
+    viewer = ROOT.parent/"AIF1-Vector.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Sporting.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Racing.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Penalties.html"
     if not viewer.is_file():
@@ -208,9 +205,9 @@ def main():
         parser.error("--db requires --team")
     drivers = args.players
     if not drivers and args.humans < 2:
-        drivers = [ROOT/"drivers"/"pace.py"]
+        drivers = [ROOT/"drivers"/"vector.py"]
         if not args.humans:
-            drivers.append(ROOT/"drivers"/"attack.py")
+            drivers.insert(0, ROOT/"drivers"/"attack.py")
     if not 1 <= len(drivers)+args.humans <= 22:
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):

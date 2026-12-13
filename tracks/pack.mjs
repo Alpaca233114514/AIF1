@@ -1,6 +1,7 @@
 import {readFile,writeFile,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {makeModel} from './model.mjs'
+import {execFileSync} from 'node:child_process'
 
 const read=p=>readFile(p,'utf8')
 const base=process.argv[2]
@@ -19,6 +20,8 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  'hud':'./tracks/hud.js',
+  'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
   'main':'./tracks/viewer.js'
 }
@@ -27,6 +30,7 @@ for(const [key,path] of Object.entries(modules))sources[key]=await read(path.sta
 const files={}
 for(const id of ['shanghai','monaco','barcelona','miami']){
   if(!replays[id])throw Error('Missing replay for '+id)
+  replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile('tracks/'+id+'.json')
   const pit=replays[id].header.pit_lane
   files[id]=makeModel(JSON.parse(files[id+'.json']),pit)
@@ -62,6 +66,9 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
-const html=(await read('tracks/template.html')).replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
+const html=(await read('tracks/template.html'))
+  .replace('/*HUD*/',await read('tracks/hud.css'))
+  .replace('<!--HUD-->',await read('tracks/hud.html'))
+  .replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
 await writeFile(dest,html,{flag:'wx'})
 console.log(dest,Buffer.byteLength(html),'bytes')

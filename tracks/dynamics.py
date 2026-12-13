@@ -21,7 +21,7 @@ def setup(game):
         game.straights.append(all(abs(game.rows[j%n][8]) < .0018 for j in range(i-4,i+26)))
     game.guards = []
     # 反向推算紧急制动距离，跨过起终点。 Backward brake envelope across the lap seam.
-    for limits in game.by_seat if game.machines else [game.limits]:
+    for limits in ([] if game.sporting else game.by_seat if game.machines else [game.limits]):
         profile = [0.]*n
         speed = 96.
         for j in range(2*n-1,-1,-1):
@@ -34,6 +34,8 @@ def setup(game):
         c.setdefault("energy_kj", CAPACITY)
         if game.recovery:
             c["slip"] = 0.
+        if game.sporting:
+            c["aero_damage"]=0.
         c.update(lateral_v=0., ax=0., ay=0., steer=0., travel=0., straight=False,
                  attack_ticks=0, deployment_kw=0., regen_kw=0., overtake=False)
 
@@ -71,13 +73,16 @@ def control(game, i, previous, active, target, request, yellow):
     return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0)
 
 
-def drive(game, i, previous, active, target, offset, request, yellow, dt):
+def drive(game, i, previous, active, target, offset, request, yellow, dt, trace):
     c = game.cars[i]
     machine = game.machines[i] if game.machines else None
     tyre = game.rubber[i] if game.multi else None
     draft, boost = control(game,i,previous,active,target,request,yellow)
     v, left, side = c["v"], c["left"], c["lateral_v"]
     dist = work = electric = recovery = ay = 0.
+    gas = pedal = drag_loss = scrub_loss = wheel_brake = 0.
+    reasons = trace["reasons"]
+    guided = game.kerbs
     slide = False
     h = dt/SUBSTEPS
     mass = machine.mass if machine else 800.
@@ -86,7 +91,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
     derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
     motor = normal*(1.65 if c["attack_ticks"] else 1.)
     grip = tyre.brake if tyre else (1-c.get("wear",0.))**2
-    for _ in range(SUBSTEPS):
+    for step in range(SUBSTEPS):
         s = c["s"]+dist
         p = game.index(s)
         row = game.rows[p]
@@ -95,6 +100,9 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         ratio = clamp(1-left*k,.8,1.2)
         speed2 = v*v
         drag, down = machine.forces(v) if machine else (.84*speed2,1.44*speed2)
+        if game.sporting:
+            drag *= 1+.65*c["aero_damage"]
+            down *= 1-.65*c["aero_damage"]
         if c["straight"]:
             drag *= .78
             down *= .70
@@ -102,38 +110,65 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         resist = air+9.81*row[5]
         corner = tyre.corner[k>0]**2 if tyre else grip
         available = (2.08 if machine else 2.)*(9.81+down/mass)*corner
-        bend = speed2*k/ratio
+        bend = (speed2-side*side if guided else speed2)*k/ratio
         # 阻尼转向响应，横移必须消耗前进距离。 Damped turn-in with finite heading.
         want = clamp(19*(offset-left)-8*side,-11.,11.)
         change = clamp(want,-max(0.,available+bend),max(0.,available-bend))
-        side1 = clamp(side+h*change,-min(5.5,.24*v),min(5.5,.24*v))
+        if game.sporting:
+            # 横向需求超过轮胎能力时沿切线向弯外滑。 Excess cornering demand produces outward drift.
+            response = min(5.5,.24*v)
+            want = (clamp(side+h*want,-response,response)-side)/h
+            change = clamp(want,-available-bend,available-bend)
+            side1 = clamp(side+h*change,-v,v)
+        else:
+            side1 = clamp(side+h*change,-min(5.5,.24*v),min(5.5,.24*v))
         lateral = bend+(side1-side)/h
         ay += lateral/SUBSTEPS
         # 摩擦椭圆限制出弯牵引和拖刹。 Combined lateral and longitudinal tyre demand.
         usage = abs(lateral)/available
         spare = sqrt(max(0.,1-min(1.,usage)**2))
         braking = brake_limit(v)*grip
-        guard = game.guards[i][p]*sqrt(grip)
-        if game.recovery:
+        if not game.sporting:
+            guard = game.guards[i][p]*sqrt(grip)
+        if game.recovery and not game.sporting:
             # 直道极速由动力决定，胎况只缩短可用制动距离。 Avoid tyre-limiting straight speed.
             cap = game.guards[i][(p+1)%len(game.rows)]
             guard = cap*sqrt(grip) if cap<96 else 96.
-        off = abs(left)>row[7]-1.1+1e-8
-        late = v > guard+1.8 or usage > 1.08
+        if game.physics=="grip-3":
+            # 在能量域插值制动曲线，按实际偏移修正当前弯道半径。 Interpolate squared speed on the driven radius.
+            a=game.guards[i][p]
+            cap=sqrt(a*a+u*(cap*cap-a*a))
+            guard=min(96.,cap*sqrt(grip*ratio)) if cap<96 else 96.
+        if guided and abs(left)+.94>row[7] and game.bounds[p]>row[7]-1.1 and abs(left)-.94<row[7]+.94:
+            trace["kerb"]=True
+        off = abs(left)>game.bounds[p]+1e-8
+        overload = max(0.,abs(bend)/available-1.)
+        late = overload>.08 if game.sporting else v > guard+1.8 or usage > 1.08
         slide |= late or off
-        requested = (target-v)/h
-        if late:
+        # 目标是步末速度，避免第一子步猛刹后再补油。 Track the tick endpoint across remaining substeps.
+        requested = (target-v)/((SUBSTEPS-step)*h if guided else h)
+        if late and not game.sporting:
+            if requested > -braking:
+                reasons.add("guard" if v > guard+1.8 else "saturation")
             requested = min(requested,-braking)
-        if game.recovery:
+        if game.sporting:
+            c["slip"]=clamp(max(overload,c["slip"]-h/3),0.,1.)
+            if c["slip"] and requested>0:
+                reasons.add("slip")
+        elif game.recovery:
             # 错过制动点后需要重新建立抓地。 A missed braking point delays traction recovery.
             if late and target>guard+2:
                 c["slip"] = min(1.,c["slip"]+h*8)
             else:
                 c["slip"] = max(0.,c["slip"]-h/3)
             if c["slip"]:
+                if guard*(1-.34*c["slip"]) < v+h*requested or requested > 0:
+                    reasons.add("recovery")
                 requested = min(requested,(guard*(1-.34*c["slip"])-v)/h)
         if off:
-            requested = min(requested, (12-v)/h)
+            reasons.add("off")
+            if not game.sporting:
+                requested = min(requested, (12-v)/h)
         deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
         kw = (base_kw+deployment)*(1-derate)
         traction = (.89+kw/1800+deployment/1000)*(9.81+.42*down/mass)
@@ -143,19 +178,32 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt):
         force = clamp(requested+resist,-braking*spare,thrust*spare)
         # 饱和时轮胎擦滑消能，不允许瞬间切速。 Scrub dissipates speed at saturation.
         scrub = min(19., max(0.,usage-.97)*32) + (6. if off else 0.)
+        if game.sporting:
+            scrub = min(36.,max(0.,usage-.97,overload)*32) + (6. if off else 0.)
         v1 = clamp(v+h*(force-resist-scrub),0.,96.)
         throttle = max(0.,force)/max(.01,thrust)
+        # 按实际轮上力折算，保留同一步内先刹后加的两段。 Integrate both pedals across substeps.
+        gas += throttle
+        pedal += max(0.,-force)/braking
+        wheel_brake += max(0.,-force)*mass
+        drag_loss += resist
+        scrub_loss += scrub
+        if spare < .99 and (requested+resist > thrust*spare or requested+resist < -braking*spare):
+            reasons.add("grip")
         used = deployment*throttle*h
         recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
         work += kw*throttle*h
         electric += used
         recovery += recovered
-        side1 = clamp(side1,-.24*v1,.24*v1)
+        side1 = clamp(side1,-v1,v1) if game.sporting else clamp(side1,-.24*v1,.24*v1)
         lateral_step = .5*(side+side1)*h
         left += lateral_step
-        dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/ratio
+        dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if game.sporting and off else ratio)
         v,side = v1,side1
+    trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pedal/SUBSTEPS,4),
+                 brake_n=round(wheel_brake/SUBSTEPS),resist=round(drag_loss/SUBSTEPS,4),
+                 scrub=round(scrub_loss/SUBSTEPS,4))
     if machine:
         c.update(power_kw=work/dt,derate=derate,
                  temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))

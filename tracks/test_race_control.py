@@ -1,14 +1,14 @@
 import json
 import unittest
 
-from game import Game, ROOT, MARGIN
+from game import Game, ROOT
 from race_control import MIN_TICKS, RECOVERY_TICKS, VSC_SPEED, running
 from ladder_rules import points
 from verify import verify
 
 
 def grid(*cars):
-    g = Game(len(cars), 0)
+    g = Game(len(cars), 0,physics="grip-3")
     for c, (s, left, v) in zip(g.cars, cars):
         c.update(s=s, left=left, v=v)
     return g
@@ -18,7 +18,118 @@ def full(g):
     return {i: dict(v=96, left=c["left"], boost=1) for i, c in enumerate(g.cars)}
 
 
-class Traffic(unittest.TestCase):
+class SportingTests(unittest.TestCase):
+    def test_contact_is_local_no_auto_brakes_or_safety_gap(self):
+        g=Game(3,0)
+        a,b,c=g.cars
+        a.update(s=200.,left=0.,v=32.)
+        b.update(s=194.,left=0.,v=46.)
+        c.update(s=20.,left=0.,v=70.)
+        f=g.step(full(g))
+        self.assertAlmostEqual(a["s"]-b["s"],a["length"])
+        self.assertGreater(b["v"],30)
+        self.assertIn("contact",f["telemetry"][1]["reasons"])
+        self.assertEqual(b["penalty_s"],10)
+        self.assertEqual(f["control"]["flag"],"YELLOW")
+        self.assertFalse(f["control"]["vsc"])
+        self.assertEqual(c["race_flag"],"GREEN")
+        self.assertGreater(c["v"],70.)
+        self.assertEqual(f["telemetry"][2]["brake"],0)
+        self.assertEqual(f["telemetry"][1]["brake"],0)
+
+    def test_minor_contact_no_presumed_fault(self):
+        g=Game(2,0)
+        a,b=g.cars
+        a.update(s=100.,left=0.,v=30.)
+        b.update(s=94.5,left=0.,v=32.)
+        g.step(full(g))
+        self.assertTrue(g.control.yellow)
+        self.assertEqual(g.control.penalties,[])
+        for _ in range(31):
+            g.step({0:dict(v=45,left=0),1:dict(v=24,left=0)})
+        self.assertFalse(g.control.yellow)
+        self.assertIsNone(b["flag"])
+
+    def test_side_contact_only_after_gap_closed(self):
+        g=Game(2,0)
+        a,b=g.cars
+        a.update(s=120.,left=2.4,v=30.)
+        b.update(s=120.,left=0.,v=30.)
+        for _ in range(3):
+            f=g.step({0:dict(v=30,left=0),1:dict(v=30,left=0)})
+        self.assertAlmostEqual(a["left"],2.)
+        self.assertAlmostEqual(b["left"],0.)
+        self.assertIn("contact",f["telemetry"][0]["reasons"])
+        self.assertEqual(g.control.penalties,[])
+
+    def test_local_yellow_pass_penalised_after_the_fact(self):
+        g=Game(3,0)
+        a,b,c=g.cars
+        a.update(s=100.,v=30.,left=2.)
+        b.update(s=99.,v=50.,left=-2.)
+        c.update(s=200.,v=0.,left=0.)
+        for _ in range(5):
+            g.step({0:dict(v=30,left=2),1:dict(v=50,left=-2)})
+        self.assertEqual(b["race_flag"],"DOUBLE_YELLOW")
+        self.assertFalse(g.control.vsc)
+        self.assertEqual(g.control.penalties,[])
+        b["s"]=a["s"]-1
+        g.step(full(g))
+        self.assertGreater(b["s"],a["s"])
+        self.assertEqual(b["reason"],"yellow_pass")
+        self.assertGreater(b["v"],50)
+
+    def test_vsc_delta_and_recovery_no_black_for_stall(self):
+        g=Game(2,0)
+        stalled,fast=g.cars
+        stalled.update(s=350.,left=3.)
+        fast.update(s=0.,left=-2.,v=75.)
+        for _ in range(20):
+            f=g.step({1:dict(v=75,left=-2)})
+        self.assertTrue(f["control"]["vsc"])
+        self.assertIsNone(f["control"]["speed_limit"])
+        for _ in range(12):
+            g.step({1:dict(v=75,left=-2)})
+        self.assertEqual(fast["v"],75.)
+        self.assertLess(fast["vsc_delta"],0)
+        self.assertIn("vsc_delta",[p["reason"] for p in g.control.penalties])
+        for _ in range(68):
+            g.step({1:dict(v=19,left=-2)})
+        self.assertEqual(stalled["flag"],"RETIRED")
+        self.assertEqual(stalled["penalty_s"],0)
+        self.assertEqual(g.control.state()["flag"],"VSC_ENDING")
+        for _ in range(100):
+            g.step({1:dict(v=19,left=-2)})
+        self.assertFalse(g.control.vsc)
+
+    def test_track_limits_do_not_stop_car_at_gate(self):
+        g=Game(2,0)
+        c=g.cars[0]
+        gate=g.checkpoints[0]
+        c.update(s=gate["s"]-.5,left=gate["halfWidth"]+1.1,v=25.)
+        f=g.step({0:dict(v=30,left=9)})
+        self.assertGreater(c["s"],gate["s"])
+        self.assertGreater(c["v"],20.)
+        self.assertEqual(c["limits_count"],1)
+        self.assertEqual(c["passed"],1)
+        self.assertIn("track_limits",f["telemetry"][0]["reasons"])
+        self.assertFalse(g.control.yellow)
+
+    def test_no_automatic_corner_brake(self):
+        g=Game(1,0)
+        c=g.cars[0]
+        c.update(s=4700.,passed=39,v=80.,left=0.)
+        wall=False
+        for _ in range(28):
+            t=g.step({0:dict(v=96,left=0)})["telemetry"][0]
+            self.assertFalse({"guard","recovery","saturation"} & set(t["reasons"]))
+            self.assertEqual(t["brake"],0.)
+            wall |= "wall" in t["reasons"]
+        self.assertTrue(wall)
+        self.assertGreater(c["aero_damage"],0)
+
+
+class ArchivedTraffic(unittest.TestCase):
     def separated(self, g):
         for i, c in enumerate(g.cars):
             for o in g.cars[:i]:
@@ -59,9 +170,9 @@ class Traffic(unittest.TestCase):
         self.assertEqual(f["control"]["incidents"][0]["ticks"], RECOVERY_TICKS)
 
     def test_missed_gate_no_undertaking_or_phantom_gate(self):
-        g = Game(3,0)
+        g = Game(3,0,physics="grip-3")
         cp = g.checkpoints[0]
-        g.cars[0].update(s=cp["s"]-.45, left=cp["halfWidth"]-MARGIN-.01, v=10.)
+        g.cars[0].update(s=cp["s"]-.45, left=g.gate_limit(cp)-.01, v=10.)
         g.cars[1].update(s=cp["s"]-8, left=-3, v=95.)
         g.cars[2].update(s=cp["s"]-9, left=0, v=96.)
         g.step({**full(g),0:g.decode(0,"15 9")})
@@ -71,7 +182,7 @@ class Traffic(unittest.TestCase):
             self.assertTrue(g.control.yellow)
             self.assertTrue(all(c["passed"] == 0 for c in g.cars))
             self.assertLess(g.cars[2]["s"],g.cars[1]["s"])
-        for _ in range(20):
+        for _ in range(21):
             g.step(full(g))
         self.assertFalse(g.control.yellow)
         self.assertEqual([c["strikes"] for c in g.cars], [1,0,0])
@@ -93,7 +204,7 @@ class Traffic(unittest.TestCase):
 
     def test_penalty_reverses_finish_preserves_clock_and_replays(self):
         for enabled in (False, True):
-            g = Game(2,0,penalties=enabled)
+            g = Game(2,0,penalties=enabled,physics="grip-3")
             doc = dict(names=["A","B"],header=g.header(),frames=[g.frame()])
             while not g.done:
                 doc["frames"].append(g.step({0:g.decode(0,"0 0" if g.turn<11 else "96 0"),
@@ -154,7 +265,7 @@ class Traffic(unittest.TestCase):
             self.assertFalse(g.control.yellow)
 
     def test_blocker_removed_replay_and_tamper(self):
-        g = Game(3,0)
+        g = Game(3,0,physics="grip-3")
         doc = dict(names=["a","b","c"],header=g.header(),frames=[g.frame()])
         while not g.done:
             orders = full(g)
@@ -173,7 +284,7 @@ class Traffic(unittest.TestCase):
 
     def test_designed_dimensions_and_vsc_battery(self):
         d = json.loads((ROOT/"designs/astra.json").read_text("utf-8-sig"))
-        g = Game(2,0,[d,d])
+        g = Game(2,0,[d,d],physics="grip-3")
         self.assertEqual(g.rules, "constructor-5")
         self.assertEqual(g.cars[1]["width"],g.machines[1].width)
         for _ in range(10):

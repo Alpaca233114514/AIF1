@@ -1,7 +1,6 @@
 import * as T from 'three'
 
 const {clamp,lerp}=T.MathUtils
-const up=new T.Vector3(0,1,0)
 
 export function rig(car){
   const get=name=>car.getObjectByName(name)
@@ -50,15 +49,6 @@ export function place(car,point,state){
     wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
   })
   parts.wings.forEach((part,j)=>part.rotation.x=wing*(j<2?-.27:-.14))
-  return yaw
-}
-
-export function chaseView(pose,track,point,state,yaw){
-  const {p,forward,left}=point
-  const back=pose(track,state.s-9,state.left)
-  const eye=back.p.addScaledVector(up,3.3).addScaledVector(left,-3.2*yaw)
-  const target=p.clone().addScaledVector(up,1.06).addScaledVector(forward,5).addScaledVector(left,1.9*yaw)
-  return [eye,target,state.s]
 }
 
 export function powerStatus(c){
@@ -66,24 +56,107 @@ export function powerStatus(c){
   const percent=clamp(Math.round(c.energy_kj/8),0,100)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
-  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'#dcff57'
+  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
+}
+
+const causes={
+  contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
+  guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
+  driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
+  traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'
+}
+
+const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
+  yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
+  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触'}
+
+export function sportingFlags(frame,prior,focus,name,signal,penalty){
+  const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
+  const local=c.race_flag==='DOUBLE_YELLOW'?'双黄旗 · 大幅减速':c.race_flag==='YELLOW'?'黄旗 · 减速':''
+  let message=''
+  if(control.vsc){
+    const delta=c.vsc_delta
+    message=(control.ending_ticks?'VSC 即将结束':'VSC')+' · 禁止超车'
+    if(Number.isFinite(delta))message+='　Δ '+(delta>=0?'+':'')+delta.toFixed(2)+' s'
+    if(local)message+='　'+local
+  }else if(local){
+    message=local+' · 禁止超车'
+  }else if(c.blue_for!=null){
+    message='蓝旗　尽快让行 · '+name(c.blue_for)
+  }else if(before.race_flag!=='GREEN'||prior.control?.vsc){
+    message='绿旗　恢复比赛'
+  }else if(control.incidents.length){
+    const z=control.incidents[0]
+    message='局部'+(z.double?'双黄旗':'黄旗')+'　'+Math.round(z.s)+' m · '+(rulings[z.reason]||'事故')
+  }
+  signal.textContent=message
+  signal.className=message.startsWith('绿旗')?'':'yellow'
+  signal.style.backgroundColor=message.startsWith('蓝旗')?'#68c1ff':''
+  signal.hidden=!message
+  const alerts=[]
+  cars.forEach((car,i)=>{
+    const old=prior.cars[i]
+    if(car.flag==='BLACK'&&old.flag!=='BLACK')alerts.push(name(i)+'　黑旗 · '+rulings[car.reason])
+    else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　停车退赛')
+    else if(car.strikes>old.strikes)alerts.push(name(i)+'　'+(rulings[car.reason]||'罚时')+' +'+(car.penalty_s-old.penalty_s)+' s')
+    else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
+  })
+  penalty.textContent=alerts.slice(0,2).join('　')
+  penalty.className='penalty'
+  penalty.hidden=!alerts.length
+}
+
+export function showTelemetry(frame,seat){
+  const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
+  const set=(id,value)=>{document.getElementById(id).textContent=value}
+  const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
+  set('target','目标 '+target+' km/h')
+  for(const key of ['throttle','brake']){
+    const meter=document.getElementById(key),value=trace?.[key]
+    const pct=Number.isFinite(value)?Math.round(clamp(value,0,1)*100)+'%':'—'
+    meter.style.setProperty('--level',pct==='—'?'0%':pct)
+    meter.lastElementChild.textContent=pct
+  }
+  const side=x=>Number.isFinite(x)?(Math.abs(x)<.05?'0.0':(x<0?'右':'左')+Math.abs(x).toFixed(1)):'—'
+  set('offset','走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
+  set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
+  const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
+  if(trace?.scrub>0)labels.push('擦滑')
+  if(trace?.kerb)labels.push('压路肩')
+  set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
+}
+
+export function defaultDriver(replay){
+  if(replay.humans)return 0
+  const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
+  return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
 }
 
 export function highlights(replay){
   const clips=[],lastAttack=new Map()
   const {frames,header,names}=replay
+  const apexes=header.checkpoints?.filter(g=>g.phase==='apex')||[]
+  const shown=new Set()
   for(let j=1;j<frames.length;j++){
     const frame=frames[j],time=frame.turn*header.dt
     frame.cars.forEach((c,i)=>{
       const old=frames[j-1].cars[i]
       let title,lead
-      if(c.lane==='IN'&&old.lane==='TRACK'){
+      if(frame.telemetry?.[i]?.reasons?.some(k=>k==='wall'||k==='contact') &&
+         !frames[j-1].telemetry?.[i]?.reasons?.some(k=>k==='wall'||k==='contact')){
+        title='碰撞';lead=2
+      }else if(c.lane==='IN'&&old.lane==='TRACK'){
         title='进站';lead=3.2
       }else if(old.lane==='OUT'&&c.lane==='TRACK'){
         title='出站';lead=4.5
       }else if(c.overtake&&!old.overtake&&time-(lastAttack.get(i)??-99)>15){
         title='攻防';lead=1.7;lastAttack.set(i,time)
+      }else if(frame.telemetry?.[i]?.kerb && !c.completed){
+        const gate=apexes.find(g=>Math.abs(c.s-g.s)<10)
+        if(!gate||shown.has(gate.turn))return
+        shown.add(gate.turn)
+        title='T'+gate.turn+' 压路肩';lead=4.5
       }else return
       const at=Math.max(0,time-lead)
       const clock=Math.floor(at/60)+':'+String(Math.floor(at%60)).padStart(2,'0')
@@ -91,6 +164,46 @@ export function highlights(replay){
     })
   }
   return clips.sort((a,b)=>a.at-b.at)
+}
+
+export function showGuide(circuit,pose,path,enabled){
+  if(!enabled||!path){
+    if(circuit.guide)circuit.guide.visible=false
+    return
+  }
+  if(circuit.guide){circuit.guide.visible=true;return}
+  const track=circuit.t,ds=track.length/path.length
+  const positions=[],colors=[]
+  const tones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
+  // 箭头两翼分别贴合道路，避免急弯内侧穿出路面。 Sample both wings on the curved road surface.
+  for(let i=0;i<path.length;i+=2){
+    const vertex=(d,x,h)=>{
+      const u=i+d/ds,j=Math.floor(u),n=path.length
+      const offset=lerp(path[(j+n)%n][0],path[(j+1)%n][0],u-j)
+      const {p,left,forward}=pose(track,u*ds,offset+x)
+      return p.addScaledVector(forward.cross(left).normalize(),h)
+    }
+    const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=tones[path[i][1]]
+    for(const x of [-.48,.48]){
+      const b=vertex(.08,x,.09),c=vertex(-.58,x,.09)
+      for(const p of [a,b,c,a,c,d]){
+        positions.push(p.x,p.y,p.z)
+        colors.push(tone.r,tone.g,tone.b)
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false,
+    transparent:true,opacity:.48,depthWrite:false,forceSinglePass:true})
+  // 透视投影下 1/w 是视空间深度，淡出车尾下方的箭头。 Fade near chevrons using perspective depth.
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
+      'diffuseColor.a *= smoothstep(6.5, 12.0, 1.0 / gl_FragCoord.w);\n#include <opaque_fragment>')
+  }
+  circuit.guide=new T.Mesh(geometry,material)
+  circuit.root.add(circuit.guide)
 }
 
 export function releaseCircuit(circuit){

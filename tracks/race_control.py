@@ -11,7 +11,7 @@ EPS = 1e-8
 
 
 def running(car):
-    return car["finish"] is None and car.get("flag") != "BLACK"
+    return car["finish"] is None and car.get("flag") not in ("BLACK","RETIRED")
 
 
 def adjusted_time(car):

@@ -1,5 +1,7 @@
+import {clock,speedometer,standings,marker} from 'hud'
+import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit} from 'motion'
+import {rig,motion,place,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -11,9 +13,7 @@ const web=new T.WebGLRenderer({antialias:true,alpha:true})
 web.setPixelRatio(Math.min(2,devicePixelRatio))
 $('#scene').append(web.domElement)
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(),ctrl=new OrbitControls(cam,web.domElement)
-ctrl.maxPolarAngle=1.51
-ctrl.minDistance=6
-ctrl.zoomToCursor=true
+const camera=cameras(ctrl,cam,document.body.dataset.live==='1')
 const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
 scene.environment=env.fromScene(room,.05).texture
 env.dispose();room.dispose()
@@ -32,7 +32,7 @@ const sunlight=sun.position.clone().normalize()
 function lightView(s){
   if(mode==='map')return
   atlas.prepare(circuit,s,sunlight,split)
-  const center=mode==='chase'?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target
+  const center=following(mode)?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target
   sun.position.copy(center).addScaledVector(sunlight,240)
   sun.target.position.copy(center)
 }
@@ -213,11 +213,11 @@ function updateMap(){
   const scale=Math.min(385/size.x,247/size.z)
   toMap=v=>[220+(v.x-center.x)*scale,150+(v.z-center.z)*scale]
   c.clearRect(0,0,440,300)
-  c.lineWidth=6;c.lineJoin='round';c.lineCap='round'
+  c.lineWidth=7;c.lineJoin='round';c.lineCap='round'
   for(let i=0;i<3;i++){
     c.beginPath()
     for(const r of track.samples)if(section(track,r[0])===i)c.lineTo(...toMap(new V(r[1],r[2],r[3])))
-    c.strokeStyle=colors[i];c.stroke()
+    c.strokeStyle='#fff';c.stroke()
   }
 }
 function setPlay(on){
@@ -252,6 +252,7 @@ async function choose(id,custom){
   }
   circuit.model.getObjectByName('Checkpoint').visible=!!replay.header.checkpoints
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
+  $('#duration').textContent='/ '+clock(duration)
   const which=ids.indexOf(id)
   $('#round').textContent='AIF1   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
@@ -284,7 +285,7 @@ async function choose(id,custom){
     dots.push(dot)
     group.add(dot,car)
   })
-  $('#driver').selectedIndex=live?0:Math.max(0,replay.names.indexOf('Attack'))
+  $('#driver').selectedIndex=defaultDriver(replay)
   const clips=live?[]:highlights(replay),jump=$('#clips')
   jump.hidden=!clips.length
   jump.replaceChildren(new Option('精彩片段',''),...clips.map((clip,j)=>new Option(clip.label,j)))
@@ -310,26 +311,32 @@ async function choose(id,custom){
 function view(key){
   if(!track)return
   mode=key
-  const W=innerWidth,H=innerHeight,chase=mode==='chase',top=mode==='map'
+  const W=innerWidth,H=innerHeight,chase=following(mode),top=mode==='map'
   document.body.classList.toggle('chase',chase)
-  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
-  ctrl.enabled=!chase
+  document.querySelectorAll('button[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
+  camera.select(mode)
   web.setSize(W,H);cam.aspect=W/H/(split?2:1);cam.clearViewOffset()
-  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:61):32
+  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:W<H?68:56):mode==='free'?52:32
   cam.updateProjectionMatrix()
   scene.background=chase?new T.Color(0xc6dff6):null
   scene.fog=chase?new T.Fog(0xc6dff6,210,1350):null
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
-  if(!chase){
-    const wide=W>950&&H>600,small=!wide&&H>600
+  if(mode==='free'){
+    const focus=$('#driver').selectedIndex,car=vehicles[focus]
+    const start=pose(track,replay.frames[0].cars[focus].s)
+    ctrl.target.copy(now?car.position:start.p)
+    cam.position.copy(ctrl.target).addScaledVector(now?car.getWorldDirection(new V()):start.forward,-23).addScaledVector(up,12)
+    ctrl.update()
+  }else if(!chase){
+    const wide=W>950&&H>600,small=!wide&&H>550
     const gpMap=top&&!!replay.header.mode
-    const freeW=wide?(gpMap?Math.max(W*.35,W-740):W*.625):W*.9
-    const freeH=H-(wide?248:small?(gpMap?540:410):148)
+    const freeW=wide?W*(gpMap?.51:.625):W*.9
+    const freeH=H-(wide?220:small?(gpMap?510:410):148)
     const span=Math.max(size.x/freeW,(top?size.z:size.z*.71)/Math.max(freeH,H*.32))
     const range=span*H/(2*Math.tan(cam.fov*Math.PI/360))*(top?1.04:1.2)
-    cam.setViewOffset(W,H,wide&&!gpMap?-W*.133:0,small?(gpMap?16:-65):0,W,H)
+    if(top)cam.setViewOffset(W,H,wide?-W*(gpMap?.043:.133):0,small?(gpMap?16:-65):0,W,H)
     ctrl.maxDistance=range*2.5
     if(top){
       ctrl.target.copy(center)
@@ -354,7 +361,9 @@ function recordStints(frame){
 }
 function showStrategy(c,focus,turn){
   const t=c.tyres,shade=compoundColor[c.compound]
-  $('#lap').textContent='LAP '+c.lap+' / '+replay.header.laps
+  $('#lap').textContent=String(c.lap).padStart(2,'0')
+  $('#laps').textContent='/ '+String(replay.header.laps).padStart(2,'0')
+  $('#laptime').textContent=clock(c.finish?c.last_lap:Math.max(0,now-c.lap_start))
   $('#compound').textContent=tyreName[c.compound]+' · '+c.age+' 圈'
   $('#compound').style.color=shade
   corners.forEach((cell,i)=>{
@@ -372,8 +381,8 @@ function showStrategy(c,focus,turn){
     el.style.setProperty('--compound',compoundColor[s.compound])
     return el
   }))
-  const state={IN:'进站',SERVICE:'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
-  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':c.flag==='BLACK'?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+  const state={IN:'进站',SERVICE:c.pit.serving?'执行罚时 '+(c.pit.serving*.1).toFixed(1)+' s':'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
+  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
 }
 function raceTime(c){
   const raw=c.classified?c.lap_start:c.finish
@@ -388,6 +397,7 @@ function flags(idx,focus){
   signal.hidden=penalty.hidden=true
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
+  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty)
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -413,6 +423,12 @@ function flags(idx,focus){
     penalty.hidden=false
   }
 }
+const guideButton=$('#guide')
+guideButton.onclick=()=>{
+  const on=guideButton.getAttribute('aria-pressed')!=='true'
+  guideButton.setAttribute('aria-pressed',String(on))
+  dirty=true
+}
 function render(){
   const tick=now/replay.header.dt
   let lo=0,hi=replay.frames.length
@@ -425,6 +441,8 @@ function render(){
   const pos=idx+(tick-from)/((replay.frames[idx+1]?.turn-from)||1)
   const a=replay.frames[idx].cars,b=(replay.frames[idx+1]||replay.frames[idx]).cars
   const focus=$('#driver').selectedIndex
+  showGuide(circuit,pose,replays[track.id].guide,following(mode) &&
+    guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'))
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
@@ -432,18 +450,8 @@ function render(){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  $('#board').textContent=ranking.map(i=>rank(i)+'  '+replay.names[i].slice(0,14)+'  '+(a[i].flag==='BLACK'?'DSQ':a[i].finish?raceTime(a[i]).toFixed(3)+'s':atEnd?'DNF '+progress(a[i]).toFixed(1)+' m':Math.floor(a[i].s)+' m')+penaltyLabel(a[i])).join('\n')
-  if(gp){
-    showStrategy(a[focus],focus,from)
-    const leader=a[ranking[0]]
-    $('#board').textContent='POS  DRIVER       TYRE  PIT    '+(atEnd?'GAP':'LAP')+'\n'+ranking.map(i=>{
-      const c=a[i],name=replay.names[i].slice(0,11).padEnd(12)
-      const lost=leader.completed-c.completed
-      const finish=lost>0?'+'+lost+' LAP':i===ranking[0]?raceTime(c)?.toFixed(2):'+'+(raceTime(c)-raceTime(leader)).toFixed(2)
-      const state=c.flag==='BLACK'?'DSQ':atEnd&&!c.classified?'NC':c.finish?finish:atEnd?'DNF':c.lane==='TRACK'?'L'+c.lap:c.lane
-      return String(rank(i)).padStart(2)+'   '+name+c.compound[0]+String(c.age).padStart(2)+'    '+c.stops+'    '+state+penaltyLabel(c)
-    }).join('\n')
-  }
+  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
+  if(gp)showStrategy(a[focus],focus,from)
   const views=[]
   ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
   for(const [i,car] of vehicles.entries()){
@@ -452,22 +460,22 @@ function render(){
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
-    const yaw=place(car,point,state)
+    place(car,point,state)
     const chosen=i===focus
-    car.visible=a[i].flag!=='BLACK'&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
-    const dot=dots[i];dot.visible=a[i].flag!=='BLACK'&&mode==='map'&&(chosen||!a[i].finish)
+    car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
+    const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
     dot.position.copy(p).y+=3
     dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
     dot.material.color.setHex(chosen?0xffffff:0x14161d)
     dot.renderOrder=chosen?40:6
-    if(mode==='chase'&&(split?i<2:chosen)){
-      views.push(chaseView(pose,track,point,state,yaw))
+    if(following(mode)&&(split?i<2:chosen)){
+      views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
     }
     const power=powerStatus(a[i])
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
     const speed=Math.round(k('v')*3.6)
     const local=s-(a[i].completed||0)*track.length
-    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
+    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
     const gate=checkpoints?.[a[i].passed]
     const missed=a[i].misses>replay.frames[Math.max(0,idx-10)].cars[i].misses
     const label=gate?'T'+gate.turn+' '+({entry:'入弯',apex:'弯心',exit:'出弯'})[gate.phase]+'　'+Math.max(0,Math.ceil(gate.s-local))+' m':'全部通过'
@@ -483,12 +491,13 @@ function render(){
       }
       const braking=k('v')>advisory+.3&&!a[i].finish
       const el=$(split?'#dash'+i:'#hud')
-      el.style.borderColor=braking?'#ff674f':'#dcff57'
+      el.style.borderColor=braking?'#ff674f':'var(--accent)'
       el.dataset.brake=braking?'1':'0'
     }
     if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+'\n'+cp
     if(chosen){
-      $('#speed').textContent=Math.round(k('v')*3.6)
+      speedometer(Math.round(a[i].v*3.6))
+      showTelemetry(replay.frames[idx],i)
       $('#energy').hidden=!power
       if(power){
         $('#energy span').textContent=power.text
@@ -498,15 +507,12 @@ function render(){
       }
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
-      $('#checkpoint').style.color=missed?'#ff826a':'#dcff57'
-      if(gate){
-        ctx.beginPath();ctx.arc(...toMap(pose(track,gate.s).p),9,0,Math.PI*2)
-        ctx.fillStyle='#dcff57';ctx.fill()
-      }
-      ctx.beginPath();ctx.arc(...toMap(p),11,0,Math.PI*2);ctx.fillStyle='white';ctx.fill()
-    }
+      $('#checkpoint').classList.toggle('missed',missed)
+      if(gate)marker(ctx,toMap(pose(track,gate.s).p),'#ffcd60',8)
+    }else if(car.visible)marker(ctx,toMap(p),'#fff',8)
   }
   if(views.length){
+    marker(ctx,toMap(vehicles[focus].position),'#47ffcd',14)
     const width=innerWidth/views.length
     web.setScissorTest(split)
     views.forEach(([eye,target,s],i)=>{
@@ -524,10 +530,12 @@ function render(){
     el.style.left=(p.x+1)*innerWidth/2+'px'
     el.style.top=(1-p.y)*innerHeight/2-21+'px'
   }
-  $('time').textContent=Math.floor(now/60)+':'+(now%60).toFixed(1).padStart(4,'0')
+  $('time').textContent=clock(now)
+  $('#seek').style.setProperty('--progress',(duration?now/duration*100:0)+'%')
   $('#seek').value=now
 }
 function loop(t){
+  camera.move(t)
   if(live)pollPads()
   if(playing&&live){
     if(!pending&&t>=nextTick){
@@ -547,12 +555,19 @@ function loop(t){
 }
 ctrl.addEventListener('change',()=>dirty=true)
 $('#seek').oninput=e=>{setPlay(false);now=Math.abs(+e.target.value-duration)<1e-7?duration:+e.target.value;dirty=true}
-$('#driver').onchange=()=>{view('chase')}
+$('#driver').onchange=()=>{if(mode==='orbit'||mode==='free')dirty=true;else view('chase')}
 $('#play').onclick=()=>{if(live&&finished)return;if(!live&&now>=duration)now=0;setPlay(!playing)}
 document.querySelectorAll('button[data-track]').forEach(b=>b.onclick=()=>live?restart(b.dataset.track):choose(b.dataset.track))
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
+document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
 web.domElement.ondblclick=()=>view(mode)
-window.onresize=()=>view(mode)
+window.onresize=()=>{
+  if(mode!=='free'&&mode!=='orbit')return view(mode)
+  web.setSize(innerWidth,innerHeight)
+  cam.aspect=innerWidth/innerHeight
+  if(mode==='orbit')cam.fov=innerWidth<innerHeight?68:56
+  cam.updateProjectionMatrix()
+  dirty=true
+}
 $('label').onkeydown=e=>{if(e.key==='Enter')$('#load').click()}
 $('#load').onchange=async e=>{
   const file=e.target.files[0]

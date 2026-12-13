@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from game import Game, IDS
+from game import Game, IDS, PHYSICS
 from grand_prix import GrandPrix
 from race_control import SPRINT, CONSTRUCTOR
 
@@ -16,16 +16,19 @@ def verify(doc, expand=False):
     if not doc["frames"]:
         raise ValueError("missing starting state")
     args = len(doc["names"]), IDS.index(h["track"]), h.get("designs")
-    recovery = h.get("physics")=="grip-2"
+    physics = h.get("physics")
+    recovery = physics in ("grip-2","grip-3",PHYSICS)
     if "mode" in h:
-        g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,
+        g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
-        g = Game(*args,legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,
+        g = Game(*args,legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
+    if "telemetry" not in h and physics not in ("grip-3",PHYSICS):
+        g.record_telemetry = False
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")
     snapshots = iter(doc["frames"])
@@ -62,7 +65,7 @@ def verify(doc, expand=False):
         if expand and "faults" in frame:
             actual["faults"] = frame["faults"]
         if (actual["cars"] != frame["cars"] or actual.get("control") != frame.get("control")
-                or frame["turn"] != turn):
+                or actual.get("telemetry") != frame.get("telemetry") or frame["turn"] != turn):
             raise ValueError(f"state mismatch at {turn}")
     if next(snapshots,None) is not None:
         raise ValueError("extra snapshot")
