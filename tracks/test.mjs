@@ -1,13 +1,52 @@
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
-import {Vector3 as V,Group,ShaderLib,MeshStandardMaterial} from 'three'
+import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
+import {pitGhost,releaseCar} from './motion.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
 const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
+{
+  const car=new Group(),body=new Mesh(),stripe=new Mesh(),shadow=new Mesh()
+  shadow.name='GroundShadow'
+  body.castShadow=true
+  body.renderOrder=-1
+  car.stripes=stripe.material
+  car.add(body,stripe,shadow)
+  const other=car.clone(),original=body.material
+  for(const physics of [undefined,'grip-1','grip-2']){
+    pitGhost(car,physics,'SERVICE')
+    assert.equal(body.material,original)
+  }
+  for(const physics of ['grip-3','grip-4']){
+    for(const lane of ['IN','SERVICE','OUT','SERVICE']){
+      pitGhost(car,physics,lane)
+      assert.equal(other.children[0].material,original)
+      assert.equal(original.opacity,1)
+      assert.equal(body.material.opacity,.45)
+      assert.ok(body.material.transparent&&!body.material.depthWrite&&!body.castShadow)
+      assert.equal(body.children.length,1)
+      assert.ok(!body.children[0].material.colorWrite&&body.children[0].material.depthWrite)
+      assert.equal(shadow.visible,false)
+      car.stripes.color.setHex(0xff5959)
+      assert.equal(stripe.material.color.getHex(),0xff5959)
+    }
+    pitGhost(car,physics,'TRACK')
+    assert.equal(body.material,original)
+    assert.equal(body.children.length,0)
+    assert.equal(body.renderOrder,-1)
+    assert.ok(body.castShadow&&shadow.visible&&!stripe.castShadow)
+    assert.equal(stripe.material,car.stripes)
+  }
+  let released=0
+  for(const m of car.ghost.materials.values())m.addEventListener('dispose',()=>released++)
+  releaseCar(car)
+  assert.equal(released,2)
+  console.log('Pit ghost transitions, shared materials and legacy replays OK')
+}
 {
   const idle=[],buffers=new Set()
   globalThis.window={requestIdleCallback:callback=>idle.push(callback)}

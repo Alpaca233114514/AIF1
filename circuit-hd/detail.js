@@ -163,6 +163,7 @@ export function detail(T,web,scene,sun,sky){
     map.minFilter=map.magFilter=T.LinearFilter
     map.needsUpdate=true
     const shadow=new T.Mesh(new T.PlaneGeometry(3.2,6.4),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}))
+    shadow.name='GroundShadow'
     shadow.rotation.x=-Math.PI/2
     shadow.position.y=.014
     shadow.renderOrder=1

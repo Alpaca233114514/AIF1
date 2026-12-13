@@ -1,7 +1,7 @@
 import {clock,speedometer,standings,marker} from 'hud'
 import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
+import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -86,6 +86,7 @@ const fleet=await Promise.all(skin.map(async name=>{
   car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
   if(uhd){uhd.car(car);return car}
   const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
+  contact.name='GroundShadow'
   contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
   car.add(contact)
   return car
@@ -310,7 +311,7 @@ async function choose(id,custom){
   for(const [i,key] of ['#save','#json'].entries()){
     $(key).href=next.downloads[i];$(key).download=id+(i?'.json':'.glb')
   }
-  for(const car of vehicles)car.stripes?.dispose()
+  for(const car of vehicles)releaseCar(car)
   for(const dot of dots){dot.geometry.dispose();dot.material.dispose()}
   group.clear();vehicles.length=0;dots.length=0
   $('#driver').replaceChildren()
@@ -554,7 +555,10 @@ function render(){
   ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
   for(const [i,car] of vehicles.entries()){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
-    if(car.stripes)car.stripes.color.set(compoundColor[a[i].compound])
+    if(car.stripes){
+      car.stripes.color.set(compoundColor[a[i].compound])
+      pitGhost(car,replay.header.physics,a[i].lane)
+    }
     const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
     const state=motion(a[i],b[i],seconds,pos-idx)
     const {s,left}=state,point=pose(track,s,left),p=point.p
