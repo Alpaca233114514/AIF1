@@ -79,7 +79,7 @@ function keys(i){
   const x=pad.axes[0]||0
   const digital=left||right||value(14)>.5||value(15)>.5
   return {gas:gas?1:dead(value(7),.04), brake:brake||dead(value(6),.04),
-          left:digital?left||value(14)>.5:dead(-x,.14),right:digital?right||value(15)>.5:dead(x,.14),
+          left:digital?left||value(14)>.5:dead(-x,.10),right:digital?right||value(15)>.5:dead(x,.10),
           boost:boost||value(0)>.5}
 }
 function disconnect(index){
@@ -280,7 +280,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,replay.header.physics==='grip-5'?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
     dot.renderOrder=4+i

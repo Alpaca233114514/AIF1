@@ -28,6 +28,11 @@ try{
   assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
   await page.click('#details')
   assert.ok(await page.isVisible('#throttle'))
+  if(await page.evaluate(()=>window.replays.shanghai.header.physics==='grip-6')){
+    assert.ok(await page.isVisible('#loads'))
+    assert.match(await page.textContent('#steering'),/前轮 -?\d+\.\d{2}°/)
+    assert.equal(await page.locator('#loads b').count(),4)
+  }
   await snap('details')
   await page.click('#guide')
   await page.click('#details')

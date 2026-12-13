@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane){
-  const active=['grip-3','grip-4','grip-5'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=['grip-3','grip-4','grip-5','grip-6'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -70,6 +70,7 @@ export function rig(car,design){
       part.userData.trim=T.MathUtils.degToRad(wing.angle-(front?18:24))
     })
   }
+  car.parts.ride=car.parts.body.position.y
 }
 
 // 有界 Hermite 插值让停车和起步时的速度连续。 Limit tangents to prevent overshoot at a stop.
@@ -88,6 +89,7 @@ export function motion(a,b,seconds,t){
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
+          stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
           yaw:a.yaw===undefined?null:k('yaw'),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
@@ -102,8 +104,15 @@ export function place(car,point,state){
   car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
   car.rotateY(yaw)
   const parts=car.parts
-  parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
-  parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
+  if(state.stroke){
+    const [fl,fr,rl,rr]=state.stroke
+    parts.body.position.y=parts.ride-(fl+fr+rl+rr)/4
+    parts.body.rotation.x=Math.atan((fl+fr-rl-rr)/6.8)
+    parts.body.rotation.z=Math.atan((fr+rr-fl-rl)/3.24)
+  }else{
+    parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
+    parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
+  }
   parts.steering.rotation.z=steer*7
   parts.wheels.forEach((wheel,j)=>{
     const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
@@ -181,6 +190,17 @@ export function showTelemetry(frame,seat){
   }
   const side=x=>Number.isFinite(x)?(Math.abs(x)<.05?'0.0':(x<0?'右':'左')+Math.abs(x).toFixed(1)):'—'
   set('offset','走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
+  const loads=document.getElementById('loads')
+  loads.hidden=!car.wheel_load
+  if(car.wheel_load){
+    const [fl,fr,rl,rr]=car.wheel_load
+    const pct=Math.round((fl+fr)*100/(fl+fr+rl+rr))
+    set('steering','前轮 '+(car.steer*180/Math.PI).toFixed(2)+'°')
+    set('balance','前轴 '+pct+'%')
+    loads.style.setProperty('--front',pct+'%')
+    for(const [j,cell] of [...loads.querySelectorAll('b')].entries())
+      cell.textContent=(car.wheel_load[j]/1000).toFixed(2)
+  }
   set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
   const labels=Array.isArray(trace?.reasons)?trace.reasons.map(k=>causes[k]).filter(Boolean):[]
   if(trace?.scrub>0)labels.push('擦滑')

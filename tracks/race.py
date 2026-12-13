@@ -210,7 +210,9 @@ def main():
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
-    viewer = ROOT.parent/"AIF1-Steering.html"
+    viewer = ROOT.parent/"AIF1-Grip6.html"
+    if not viewer.is_file():
+        viewer = ROOT.parent/"AIF1-Steering.html"
     if not viewer.is_file():
         viewer = ROOT.parent/"AIF1-Vector.html"
     if not viewer.is_file():
