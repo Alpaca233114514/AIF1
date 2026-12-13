@@ -29,6 +29,8 @@ try{
       if(h===2)await page.keyboard.down('ArrowUp')
       if(gp&&h)await page.keyboard.press('1')
       if(gp&&h===2)await page.keyboard.press('9')
+      if(gp&&h)await page.waitForFunction(count=>document.querySelector('#keys').textContent.includes(
+        count===2?'起步胎 软 / 硬':'起步胎 软'),h)
       await page.click('#play')
       await page.waitForFunction(()=>document.querySelector('time').textContent>='0:01.0')
       await page.click('#play')
@@ -48,8 +50,21 @@ try{
       assert.ok(cars.every(c=>c.v>5))
       if(h)assert.ok(cars[0].boost<80)
       if(h===2)assert.equal(cars[1].boost,80)
+      if(gp&&h===2){
+        await page.keyboard.press('3')
+        await page.keyboard.press('7')
+        await page.keyboard.press('Space')
+        await page.waitForFunction(()=>document.querySelector('#dash0').textContent.includes('预约 硬胎')&&
+          document.querySelector('#dash1').textContent.includes('预约 软胎'))
+        await page.keyboard.press('4')
+        await page.keyboard.press('0')
+        await page.waitForFunction(()=>!document.querySelector('#dash0').textContent.includes('预约')&&
+          !document.querySelector('#dash1').textContent.includes('预约'))
+        await page.keyboard.press('Space')
+      }
       await page.click('button[data-track=monaco]')
       await page.waitForSelector('body[data-track=monaco]',{state:'attached'})
+      assert.match(await page.textContent('#play'),/发车/)
       if(h){
         await page.evaluate(count=>{
           window.simPads=Array.from({length:count},(_,index)=>({

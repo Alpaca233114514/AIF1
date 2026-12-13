@@ -220,9 +220,9 @@ export function showTelemetry(frame,seat){
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
-export function defaultDriver(replay){
-  if(replay.humans)return 0
-  const requested=new URLSearchParams(globalThis.location?.search).get('driver')
+export function defaultDriver(replay,search=globalThis.location?.search){
+  if(replay.humans||replay.human_seats)return 0
+  const requested=new URLSearchParams(search).get('driver')
   if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector

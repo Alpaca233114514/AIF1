@@ -11,26 +11,28 @@ const point=(angle,r)=>{
   return [120+r*Math.cos(rad),120+r*Math.sin(rad)]
 }
 const start=145,sweep=250
-for(const arc of document.querySelectorAll('#dial .track,#dial .fill')){
-  arc.setAttribute('d','M'+point(start,106)+' A106 106 0 1 1 '+point(start+sweep,106))
-}
-for(let i=0;i<=40;i++){
-  const angle=start+sweep*i/40
-  const tick=document.createElementNS('http://www.w3.org/2000/svg','path')
-  tick.setAttribute('d','M'+point(angle,99)+' L'+point(angle,i%5?95:88))
-  $('#ticks').append(tick)
-  if(i%10===0){
-    const label=document.createElementNS(tick.namespaceURI,'text')
-    const [x,y]=point(angle,76)
-    label.setAttribute('x',x)
-    label.setAttribute('y',y+4)
-    label.textContent=i*10
-    $('#ticks').append(label)
+if(typeof document!=='undefined'){
+  for(const arc of document.querySelectorAll('#dial .track,#dial .fill')){
+    arc.setAttribute('d','M'+point(start,106)+' A106 106 0 1 1 '+point(start+sweep,106))
   }
-}
-$('#details').onclick=e=>{
-  const on=document.body.classList.toggle('telemetry')
-  e.currentTarget.setAttribute('aria-pressed',String(on))
+  for(let i=0;i<=40;i++){
+    const angle=start+sweep*i/40
+    const tick=document.createElementNS('http://www.w3.org/2000/svg','path')
+    tick.setAttribute('d','M'+point(angle,99)+' L'+point(angle,i%5?95:88))
+    $('#ticks').append(tick)
+    if(i%10===0){
+      const label=document.createElementNS(tick.namespaceURI,'text')
+      const [x,y]=point(angle,76)
+      label.setAttribute('x',x)
+      label.setAttribute('y',y+4)
+      label.textContent=i*10
+      $('#ticks').append(label)
+    }
+  }
+  $('#details').onclick=e=>{
+    const on=document.body.classList.toggle('telemetry')
+    e.currentTarget.setAttribute('aria-pressed',String(on))
+  }
 }
 
 export function speedometer(speed){
@@ -45,7 +47,29 @@ export function clock(seconds){
   return Math.floor(tenths/600)+':'+pad(Math.floor(tenths/10)%60)+'.'+tenths%10
 }
 
-export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor}){
+export function raceTime(c){
+  const raw=c.classified?c.lap_start:c.finish
+  return raw==null?null:Math.round((raw+(c.penalty_s||0))*1e6)/1e6
+}
+export function penaltyLabel(c){
+  return c.penalty_s?' (罚+'+c.penalty_s+'s)':''
+}
+export function resultLabel(c,gp){
+  if(c.flag==='BLACK')return 'DSQ'
+  if(c.flag==='RETIRED')return 'DNF'
+  if(gp&&!c.classified)return 'NC · 未分类'
+  if(!c.finish)return c.classified?'已分类 · '+c.completed+' 圈':'DNF'
+  return raceTime(c).toFixed(3)+' s'+penaltyLabel(c)
+}
+
+export function liveResults(replay,score){
+  const cars=replay.frames.at(-1).cars
+  const order=score.map((_,i)=>i).sort((a,b)=>score[b]-score[a])
+  const rows=order.slice(0,4).map(i=>replay.names[i]+' '+resultLabel(cars[i],!!replay.header.mode))
+  return '完赛顺序　'+rows.join('　')
+}
+
+export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
   const board=$('#board'),leader=cars[ranking[0]]
   $('#position').textContent=pad(rank(focus))
   $('#field').textContent='/ '+pad(cars.length)
