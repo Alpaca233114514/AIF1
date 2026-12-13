@@ -161,6 +161,7 @@ class PhysicsEngine:
     def __init__(self, game):
         self.game = game
         self.parking = {}
+        self.parked = []
         game.rubber = [Tyres(2) for _ in game.cars]
         for c,t in zip(game.cars,game.rubber):
             attitude(c)
@@ -301,7 +302,11 @@ class PhysicsEngine:
         side = -getattr(g,"side",-1)
         edge = min(g.bounds[g.index(c["s"]+d)] for d in range(0,25,3))-.65
         near = side*c["left"]>=edge-.35
-        target = 0. if near or g.turn-self.parking[i]>110 else 10.
+        # 幽灵车共用路肩，驶过已占用的停车位置。 Roll past occupied shoulder positions.
+        along = c["s"]%g.length
+        clear = all(not -11.<along-x<6.5 for x in self.parked)
+        timeout = g.turn-self.parking[i]>110+12*len(self.parked)
+        target = 0. if (near and clear) or timeout else 10.
         command = dict(v=target,left=side*edge)
         route = None
         if c.get("lane","TRACK")!="TRACK":
@@ -318,7 +323,8 @@ class PhysicsEngine:
         trace["reasons"].discard("driver")
         trace["reasons"].add("cooldown")
         self.publish(i,old,c,motion,work,motion.distance,trace,dt)
-        if not speed and (near or not target):
+        if not speed and not target:
+            self.parked.append(c["s"]%g.length)
             reset(g.cars[i],g.suspensions[i])
             del self.parking[i]
 

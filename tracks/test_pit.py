@@ -204,3 +204,17 @@ class PitTests(unittest.TestCase):
         self.assertIsNone(b["finish"])
         self.assertGreaterEqual(b["s"]-c["s"],5.394-1e-7)
         self.assertIn("contact",frame["telemetry"][2]["reasons"])
+
+    def test_finishing_ghosts_roll_past_parked_cars(self):
+        g = Game(3,0)
+        g.turn = 900
+        for i,c in enumerate(g.cars):
+            c.update(s=g.length-1.-i*10.,v=68.,left=0.,passed=len(g.checkpoints),splits=[30.,60.])
+        for _ in range(150):
+            if g.done:
+                break
+            g.step({i:dict(v=68.,left=0.) for i in range(3)})
+        self.assertTrue(g.done)
+        self.assertTrue(all(c["ghost"] and c["finish"] and not c["v"] for c in g.cars))
+        slots = sorted(c["s"] for c in g.cars)
+        self.assertGreater(min(b-a for a,b in zip(slots,slots[1:])),6.)
