@@ -1,7 +1,7 @@
 """Local F1 race direction. Flags report hazards, never drive the cars."""
 from math import floor
 
-from race_control import RaceControl, running
+from race_control import RaceControl, running, EPS, IMPACT_SPEED
 
 
 class SportingControl(RaceControl):
@@ -10,6 +10,8 @@ class SportingControl(RaceControl):
         self.game=game
         self.zones={}
         self.contacts=set()
+        self.legacy_contact_flags=False
+        self.squeeze_ticks={}
         self.vsc=False
         self.ending=0
         self.delta={}
@@ -43,6 +45,7 @@ class SportingControl(RaceControl):
         self.previous=previous
         self.active=active
         self.touching=set()
+        self.candidates=[]
         self.new={}
 
     def hazard(self,i,s,reason,double=False):
@@ -52,13 +55,29 @@ class SportingControl(RaceControl):
         self.new[i]=dict(seat=i,s=s,start=start,length=200,double=double,reason=reason,
                          turn=self.turn,ticks=30 if not double else 10)
 
-    def contact(self,i,j,s,reason):
+    def contact(self,i,j,s,reason,normal=0.):
         pair=(i,None) if j is None else (min(i,j),max(i,j))
         if pair not in self.contacts and pair not in self.touching:
-            self.hazard(i,s,reason)
+            # 车间接触只判责，停车危险由 review 独立检查。 Judge fault separately from stopped-car hazards.
+            if self.legacy_contact_flags or (j is None and normal>=IMPACT_SPEED):
+                self.hazard(i,s,reason)
             if reason=="rear_end":
                 self.warn(i,self.game.cars[i],reason)
         self.touching.add(pair)
+
+    def squeeze_pair(self,left,right,width,moves):
+        # 只看解算前的轨迹，避免给被挤动车辆判责。 Ignore motion induced by the contact solver.
+        a,b=moves[left],moves[right]
+        if (self.legacy_contact_flags or a.left-b.left>=width-EPS or a.slide or b.slide
+                or min(self.previous[left]["v"],self.previous[right]["v"])<=2):
+            return None
+        dl=self.previous[left]["left"]-a.left
+        dr=b.left-self.previous[right]["left"]
+        if dl>=.04 and abs(dr)<.01:
+            return left,right
+        if dr>=.04 and abs(dl)<.01:
+            return right,left
+        return None
 
     def zone(self,s):
         matches=[]
@@ -87,6 +106,12 @@ class SportingControl(RaceControl):
             self.vsc_penalised.add(i)
 
     def review(self,traces):
+        # 等物理引擎提交接触事件后再判责。 Wait for the engine to commit contact events.
+        self.squeeze_ticks={(i,j):self.squeeze_ticks.get((i,j),0)+1 for i,j in self.candidates
+                            if (min(i,j),max(i,j)) in self.touching}
+        for (i,j),ticks in self.squeeze_ticks.items():
+            if ticks==10:
+                self.warn(i,self.game.cars[i],"squeeze")
         g=self.game
         for i in self.active:
             c,old=g.cars[i],self.previous[i]

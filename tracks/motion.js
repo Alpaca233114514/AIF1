@@ -144,7 +144,7 @@ const causes={
 
 const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
-  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触'}
+  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
 
 export function sportingFlags(frame,prior,focus,name,signal,penalty){
   const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]

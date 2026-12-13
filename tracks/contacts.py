@@ -84,7 +84,11 @@ class Contacts:
                     at=max(0.,abs(a["left"]-b["left"])-width)/closing
                     if self.separated(i,j,at) or abs(start+at*(moves[i].distance-moves[j].distance))>=size:
                         continue
-                pairs.append((i,j,width) if a["left"]>b["left"] else (j,i,width))
+                pair=(i,j,width) if a["left"]>b["left"] else (j,i,width)
+                pairs.append(pair)
+                candidate=self.control.squeeze_pair(*pair,moves)
+                if candidate:
+                    self.control.candidates.append(candidate)
         for _ in range(len(pairs)+1):
             changed=False
             for i,j,width in pairs:
