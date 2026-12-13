@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,marker} from 'hud'
+import {clock,speedometer,standings,marker,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following} from 'camera'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
@@ -77,7 +77,7 @@ function keys(i){
   const value=j=>pad.buttons[j]?.value||0
   const dead=(v,d)=>Math.min(1,Math.max(0,(v-d)/(1-d)))
   const x=pad.axes[0]||0
-  const digital=left||right||value(14)>.5||value(15)>.5
+  const digital=left||right||value(14)>.5||value(15)>.5||Math.abs(x)<=.10
   return {gas:gas?1:dead(value(7),.04), brake:brake||dead(value(6),.04),
           left:digital?left||value(14)>.5:dead(-x,.10),right:digital?right||value(15)>.5:dead(x,.10),
           boost:boost||value(0)>.5}
@@ -114,7 +114,13 @@ function pollPads(){
     help=seats.join(' / ')+' 手柄　左杆走线　RT 油门　LT 刹车　A / × 增压　Start 发车或暂停'
   }else if(found.length)help='手柄未识别为标准布局，请切至标准模式或使用键盘'
   if(padWarning)help=padWarning
-  if(replay?.header.mode)help+=split?'　换胎 1–4 / 7–0':'　1 软　2 中　3 硬　4 取消'
+  if(replay?.header.mode){
+    help+=split?'　换胎 1–4 / 7–0':'　1 软　2 中　3 硬　4 取消'
+    if(!replay.frames.at(-1).turn){
+      const tyres=orders.slice(0,humans).map(n=>['中','软','中','硬','中'][n])
+      help+='　起步胎 '+tyres.join(' / ')
+    }
+  }
   if(help!==lastHelp){$('#keys').textContent=help;lastHelp=help}
 }
 function connectionError(e){
@@ -139,6 +145,8 @@ async function startLive(id){
     mode=humans?'chase':'map'
     await choose(match.header.track,match)
     now=duration
+    setPlay(false)
+    if(finished)$('#keys').textContent=liveResults(replay,match.result.score)
     dirty=true
   }finally{pending=false}
 }
@@ -154,8 +162,7 @@ async function tick(){
     finished=msg.done
     if(finished){
       setPlay(false);now=duration
-      const order=msg.score.map((v,i)=>i).sort((a,b)=>msg.score[b]-msg.score[a])
-      $('#keys').textContent='完赛顺序　'+order.map(i=>replay.names[i]+(msg.frame.cars[i].finish?' '+raceTime(msg.frame.cars[i]).toFixed(3)+'s'+penaltyLabel(msg.frame.cars[i]):msg.frame.cars[i].flag==='BLACK'?' DSQ':' DNF')).slice(0,4).join('　')
+      $('#keys').textContent=liveResults(replay,msg.score)
     }
     dirty=true
   }catch(e){connectionError(e)}finally{pending=false}
@@ -386,13 +393,6 @@ function showStrategy(c,focus,turn){
   const state={IN:'进站',SERVICE:c.pit.serving?'执行罚时 '+(c.pit.serving*.1).toFixed(1)+' s':'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
   $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
 }
-function raceTime(c){
-  const raw=c.classified?c.lap_start:c.finish
-  return raw==null?null:Math.round((raw+(c.penalty_s||0))*1e6)/1e6
-}
-function penaltyLabel(c){
-  return c.penalty_s?' (罚+'+c.penalty_s+'s)':''
-}
 function flags(idx,focus){
   const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
   const signal=$('#signal'),penalty=$('#penalty')
@@ -452,7 +452,7 @@ function render(){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,raceTime,penaltyLabel,compoundColor})
+  standings({cars:a,names:replay.names,ranking,rank,focus,progress,gp,atEnd,compoundColor})
   if(gp)showStrategy(a[focus],focus,from)
   const views=[]
   ctx.clearRect(0,0,440,300);ctx.drawImage(mini,0,0)
@@ -480,7 +480,7 @@ function render(){
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
     const speed=Math.round(k('v')*3.6)
     const local=s-(a[i].completed||0)*track.length
-    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
+    const info=atEnd&&(live||replay.result)?resultLabel(a[i],gp):a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
     const gate=checkpoints?.[a[i].passed]
     const missed=a[i].misses>replay.frames[Math.max(0,idx-10)].cars[i].misses
     const label=gate?'T'+gate.turn+' '+({entry:'入弯',apex:'弯心',exit:'出弯'})[gate.phase]+'　'+Math.max(0,Math.ceil(gate.s-local))+' m':'全部通过'
@@ -499,7 +499,9 @@ function render(){
       el.style.borderColor=braking?'#ff674f':'var(--accent)'
       el.dataset.brake=braking?'1':'0'
     }
-    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+'\n'+cp
+    const request=split&&gp&&a[i].lane==='TRACK'&&!atEnd?a[i].pit?.request:0
+    const strategy=request?'　预约 '+['','软','中','硬'][request]+'胎':''
+    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+strategy+'\n'+cp
     if(chosen){
       speedometer(Math.round(a[i].v*3.6))
       showTelemetry(replay.frames[idx],i)
@@ -600,7 +602,7 @@ if(live){
   window.addEventListener('gamepaddisconnected',e=>disconnect(e.gamepad.index))
   $('#restart').onclick=()=>restart(track.id)
   window.addEventListener('keydown',e=>{
-    if(humans&&replay?.header.mode&&!e.repeat){
+    if(humans&&!finished&&replay?.header.mode&&!e.repeat){
       const n=['Digit1','Digit2','Digit3','Digit4','Digit7','Digit8','Digit9','Digit0'].indexOf(e.code)
       if(n>=0&&n<humans*4)orders[Math.floor(n/4)]=n%4+1
     }

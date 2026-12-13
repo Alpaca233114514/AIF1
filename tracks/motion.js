@@ -216,7 +216,7 @@ export function showTelemetry(frame,seat){
 }
 
 export function defaultDriver(replay){
-  if(replay.humans)return 0
+  if(replay.humans||replay.human_seats)return 0
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
 }
