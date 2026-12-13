@@ -1,5 +1,5 @@
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide} from 'motion'
+import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -468,8 +468,8 @@ function showStrategy(c,focus,turn){
     el.style.setProperty('--compound',compoundColor[s.compound])
     return el
   }))
-  const state={IN:'进站',SERVICE:'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
-  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':c.flag==='BLACK'?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+  const state={IN:'进站',SERVICE:c.pit.serving?'执行罚时 '+(c.pit.serving*.1).toFixed(1)+' s':'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
+  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
 }
 function raceTime(c){
   const raw=c.classified?c.lap_start:c.finish
@@ -484,6 +484,7 @@ function flags(idx,focus){
   signal.hidden=penalty.hidden=true
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
+  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty)
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -536,12 +537,12 @@ function render(){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  $('#board').textContent=ranking.map(i=>rank(i)+'  '+replay.names[i].slice(0,14)+'  '+(a[i].flag==='BLACK'?'DSQ':a[i].finish?raceTime(a[i]).toFixed(3)+'s':atEnd?'DNF '+progress(a[i]).toFixed(1)+' m':Math.floor(a[i].s)+' m')+penaltyLabel(a[i])).join('\n')
+  $('#board').textContent=ranking.map(i=>rank(i)+'  '+replay.names[i].slice(0,14)+'  '+(a[i].flag==='BLACK'?'DSQ':a[i].flag==='RETIRED'?'DNF':a[i].finish?raceTime(a[i]).toFixed(3)+'s':atEnd?'DNF '+progress(a[i]).toFixed(1)+' m':Math.floor(a[i].s)+' m')+penaltyLabel(a[i])).join('\n')
   if(gp){
     showStrategy(a[focus],focus,from)
     $('#board').textContent='POS  DRIVER       TYRE  PIT    LAP\n'+ranking.map(i=>{
       const c=a[i],name=replay.names[i].slice(0,11).padEnd(12)
-      const state=c.flag==='BLACK'?'DSQ':atEnd&&!c.classified?'NC':c.finish?raceTime(c).toFixed(2):c.lane==='TRACK'?'L'+c.lap:c.lane
+      const state=c.flag==='BLACK'?'DSQ':c.flag==='RETIRED'?'DNF':atEnd&&!c.classified?'NC':c.finish?raceTime(c).toFixed(2):c.lane==='TRACK'?'L'+c.lap:c.lane
       return String(rank(i)).padStart(2)+'   '+name+c.compound[0]+String(c.age).padStart(2)+'    '+c.stops+'    '+state+penaltyLabel(c)
     }).join('\n')
   }
@@ -555,8 +556,8 @@ function render(){
     const {s,left}=state,point=pose(track,s,left),p=point.p
     const yaw=place(car,point,state)
     const chosen=i===focus
-    car.visible=a[i].flag!=='BLACK'&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
-    const dot=dots[i];dot.visible=a[i].flag!=='BLACK'&&mode==='map'&&(chosen||!a[i].finish)
+    car.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode!=='map'&&(chosen||split&&i<2||!a[i].finish)
+    const dot=dots[i];dot.visible=!['BLACK','RETIRED'].includes(a[i].flag)&&mode==='map'&&(chosen||!a[i].finish)
     dot.position.copy(p).y+=3
     dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
     dot.material.color.setHex(chosen?0xffffff:0x14161d)
@@ -568,7 +569,7 @@ function render(){
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
     const speed=Math.round(k('v')*3.6)
     const local=s-(a[i].completed||0)*track.length
-    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
+    const info=a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
     const gate=checkpoints?.[a[i].passed]
     const missed=a[i].misses>replay.frames[Math.max(0,idx-10)].cars[i].misses
     const label=gate?'T'+gate.turn+' '+({entry:'入弯',apex:'弯心',exit:'出弯'})[gate.phase]+'　'+Math.max(0,Math.ceil(gate.s-local))+' m':'全部通过'

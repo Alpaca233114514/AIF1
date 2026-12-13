@@ -71,9 +71,50 @@ export function powerStatus(c){
 }
 
 const causes={
+  contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
   guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
   driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
   traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'
+}
+
+const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
+  yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
+  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触'}
+
+export function sportingFlags(frame,prior,focus,name,signal,penalty){
+  const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
+  const local=c.race_flag==='DOUBLE_YELLOW'?'双黄旗 · 大幅减速':c.race_flag==='YELLOW'?'黄旗 · 减速':''
+  let message=''
+  if(control.vsc){
+    const delta=c.vsc_delta
+    message=(control.ending_ticks?'VSC 即将结束':'VSC')+' · 禁止超车'
+    if(Number.isFinite(delta))message+='　Δ '+(delta>=0?'+':'')+delta.toFixed(2)+' s'
+    if(local)message+='　'+local
+  }else if(local){
+    message=local+' · 禁止超车'
+  }else if(c.blue_for!=null){
+    message='蓝旗　尽快让行 · '+name(c.blue_for)
+  }else if(before.race_flag!=='GREEN'||prior.control?.vsc){
+    message='绿旗　恢复比赛'
+  }else if(control.incidents.length){
+    const z=control.incidents[0]
+    message='局部'+(z.double?'双黄旗':'黄旗')+'　'+Math.round(z.s)+' m · '+(rulings[z.reason]||'事故')
+  }
+  signal.textContent=message
+  signal.className=message.startsWith('绿旗')?'':'yellow'
+  signal.style.backgroundColor=message.startsWith('蓝旗')?'#68c1ff':''
+  signal.hidden=!message
+  const alerts=[]
+  cars.forEach((car,i)=>{
+    const old=prior.cars[i]
+    if(car.flag==='BLACK'&&old.flag!=='BLACK')alerts.push(name(i)+'　黑旗 · '+rulings[car.reason])
+    else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　停车退赛')
+    else if(car.strikes>old.strikes)alerts.push(name(i)+'　'+(rulings[car.reason]||'罚时')+' +'+(car.penalty_s-old.penalty_s)+' s')
+    else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
+  })
+  penalty.textContent=alerts.slice(0,2).join('　')
+  penalty.className='penalty'
+  penalty.hidden=!alerts.length
 }
 
 export function showTelemetry(frame,seat){
@@ -106,7 +147,10 @@ export function highlights(replay){
     frame.cars.forEach((c,i)=>{
       const old=frames[j-1].cars[i]
       let title,lead
-      if(c.lane==='IN'&&old.lane==='TRACK'){
+      if(frame.telemetry?.[i]?.reasons?.some(k=>k==='wall'||k==='contact') &&
+         !frames[j-1].telemetry?.[i]?.reasons?.some(k=>k==='wall'||k==='contact')){
+        title='碰撞';lead=2
+      }else if(c.lane==='IN'&&old.lane==='TRACK'){
         title='进站';lead=3.2
       }else if(old.lane==='OUT'&&c.lane==='TRACK'){
         title='出站';lead=4.5
