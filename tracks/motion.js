@@ -126,6 +126,46 @@ export function highlights(replay){
   return clips.sort((a,b)=>a.at-b.at)
 }
 
+export function showGuide(circuit,pose,path,enabled){
+  if(!enabled||!path){
+    if(circuit.guide)circuit.guide.visible=false
+    return
+  }
+  if(circuit.guide){circuit.guide.visible=true;return}
+  const track=circuit.t,ds=track.length/path.length
+  const positions=[],colors=[]
+  const tones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
+  const dark=new T.Color('#10212a')
+  // 箭头两翼分别贴合道路，避免急弯内侧穿出路面。 Sample both wings on the curved road surface.
+  for(let i=0;i<path.length;i+=2){
+    const vertex=(d,x,h)=>{
+      const u=i+d/ds,j=Math.floor(u),n=path.length
+      const offset=lerp(path[(j+n)%n][0],path[(j+1)%n][0],u-j)
+      const {p,left,forward}=pose(track,u*ds,offset+x)
+      return p.addScaledVector(forward.cross(left).normalize(),h)
+    }
+    for(const sign of [-1,1]){
+      for(const outline of [true,false]){
+        const pad=outline?.12:0,h=outline?.105:.12
+        const x=sign*(.78+pad)
+        const a=vertex(1.3+pad,0,h),b=vertex(.2+pad,x,h)
+        const c=vertex(-1.3-pad,x,h),d=vertex(-.2-pad,0,h)
+        const tone=outline?dark:tones[path[i][1]]
+        for(const p of [a,b,c,a,c,d]){
+          positions.push(p.x,p.y,p.z)
+          colors.push(tone.r,tone.g,tone.b)
+        }
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false})
+  circuit.guide=new T.Mesh(geometry,material)
+  circuit.root.add(circuit.guide)
+}
+
 export function releaseCircuit(circuit){
   for(const url of circuit.downloads)URL.revokeObjectURL(url)
   circuit.root.traverse(o=>{

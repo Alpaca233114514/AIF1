@@ -1,6 +1,7 @@
 import {readFile,writeFile,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {makeModel} from './model.mjs'
+import {execFileSync} from 'node:child_process'
 
 const read=p=>readFile(p,'utf8')
 const base=process.argv[2]
@@ -27,6 +28,7 @@ for(const [key,path] of Object.entries(modules))sources[key]=await read(path.sta
 const files={}
 for(const id of ['shanghai','monaco','barcelona','miami']){
   if(!replays[id])throw Error('Missing replay for '+id)
+  replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile('tracks/'+id+'.json')
   const pit=replays[id].header.pit_lane
   files[id]=makeModel(JSON.parse(files[id+'.json']),pit)

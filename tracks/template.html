@@ -86,6 +86,11 @@ body.split #strategy,body.gp #hint{display:none}
 @media(max-width:600px){#hud #energy:not([hidden]){font-size:12px}}
 #clips{width:92px;color:var(--lime);border:1px solid var(--line);padding:9px}
 @media(max-width:950px){#clips{width:76px;font-size:12px;padding:7px}}
+#guide{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:8px;border-top:1px solid var(--line);border-radius:0;background:none;padding:8px 0 0;color:#c9d5e3;font-size:13px}
+#guide:after{content:"关";color:var(--muted)}
+#guide[aria-pressed=true]:after{content:"开";color:var(--lime)}
+#guide span{background:linear-gradient(90deg,#36ff9b 33%,#ffda36 33% 67%,#ff4335 67%);width:46%;height:4px;border-radius:2px}
+#guide[aria-pressed=false] span{background:#414957}
 </style></head>
 <body>
 <div id="scene"></div><div id="labels"></div><div id="status" role="status">正在装载赛道…</div>
@@ -101,6 +106,7 @@ body.split #strategy,body.gp #hint{display:none}
   <div id="brake" class="pedal">刹车<i></i><span></span></div>
   <span id="force"></span><div id="intervention"></div><div id="offset"></div>
   <div id="energy" hidden><strong></strong><span></span></div><div id="distance"></div><div id="checkpoint"></div>
+  <button id="guide" aria-pressed="true" title="绿 · 加速　黄 · 收油　红 · 制动">示范赛车线<span></span></button>
 </div>
 <aside id="strategy" hidden>
   <h2><span id="lap"></span><span id="compound"></span></h2>

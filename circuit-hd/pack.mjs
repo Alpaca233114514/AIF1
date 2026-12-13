@@ -35,6 +35,7 @@ for(const [key,path] of Object.entries(modules))sources[key]=await read(path.sta
 const files={}
 for(const id of ['shanghai','monaco','barcelona','miami','baku']){
   if(!replays[id])throw Error('Missing replay for '+id)
+  replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
   const pit=replays[id].header.pit_lane
   files[id]=makeModel(JSON.parse(files[id+'.json']),pit)

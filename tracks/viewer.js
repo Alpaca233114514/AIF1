@@ -1,5 +1,5 @@
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry} from 'motion'
+import {rig,motion,place,chaseView,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -413,6 +413,12 @@ function flags(idx,focus){
     penalty.hidden=false
   }
 }
+const guideButton=$('#guide')
+guideButton.onclick=()=>{
+  const on=guideButton.getAttribute('aria-pressed')!=='true'
+  guideButton.setAttribute('aria-pressed',String(on))
+  dirty=true
+}
 function render(){
   const tick=now/replay.header.dt
   let lo=0,hi=replay.frames.length
@@ -425,6 +431,8 @@ function render(){
   const pos=idx+(tick-from)/((replay.frames[idx+1]?.turn-from)||1)
   const a=replay.frames[idx].cars,b=(replay.frames[idx+1]||replay.frames[idx]).cars
   const focus=$('#driver').selectedIndex
+  showGuide(circuit,pose,replays[track.id].guide,mode==='chase' &&
+    guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'))
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1

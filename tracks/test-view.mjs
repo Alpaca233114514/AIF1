@@ -38,6 +38,27 @@ try{
     await snap(id+'-model')
     await page.click('button[data-mode=chase]')
     await page.waitForFunction(()=>document.querySelector('#checkpoint').textContent.startsWith('T1 入弯'))
+    if(id==='shanghai'&&await page.evaluate(()=>window.replays.shanghai.header.telemetry)){
+      const read=await page.evaluate(()=>{
+        const r=window.replays.shanghai,i=document.querySelector('#driver').selectedIndex
+        const f=r.frames.find(f=>f.cars[i].s>4791&&f.telemetry?.[i]?.brake>0)
+        const el=document.querySelector('#seek')
+        el.value=f.turn*r.header.dt
+        el.dispatchEvent(new Event('input'))
+        return [f.cars[i].v,f.actions[i].v,f.telemetry[i].throttle,f.telemetry[i].brake]
+      })
+      await page.waitForFunction(()=>document.querySelector('#checkpoint').textContent.startsWith('T14'))
+      assert.equal(await page.textContent('#speed'),String(Math.round(read[0]*3.6)))
+      assert.equal(await page.textContent('#target'),'目标 '+Math.round(read[1]*3.6)+' km/h')
+      assert.equal(await page.textContent('#throttle span'),Math.round(100*read[2])+'%')
+      assert.equal(await page.textContent('#brake span'),Math.round(100*read[3])+'%')
+      await snap('t14-guide')
+      await page.click('#guide')
+      assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
+      await snap('t14-free')
+      await page.click('#guide')
+      await page.locator('#seek').evaluate(el=>{el.value=0;el.dispatchEvent(new Event('input'))})
+    }
     if(await page.isVisible('#clips')){
       const clips=await page.locator('#clips option').allTextContents()
       for(const [label,tag,delay] of [['攻防','battle',2.0],['进站','in',4.2],['出站','out',3.5]]){
