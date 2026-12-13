@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {extname} from 'node:path'
-import {teams} from './car.js'
+import {teams} from './liveries.js'
 
 // 源码包用车队色绘制侧箱和缩略图。 Use the team palette when local artwork is absent.
 function racingStripes({base,dark,flash,line,no,ink}){
@@ -20,7 +20,7 @@ export function serve(port=5173){
   return createServer(async(req,res)=>{
     let path=new URL(req.url,'http://localhost').pathname
     if(path==='/')path='/index.html'
-    if(!/^\/(index\.html|garage\.css|car\.js|viewer\.js|assets\/[a-z]+\.(png|glb)|models\/[a-z0-9-]+\.glb|node_modules\/three\/(build|examples\/jsm)\/[a-zA-Z0-9_./-]+\.js)$/.test(path)){
+    if(!/^\/(index\.html|garage\.css|(?:car|viewer|show-car|paint|legacy|liveries)\.js|assets\/[a-z-]+\.(png|glb)|models\/[a-z0-9-]+\.glb|node_modules\/three\/(build|examples\/jsm)\/[a-zA-Z0-9_./-]+\.js)$/.test(path)){
       res.writeHead(404).end()
       return
     }
@@ -28,7 +28,7 @@ export function serve(port=5173){
       const data=await readFile(new URL('.'+path,import.meta.url))
       res.writeHead(200,{'Content-Type':types[extname(path)]}).end(data)
     }catch(err){
-      const key=/^\/assets\/([a-z]+)\.png$/.exec(path)?.[1]
+      const key=/^\/assets\/([a-z-]+)\.png$/.exec(path)?.[1]
       if(err.code==='ENOENT' && Object.hasOwn(teams,key)){
         res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(racingStripes(teams[key]))
       }else res.writeHead(404).end()

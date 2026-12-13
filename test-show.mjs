@@ -3,7 +3,8 @@ import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const url = pathToFileURL(process.argv[2] || 'AIF1.html').href
+import { teams } from './liveries.js'
+const url = pathToFileURL(process.argv[2] || 'AIF1-Garage-25.html').href
 const browser = await chromium.launch({channel:process.argv[3] || 'chrome', headless:true, chromiumSandbox:true})
 try {
   const page = await browser.newPage({offline:true, viewport:{width:1440,height:900}})
@@ -18,7 +19,7 @@ try {
   })
   await mkdir('tmp/check', {recursive:true})
   await page.goto(url)
-  await page.waitForSelector('#studio[data-team]', {timeout:15000})
+  await page.waitForSelector('#studio[data-team]', {timeout:30000})
   const canvas = page.locator('#studio canvas')
   const snapshot = () => canvas.screenshot()
   const initial = await snapshot()
@@ -39,21 +40,49 @@ try {
     assert.ok(views.every(old=>!old.equals(frame)))
     views.push(frame)
   }
-  const skins = []
-  for (const [key,no] of [['gemini','04'],['gpt','06'],['claude','03']]) {
-    await page.click('[data-team="'+key+'"]')
+  const entries=Object.entries(teams)
+  assert.equal(entries.length,25)
+  assert.equal(new Set(entries.map(([,t])=>t.no)).size,25)
+  const images=[]
+  for (const [key,{no}] of [...entries,['bare',{}]]) {
+    const bare=key==='bare'
+    await page.click(bare?'#bare':'[data-team="'+key+'"]')
     await page.waitForSelector('#studio[data-team="'+key+'"]')
-    const frame = await snapshot()
-    assert.ok(skins.every(old => !old.equals(frame)))
-    skins.push(frame)
-    await page.screenshot({path:'tmp/check/show-'+key+'.png'})
-    const [download] = await Promise.all([page.waitForEvent('download'),page.click('#download')])
-    const name = no+'-'+key+'.glb'
-    assert.equal(download.suggestedFilename(), name)
-    assert.ok((await readFile(await download.path())).equals(await readFile('models/'+name)),name)
-    console.log(name, 'OK')
+    if(!bare){
+      assert.equal(await page.textContent('#number'),no)
+      const frame=await snapshot()
+      assert.ok(images.every(old=>!old.equals(frame)),key)
+      images.push(frame)
+    }
+    if(['quartermaster-race','sonnet','bare','gpt','astra','fable'].includes(key))
+      await page.screenshot({path:'tmp/check/show-'+key+'.png'})
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('#download')])
+    const name=bare?'AIF1-bare.glb':no+'-'+key+'.glb'
+    assert.equal(download.suggestedFilename(),name)
+    const data=await readFile(await download.path())
+    assert.equal(data.toString('ascii',0,4),'glTF')
+    assert.equal(data.readUInt32LE(8),data.length)
+    const doc=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)))
+    assert.equal(doc.nodes.find(n=>n.name==='AIF1').extras.livery,bare?null:key)
+    assert.equal(doc.nodes.filter(n=>/^WHEEL_..$/.test(n.name)).length,4)
+    const wrap=doc.materials.find(m=>m.name==='AIF1_Wrap').pbrMetallicRoughness
+    assert.equal(Boolean(wrap.baseColorTexture),!bare)
+    if(!bare){
+      const texture=doc.textures[wrap.baseColorTexture.index]
+      const image=doc.images[texture.source]
+      assert.ok(doc.bufferViews[image.bufferView].byteLength>100000,key)
+    }
+    console.log(name,'OK')
   }
-  assert.ok(await page.locator('img').evaluateAll(images=>images.length===3 && images.every(i=>i.naturalWidth>0)))
+  await page.setViewportSize({width:390,height:800})
+  await page.click('#prev')
+  await page.waitForSelector('#studio[data-team="quartermaster-race"]')
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.keyboard.press('ArrowRight')
+  await page.waitForSelector('#studio[data-team="gemini"]')
+  await page.click('#next')
+  await page.waitForSelector('#studio[data-team="gpt"]')
+  assert.ok(await page.locator('img').evaluateAll(images=>images.length===25 && images.every(i=>i.naturalWidth>0)))
   assert.deepEqual(errors,[])
   console.log('Offline checks passed')
 } finally {

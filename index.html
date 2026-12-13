@@ -11,11 +11,12 @@
 <body>
 <header>
   <div class="brand"><i></i>AIF1</div><b>涂装车库</b>
-  <a id="download" download>下载 GLB　↓</a>
+  <button id="bare" aria-pressed="false">素车</button>
+  <button id="download" disabled>下载 GLB　↓</button>
 </header>
 <main>
   <div class="title"><small>FORMULA　/　2027 CONCEPT</small>
-    <h1>GEMINI</h1>
+    <h1>GEMINI</h1><div id="variant"></div>
   </div>
   <div id="number" aria-hidden="true">04</div>
   <div id="studio"><span id="status" role="status">正在载入车模…</span></div>
@@ -24,12 +25,10 @@
   </nav>
 </main>
 <footer>
-  <section aria-label="选择涂装">
-    <button data-team="gemini" aria-pressed="true"><img src="assets/gemini.png" alt=""><span>04</span>Gemini</button>
-    <button data-team="gpt"><img src="assets/gpt.png" alt=""><span>06</span>GPT</button>
-    <button data-team="claude"><img src="assets/claude.png" alt=""><span>03</span>Claude</button>
-  </section>
-  <aside>拖动旋转　·　滚轮缩放</aside>
+  <div class="toolbar"><strong>涂装</strong><span id="count"></span><aside>拖动旋转　·　滚轮缩放　·　← → 换装</aside>
+    <button id="prev" aria-label="上一款">←</button><button id="next" aria-label="下一款">→</button>
+  </div>
+  <section aria-label="选择涂装"></section>
 </footer>
 <script type="module" src="viewer.js"></script>
 </body></html>
