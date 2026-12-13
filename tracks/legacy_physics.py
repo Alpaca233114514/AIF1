@@ -563,3 +563,89 @@ def pit_step(self,i,yellow,DT,MARGIN):
             c.update(lane="TRACK",left=self.side*min(3.,self.rows[self.index(c["s"])][7]-MARGIN),v=merge_v)
             if c["compound"] not in c["used"]:
                 c["used"] = c["used"]+[c["compound"]]
+
+
+def service8(self,i,dt):
+    g = self.game
+    c = g.cars[i]
+    if g.machines:
+        m = g.machines[i]
+        c.update(temperature=m.heat(c["v"],c["temperature"],0.,dt),power_kw=0.,derate=0.)
+    from physics import reset
+    reset(c,g.suspensions[i])
+    c.update(straight=False,attack_ticks=0,overtake=False,deployment_kw=0.,regen_kw=0.,
+             ax=0.,slip=max(0.,c["slip"]-dt/3))
+
+def transit8(self,i,room,inbound,waiting,merge,dt):
+    # 维修区为限速引导路径，受进站和放行规则约束。 Constrain motion to the prescribed pit path.
+    g = self.game
+    c,p = g.cars[i],g.pits[i]
+    old = c.copy()
+    service8(self,i,dt)
+    speed = old["v"]
+    cap = g.transit
+    if waiting and room>=24:
+        room -= 24
+    if inbound or waiting:
+        cap = min(cap,sqrt(max(0.,1+40*room-2*speed))-1)
+    v = max(0.,min(speed+1.15,cap))
+    ds = min(room,.5*(speed+v)*dt)
+    if (inbound or waiting) and room-ds<.001:
+        ds,v = room,0.
+    y = c["s"]-p["line"]+ds
+    offset = g.side*(10 if g.track["id"]=="monaco" else 13)
+    start = p["start"] if inbound else merge
+    entry = p.get("turn_in",g.entry)
+    t = dynamics.clamp((y-entry)/(g.entry+48-entry) if inbound else (g.exit-y)/45,0.,1.)
+    c["left"] = start+(offset-start)*t*t*(3-2*t)
+    c["v"] = v
+    side = dynamics.clamp((c["left"]-old["left"])/dt,-v,v)
+    c["lateral_v"] = 0. if not inbound and y>=g.exit-1e-7 and not waiting else side
+    curve = g.rows[g.index(c["s"])][8]
+    c["ay"] = v*v*curve+(c["lateral_v"]-old["lateral_v"])/dt
+    travel = dynamics.settle(c,old,ds,curve,dt)
+    g.rubber[i].update(travel,v,0.,0.,False,False,1.,1.)
+    c["wear"] = 1-min(g.rubber[i].life)
+    g.advance(i,ds)
+
+
+def pit_step8(self,i,DT,MARGIN):
+    c,p = self.cars[i],self.pits[i]
+    if c["lane"]=="SERVICE":
+        service8(self.engine,i,DT)
+        if p.get("serving",0):
+            p["serving"] -= 1
+            if not p["serving"]:
+                c["penalty_s"] = 0
+            return
+        p["wait"] -= 1
+        if not p["wait"]:
+            self.fit(i,p["request"])
+            c.update(stops=c["stops"]+1,lane="OUT")
+            p["request"] = 0
+        return
+    inbound = c["lane"]=="IN"
+    goal = self.boxes[i] if inbound else self.exit
+    room = max(0.,goal-(c["s"]-p["line"]))
+    waiting = False
+    if not inbound and room<52:
+        cap = self.transit
+        to_exit = min(1.6,room/cap)
+        waiting = any(j!=i and other["lane"]=="TRACK" and running(other)
+                      and -max(10,7+max(0.,other["v"]-cap)**2/50)
+                      <self.control.gap(other,c)+(other["v"]-cap)*to_exit
+                      <max(12,7+max(0.,cap-other["v"])**2/50)
+                      for j,other in enumerate(self.cars))
+    p["release"] = waiting
+    merge = self.side*min(3.,self.rows[self.index(self.exit)][7]-MARGIN)
+    transit8(self.engine,i,room,inbound,waiting,merge,DT)
+    if c["s"]-p["line"]>=goal-1e-7:
+        if inbound:
+            c["lane"] = "SERVICE"
+            p["wait"] = self.service
+            if c.get("penalty_s"):
+                p["serving"] = round(c["penalty_s"]/DT)
+        elif not waiting:
+            c["lane"] = "TRACK"
+            if c["compound"] not in c["used"]:
+                c["used"] = c["used"]+[c["compound"]]

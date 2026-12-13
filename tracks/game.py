@@ -28,11 +28,13 @@ def read_circuits(root):
 
 CIRCUITS = read_circuits(ROOT)
 IDS = tuple(CIRCUITS)
+BAKU = ROOT.parent/"circuit-hd"/"baku"/"baku.json"
+PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-8"
-SUSPENSION_VERSIONS = ("grip-6","grip-7",PHYSICS)
+PHYSICS = "grip-9"
+SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8",PHYSICS)
 AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
 SPORTING_VERSIONS = ("grip-4",*AXLE_VERSIONS)
 
@@ -50,9 +52,10 @@ class Game:
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
                  classic=False, penalties=True, recovery=True, physics=PHYSICS):
         key = IDS[seed % len(IDS)] if track is None else track
-        if key not in IDS:
+        if key not in PLAY_TRACKS:
             raise ValueError("unknown circuit")
-        self.track = json.loads((ROOT / (key + ".json")).read_text("utf-8-sig"))
+        file = BAKU if key=="baku" else ROOT/(key+".json")
+        self.track = json.loads(file.read_text("utf-8-sig"))
         if self.track["id"] != key:
             raise ValueError(f"track id mismatch: {key}")
         if not 1 <= n <= len(self.track["grid"]):
@@ -78,7 +81,7 @@ class Game:
         self.machines = []
         self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
         self.suspended = self.axles and physics in SUSPENSION_VERSIONS
-        self.combined = self.suspended and physics in ("grip-7", PHYSICS)
+        self.combined = self.suspended and physics in ("grip-7","grip-8",PHYSICS)
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
@@ -133,7 +136,9 @@ class Game:
             if self.control and penalties:
                 self.rules = CONSTRUCTOR if self.machines else SPRINT
             dynamics.setup(self)
-        self.engine = PhysicsEngine(self) if self.physics == PHYSICS else None
+        self.current_physics = self.physics == PHYSICS
+        self.finish_records = {}
+        self.engine = PhysicsEngine(self) if self.physics in ("grip-8",PHYSICS) else None
 
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
@@ -250,13 +255,27 @@ class Game:
     def advance(self,i,ds):
         c = self.cars[i]
         start = c["s"]
-        c["s"] = min(self.length,start+ds)
+        c["s"] = start+ds if self.current_physics else min(self.length,start+ds)
         for gate in self.gates:
             if start < gate <= c["s"]:
                 when = round((self.turn+(gate-start)/ds)*DT,6)
                 c["splits"].append(when)
                 if gate==self.length and c["passed"]==len(self.checkpoints) and len(c["splits"])==3:
                     c["finish"] = when
+
+    def ghost_times(self,active,moves,previous):
+        return {i:(self.length-previous[i]["s"])/m.distance for i in active
+                if (m:=moves[i]).distance>0 and previous[i]["s"]+m.distance>=self.length}
+
+    def driver_active(self,i):
+        return not self.current_physics or running(self.cars[i])
+
+    def retire(self,i):
+        if self.current_physics and running(self.cars[i]):
+            self.cars[i].update(flag="RETIRED",reason="driver_retired",ghost=True)
+            if self.control:
+                self.control.zones.pop(i,None)
+                self.control.slow[i] = 0
 
     def step(self, orders):
         if self.done:
@@ -281,6 +300,14 @@ class Game:
             legacy_physics.step(self, orders, previous, active, traces, yellow, DT, MARGIN)
         self.turn += 1
         self.done = self.turn >= getattr(self,"max_ticks",3000) or not any(map(running, self.cars))
+        if self.current_physics:
+            for i,c in enumerate(self.cars):
+                if c["finish"] is not None and i not in self.finish_records:
+                    # 计分、周末赛继承只读冲线帧。 Freeze results and carry before the cooldown.
+                    self.finish_records[i] = dict(self.frame()["cars"][i],
+                        s=c.get("completed",1)*self.length)
+            if not any(map(running,self.cars)) and self.engine.parking:
+                self.done = False
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
         skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()
@@ -301,13 +328,15 @@ class Game:
         if c.get("flag") == "BLACK":
             return 0
         if (c["finish"] is not None and c["passed"] == len(self.checkpoints)
-                and c["s"] == self.length and len(c["splits"]) == 3):
+                and c["s"] >= self.length and len(c["splits"]) == 3):
             return self.length+301-adjusted_time(c)
         return self.checkpoints[c["passed"]-1]["s"] if c["passed"] else 0
 
     def result(self):
         score = [self._score(c) for c in self.cars]
         stats = dict(track=self.track["id"], cars=self.frame()["cars"])
+        for i,record in self.finish_records.items():
+            stats["cars"][i] = dict(record)
         if self.control and self.control.penalties is not None:
             stats["penalties"] = [dict(event) for event in self.control.penalties]
             for car in stats["cars"]:

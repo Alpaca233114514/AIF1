@@ -1,6 +1,7 @@
 """Multi-lap races on the same track samples and constructor powertrain as Game."""
 from math import floor
 import legacy_physics
+import pit
 from arena import budget
 from game import Game, DT, MARGIN, PHYSICS
 from race_control import RaceControl, running, adjusted_time
@@ -12,7 +13,7 @@ VERSION = "constructor-gp-4"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
-LANES = {"shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
+LANES = {"baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
          "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80)}
 
 
@@ -206,26 +207,61 @@ class GrandPrix(Game):
                     self.crossings.append((when,i))
                     break
 
-    def check_entry(self,i,ds):
+    def ghost_times(self,active,moves,previous):
+        times,lines = {},{}
+        first = 0. if self.winner is not None else 2.
+        leader = max((c["completed"] for c in previous if running(c)),default=0)
+        for i in active:
+            c,ds = previous[i],moves[i].distance
+            line = (c["completed"]+1)*self.length
+            if not ds:
+                continue
+            if self.pits[i]["request"] and c["completed"]+1<self.laps and c["s"]<line+self.entry<=c["s"]+ds:
+                times[i] = (line+self.entry-c["s"])/ds
+            if c["s"]<line<=c["s"]+ds:
+                lines[i] = (line-c["s"])/ds
+                if c["completed"]+1>=self.laps or (self.mode=="gp" and c["lap_start"]>=7200
+                                                     and c["completed"]==leader):
+                    times[i] = lines[i]
+                    if len(c["used"])>=2:
+                        first = min(first,lines[i])
+        times.update((i,t) for i,t in lines.items() if t>=first)
+        return times
+
+    def check_pit_speed(self,i,peak):
+        c,p = self.cars[i],self.pits[i]
+        if peak>self.cap+.01 and not p.get("speeding"):
+            self.control.warn(i,c,"pit_speed")
+        p["speeding"] = c["v"]>self.cap+.01
+
+    def check_entry(self,i,ds,initial=None):
         c,p = self.cars[i],self.pits[i]
         line = (c["completed"]+1)*self.length
         if (p["request"] and c["completed"]+1<self.laps and (self.sporting or i not in self.control.incidents)
                 and c["s"]<line+self.entry<=c["s"]+ds):
             c["lane"] = "IN"
-            if self.sporting and c["v"]>self.cap+.01:
+            if self.current_physics:
+                fraction = (line+self.entry-c["s"])/ds
+                at_line = initial+(c["v"]-initial)*fraction
+                self.check_pit_speed(i,max(at_line,c["v"]))
+            elif self.sporting and c["v"]>self.cap+.01:
                 self.control.warn(i,c,"pit_speed")
             p.update(line=line,start=c["left"],release=False)
+            p.pop("missed",None)
             if not self.classic:
                 p["turn_in"] = c["s"]+ds-line
         if ds>0 and c["compound"] not in c["used"]:
             c["used"] = c["used"]+[c["compound"]]
 
-    def pit_step(self,i,yellow):
+    def pit_step(self,i,yellow,trace=None):
         if not self.engine:
             return legacy_physics.pit_step(self,i,yellow,DT,MARGIN)
+        if not self.current_physics:
+            return legacy_physics.pit_step8(self,i,DT,MARGIN)
         c,p = self.cars[i],self.pits[i]
+        peak = self.engine.pit_step(i,trace if trace is not None else dict(reasons=set()),DT)
+        self.check_pit_speed(i,peak)
         if c["lane"]=="SERVICE":
-            self.engine.service(i,DT)
             if p.get("serving",0):
                 p["serving"] -= 1
                 if not p["serving"]:
@@ -237,36 +273,32 @@ class GrandPrix(Game):
                 c.update(stops=c["stops"]+1,lane="OUT")
                 p["request"] = 0
             return
-        inbound = c["lane"]=="IN"
-        goal = self.boxes[i] if inbound else self.exit
-        room = max(0.,goal-(c["s"]-p["line"]))
-        waiting = False
-        if not inbound and room<52:
-            cap = self.transit
-            to_exit = min(1.6,room/cap)
-            waiting = any(j!=i and other["lane"]=="TRACK" and running(other)
-                          and -max(10,7+max(0.,other["v"]-cap)**2/50)
-                          <self.control.gap(other,c)+(other["v"]-cap)*to_exit
-                          <max(12,7+max(0.,cap-other["v"])**2/50)
-                          for j,other in enumerate(self.cars))
-        p["release"] = waiting
-        merge = self.side*min(3.,self.rows[self.index(self.exit)][7]-MARGIN)
-        self.engine.transit(i,room,inbound,waiting,merge,DT)
-        if c["s"]-p["line"]>=goal-1e-7:
-            if inbound:
+        x = c["s"]-p["line"]
+        if c["lane"]=="IN":
+            error = x-self.boxes[i]
+            if not c["v"] and abs(error)<=.15 and abs(c["left"]-pit.offset(self))<1.1:
                 c["lane"] = "SERVICE"
                 p["wait"] = self.service
                 if c.get("penalty_s"):
                     p["serving"] = round(c["penalty_s"]/DT)
-            elif not waiting:
-                c["lane"] = "TRACK"
-                if c["compound"] not in c["used"]:
-                    c["used"] = c["used"]+[c["compound"]]
+            elif error>.15 or (not c["v"] and error>=-.15):
+                # 错过车位须再进站，不能瞬移回去。 A missed box requires another stop.
+                c["lane"] = "OUT"
+                p["missed"] = True
+        elif x>=self.exit and not p["release"]:
+            j = self.index(c["s"])
+            if not -self.right_walls[j]<=c["left"]<=self.walls[j]:
+                p["release"] = True
+                return
+            p["speeding"] = False
+            c["lane"] = "TRACK"
+            if c["compound"] not in c["used"]:
+                c["used"] = c["used"]+[c["compound"]]
 
-    def complete_tick(self,previous,yellow):
+    def complete_tick(self,previous,yellow,traces=None):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]
         for i in sorted(queue,key=lambda i:self.cars[i]["s"]-self.pits[i]["line"],reverse=True):
-            self.pit_step(i,not self.sporting and (yellow or self.control.yellow))
+            self.pit_step(i,not self.sporting and (yellow or self.control.yellow),traces[i] if traces else None)
         leader_laps = max((o["completed"] for o in self.cars if running(o)),default=0)
         for when,i in sorted(self.crossings):
             c = self.cars[i]
@@ -276,13 +308,16 @@ class GrandPrix(Game):
                     (self.mode=="gp" and when-c["last_lap"]>=7200 and
                      c["completed"]==leader_laps)):
                 if len(c["used"])<2:
-                    c.update(v=0.,flag="BLACK",reason="tyre_rule",s=c["completed"]*self.length)
+                    c.update(flag="BLACK",reason="tyre_rule")
+                    if not self.current_physics:
+                        c.update(v=0.,s=c["completed"]*self.length)
                     self.control.incidents.pop(i,None)
                     continue
                 self.winner = c["completed"]
                 self.max_ticks = min(self.max_ticks,self.turn+2500)
             if self.winner is not None:
-                c.update(v=0.,s=c["completed"]*self.length)
+                if not self.current_physics:
+                    c.update(v=0.,s=c["completed"]*self.length)
                 self.control.incidents.pop(i,None)
                 if len(c["used"])<2:
                     c.update(flag="BLACK",reason="tyre_rule")

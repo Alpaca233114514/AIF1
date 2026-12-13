@@ -126,14 +126,19 @@ class SportingControl(RaceControl):
             if c["finish"] is not None:
                 c["flag"]="CHEQUERED"
                 continue
-            queued=c["v"]<2 and any(j!=i and 0<self.gap(g.cars[j],c)<9 and
+            queued=c["v"]<2 and any(j!=i and (not g.current_physics or running(g.cars[j])) and 0<self.gap(g.cars[j],c)<9 and
                                     abs(g.cars[j]["left"]-c["left"])<2 for j in self.active)
             self.slow[i]=self.slow[i]+1 if c["v"]<2 and not queued else 0
             self.stationary[i]=self.stationary[i]+1 if self.slow[i] and c["v"]<.2 else 0
             if self.slow[i]>=5:
                 self.hazard(i,c["s"],"stopped",True)
             if self.stationary[i]>=100:
-                c.update(flag="RETIRED",reason="stopped",v=0.)
+                c.update(flag="RETIRED",reason="stopped")
+                if not g.current_physics:
+                    c["v"] = 0.
+                else:
+                    self.new.pop(i,None)
+                    self.zones.pop(i,None)
                 self.slow[i]=0
         self.contacts=self.touching
         for key,z in list(self.zones.items()):

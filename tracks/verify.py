@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from game import Game, IDS, SPORTING_VERSIONS, SUSPENSION_VERSIONS
+from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS
 from grand_prix import GrandPrix
 from race_control import SPRINT, CONSTRUCTOR
 
@@ -15,18 +15,18 @@ def verify(doc, expand=False):
         raise ValueError("driver order differs from result")
     if not doc["frames"]:
         raise ValueError("missing starting state")
-    args = len(doc["names"]), IDS.index(h["track"]), h.get("designs")
+    args = len(doc["names"]), PLAY_TRACKS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
     humans = doc.get("human_seats",0)
     if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics not in SUSPENSION_VERSIONS):
         raise ValueError("invalid human seats")
     recovery = physics in ("grip-2","grip-3",*SPORTING_VERSIONS)
     if "mode" in h:
-        g = GrandPrix(*args,carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
+        g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
-        g = Game(*args,legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
+        g = Game(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
@@ -45,6 +45,11 @@ def verify(doc, expand=False):
         raise ValueError("missing replay actions")
     rows = doc["actions"] if "actions" in doc else (f["actions"] for f in doc["frames"][1:])
     output = [start]
+    retirements = {}
+    if g.current_physics:
+        for seat,bot in enumerate(doc["result"].get("bots",[]),humans):
+            if bot.get("dead") and bot.get("faults"):
+                retirements.setdefault(bot["faults"][-1][0],[]).append(seat)
     for turn, actions in enumerate(rows, 1):
         if g.done or not isinstance(actions, list) or len(actions) != len(g.cars):
             raise ValueError(f"invalid turn {turn}")
@@ -62,6 +67,8 @@ def verify(doc, expand=False):
                     if i>=humans or type(pedal) not in (int,float) or not -1<=pedal<=1:
                         raise ValueError(f"invalid pedal at {turn}")
                     orders[i]["pedal"] = pedal
+        for seat in retirements.get(turn-1,()):
+            g.retire(seat)
         actual = g.step(orders)
         if expand:
             output.append(actual)

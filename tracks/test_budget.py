@@ -62,7 +62,9 @@ print(50+i, 0)""")
                 core.play_turn(game, [bot], {})
         self.assertEqual(bot.dead, "too_many_timeouts")
         self.assertEqual([t for t, _ in bot.faults], list(range(1, 40, 2)))
-        self.assertEqual(core.play_turn(game, [bot], {})["actions"], [{}])
+        self.assertTrue(game.done)
+        self.assertEqual(game.cars[0]["flag"],"RETIRED")
+        self.assertTrue(game.cars[0]["ghost"])
 
     def test_first_and_total_cpu(self):
         game, bot = Game(1, 0), self.spawn()

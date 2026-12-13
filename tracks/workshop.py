@@ -18,7 +18,7 @@ def trial(design, track, reserve=0, carry=None):
     game = Game(1, IDS.index(track), [design], carry=[carry] if carry else None)
     c = game.cars[0]
     peak, temp, reduced = 0., 0., 0
-    while not game.done:
+    while not game.done and c["finish"] is None:
         obs = game.observe(0)
         safe = min(sqrt((v*.98)**2+54*max(0, k*obs["stride"]-15))
                    for k,v in enumerate(obs["limits"]))

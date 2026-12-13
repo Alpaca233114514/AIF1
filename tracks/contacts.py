@@ -13,12 +13,16 @@ class Motion:
 
 
 class Contacts:
-    def __init__(self, control, events=None):
+    def __init__(self, control, events=None, ghost_at=None):
+        self.ghost_at = ghost_at
         self.events = events
         self.control = control
         self.previous = control.previous
         self.active = control.active
         self.gap = control.gap
+
+    def separated(self,i,j,when):
+        return self.ghost_at is not None and when>=min(self.ghost_at.get(i,2.),self.ghost_at.get(j,2.))
 
     def report(self,*args):
         if self.events is None:
@@ -49,6 +53,10 @@ class Contacts:
             side=start+(end-start)*fraction
             if side*end>0 and min(abs(side),abs(end))>=width-EPS:
                 continue
+            # 比较首次车身相交和解除碰撞的时刻。 Compare first overlap with the ghost transition.
+            at = max(fraction,(abs(start)-width)/max(EPS,abs(end-start)))
+            if self.separated(i,j,at):
+                continue
             clear_fault=(abs(start)<width-.2 and abs(after["left"]-lead["left"])<.1 and
                          old["v"]-lead["v"]>=IMPACT_SPEED and lead["v"]>2 and
                          after["finish"] is None and j not in self.control.zones)
@@ -56,7 +64,7 @@ class Contacts:
             traces[i]["reasons"].add("contact")
             traces[j]["reasons"].add("contact")
             ds=room
-            v=min(v,after["v"] if running(after) else v)
+            v=min(v,after["v"] if running(after) or self.ghost_at is not None else v)
         return v,left,ds
 
     def sides(self,moves,traces,states,bounds=None):
@@ -74,7 +82,7 @@ class Contacts:
                 closing=abs(a["left"]-b["left"])-abs(moves[i].left-moves[j].left)
                 if closing>EPS:
                     at=max(0.,abs(a["left"]-b["left"])-width)/closing
-                    if abs(start+at*(moves[i].distance-moves[j].distance))>=size:
+                    if self.separated(i,j,at) or abs(start+at*(moves[i].distance-moves[j].distance))>=size:
                         continue
                 pairs.append((i,j,width) if a["left"]>b["left"] else (j,i,width))
         for _ in range(len(pairs)+1):

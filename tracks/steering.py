@@ -46,7 +46,7 @@ def tyres(c, v, beta, front, rear, h, longitudinal=0.):
     return fa, ra, abs(fa)>=front, abs(ra)>=rear
 
 
-def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0.):
+def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0., guidance=None):
     if v < .1:
         c.update(yaw=0.,yaw_rate=0.,steer=0.,fy_front=0.,fy_rear=0.)
         if combined:
@@ -65,7 +65,12 @@ def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False,
     # 小幅输入减小反馈增益，避免持续打舵时左右振荡。 Reduce hunting near the requested line.
     dynamic = "wheel_load" in c
     gain = 5.+2.*clamp(abs(error)-1.5,0.,1.) if dynamic else 8.
-    request = cap*tanh((clamp(error*2.7,-response,response)-predicted)*gain/cap)
+    desired = clamp(error*2.7,-response,response)
+    if guidance is not None:
+        # 引导只给出参考横向速度和加速度，轮胎仍限制实际转向。 Feed forward the path, never the pose.
+        velocity,acceleration = guidance
+        desired = clamp(velocity+2.7*error,-.65*v,.65*v)+acceleration/gain
+    request = cap*tanh((desired-predicted)*gain/cap)
     demand = clamp(v*v*ahead+request,-limit,limit)
     rate = demand/speed
     wheel = atan(WHEELBASE*rate/speed) + demand*(FRONT/front-(1-FRONT)/rear)/15
