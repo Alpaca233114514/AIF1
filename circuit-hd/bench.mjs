@@ -18,7 +18,7 @@ try{
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
-    const url=pathToFileURL(file).href
+    const url=pathToFileURL(file).href+(process.env.NATIVE==='1'?'?native=1':'')
     page.on('request',r=>{if(r.url()!==url&&!/^(blob:|data:)/.test(r.url()))errors.push(r.url())})
     // 保留实际回放循环，手动送入固定时间序列。 Step the viewer's own loop on a fixed timeline.
     await page.addInitScript(()=>{

@@ -2029,6 +2029,8 @@
     try {preference=localStorage.getItem('rk_aif1_view')} catch {}
     if (viewer && preference!=='2d' && (replay.track || preference==='3d')) modes.lastChild.click()
     return {follow,draw,paint(lo,hi,f){frame={lo,hi,f};draw()},
+      due:t=>host.hidden||!scene?.due||scene.due(t),
+      resetClock:()=>scene?.resetClock?.(),
       orbiting:()=>!host.hidden && camera==='orbit'}
   }
 
@@ -2145,6 +2147,7 @@
       if (raf) return pause()
       if (now >= duration) seek(0)
       last = performance.now()
+      view.resetClock()
       play.textContent = 'Ⅱ'
       play.setAttribute('aria-label','暂停')
       raf = requestAnimationFrame(tick)
@@ -2220,6 +2223,7 @@
       play.setAttribute('aria-label','播放')
     }
     function tick(t) {
+      if (!view.due(t)) {raf=requestAnimationFrame(tick);return}
       seek(Math.min(duration,now+Math.max(0,t-last)*.001*rate))
       last = t
       if (now >= duration) pause()

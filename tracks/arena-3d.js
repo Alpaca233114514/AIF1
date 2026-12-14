@@ -7,7 +7,7 @@ import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
 import {detail,skyDome} from './detail.js'
-import {fuhdLighting} from './fuhd.js'
+import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
@@ -181,6 +181,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     sky.material.uniforms.haze.value.copy(scene.fog.color)
     scene.add(sky)
     let quality,circuit={t:track,root:scene}
+    const budget=playbackBudget()
     function setQuality(level) {
       if(quality===level)return
       const high=level==='fuhd',uhd=high||level==='uhd'
@@ -202,7 +203,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         }
         film?.dispose()
         lighting.sunlight(pose(track,0),high)
-        film=high?fuhdLighting(web,scene,sun,sky):null
+        budget.reset()
+        film=high?fuhdLighting(web,scene,sun,sky,true):null
         if(film){
           film.illuminate(track.id)
           film.scenery(next,atlas)
@@ -260,8 +262,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
-      const [ratio,pixels]=film||quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
-      const scale=Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
+      const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
+      const scale=film?budget.ratio(w,h,devicePixelRatio):Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
       const width=Math.round(w*scale),height=Math.round(h*scale)
       if(canvas.width!==width||canvas.height!==height) {
         web.setSize(width,height,false)
@@ -312,6 +314,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     observer.observe(host)
     host.append(canvas)
     return {
+      due(t){return !film||budget.due(t)},
+      resetClock(){budget.reset()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
         showGuide(circuit,pose,guide,line)

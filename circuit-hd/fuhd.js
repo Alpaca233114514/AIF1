@@ -1,8 +1,8 @@
 import * as T from 'three'
 
 // 天空每站烘一次，车漆与背景使用同一个 HDR 立方体。 Bake a shared HDR sky for paint and backdrop.
-function atmosphere(web,light,hdr){
-  const target=new T.WebGLCubeRenderTarget(512,{type:hdr?T.HalfFloatType:T.UnsignedByteType})
+function atmosphere(web,light,hdr,smooth){
+  const target=new T.WebGLCubeRenderTarget(smooth?256:512,{type:hdr?T.HalfFloatType:T.UnsignedByteType})
   const lens=new T.CubeCamera(.1,10,target)
   const dome=new T.Mesh(new T.SphereGeometry(2,24,12),new T.ShaderMaterial({
     side:T.BackSide,uniforms:{sun:{value:light}},
@@ -202,10 +202,44 @@ function weather(material,grain){
   }
 }
 
-export function fuhdLighting(web,scene,sun,sky){
+// 只调绘制节奏，比赛时间仍由回放时钟决定。 Pace drawing independently of the race clock.
+export function playbackBudget(fps=30){
+  const limits=[960*540,1120*630,1280*720,1440*810]
+  const step=1000/fps
+  let level=limits.length-1,next=0,previous,elapsed=0,count=0,stable=0
+  function reset(){
+    next=elapsed=count=stable=0
+    previous=undefined
+  }
+  function due(t){
+    if(t+1<next)return false
+    const dt=t-previous
+    if(dt>250)reset()
+    next=next&&t-next<step?next+step:t+step
+    if(previous!==undefined){
+      count++
+      elapsed+=dt
+      if(elapsed>=1200){
+        const avg=elapsed/count
+        if(avg>step*1.18){
+          level=Math.max(0,level-1)
+          stable=0
+        }else if(avg<step*1.05){
+          if(++stable>=5){level=Math.min(limits.length-1,level+1);stable=0}
+        }else stable=0
+        count=elapsed=0
+      }
+    }
+    previous=t
+    return true
+  }
+  return {due,reset,ratio:(w,h,dpr)=>Math.min(dpr,1.5,Math.sqrt(limits[level]/Math.max(1,w*h)))}
+}
+
+export function fuhdLighting(web,scene,sun,sky,smooth=false){
   const hemi=scene.children.find(o=>o.isHemisphereLight)
   const hdr=web.extensions.has('EXT_color_buffer_float')
-  const effects=finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
+  const effects=smooth?null:finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
   const original={environment:scene.environment,environmentIntensity:scene.environmentIntensity,
     background:scene.background,fog:scene.fog}
   const saved=[sun,hemi].map(l=>[l.color.clone(),l.intensity])
@@ -217,8 +251,9 @@ export function fuhdLighting(web,scene,sun,sky){
     shadow.map=null
     shadow.mapSize.set(px,px)
   }
-  resolution(Math.min(3072,web.capabilities.maxTextureSize))
-  Object.assign(shadow,{bias:-.000038,normalBias:.014,radius:1.28})
+  resolution(Math.min(smooth?1536:3072,web.capabilities.maxTextureSize))
+  Object.assign(shadow,smooth?{bias:oldShadow.bias,normalBias:oldShadow.normalBias,radius:1}:
+    {bias:-.000038,normalBias:.014,radius:1.28})
   sun.color.setHex(0xffe0b6)
   sun.intensity=4.25
   hemi.color.setHex(0xaccdff)
@@ -228,7 +263,7 @@ export function fuhdLighting(web,scene,sun,sky){
   function illuminate(id){
     if(id!==last){
       environment?.dispose()
-      environment=atmosphere(web,sky.material.uniforms.light.value,hdr)
+      environment=atmosphere(web,sky.material.uniforms.light.value,hdr,smooth)
       scene.environment=environment.texture
       last=id
     }
@@ -241,6 +276,7 @@ export function fuhdLighting(web,scene,sun,sky){
     model.traverse(o=>{
       if(!o.isMesh)return
       const m=o.material,name=m.name
+      if(smooth&&['Tuft','Bolt','Mesh','Shale'].includes(name))o.castShadow=false
       if(materials.has(m)){o.material=materials.get(m);return}
       const road=name==='Asphalt'||name==='Pit'
       const leaves=m.alphaTest>0
@@ -249,14 +285,14 @@ export function fuhdLighting(web,scene,sun,sky){
         const params={name,color:m.color,map:m.map,side:m.side}
         next=road?new T.MeshStandardMaterial({...params,roughness:.63}):
           new T.MeshLambertMaterial({...params,alphaTest:.33,alphaToCoverage:true,emissive:0x0b1306})
-        next.map.anisotropy=Math.min(road?16:4,web.capabilities.getMaxAnisotropy())
+        next.map.anisotropy=Math.min(road?(smooth?8:16):(smooth?1:4),web.capabilities.getMaxAnisotropy())
         atlas.receive(next)
       }
       if(['Guardrail','RailWeb','RailPost'].includes(name)){
         next.color.multiplyScalar(.68)
         if(next.isMeshStandardMaterial){next.metalness=.62;next.roughness=.36}
       }
-      if(road||['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
+      if(road||!smooth&&['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
       if(['Verge','Ground'].includes(name))next.color.setHex(0x79814e)
       if(name==='Glass'||name==='DarkGlass'){next.metalness=.64;next.roughness=.14}
       materials.set(m,next)
@@ -286,7 +322,7 @@ export function fuhdLighting(web,scene,sun,sky){
     })
   }
   function dispose(){
-    effects.dispose()
+    effects?.dispose()
     environment?.dispose()
     Object.assign(scene,original)
     for(const [i,l] of [sun,hemi].entries()){
@@ -298,5 +334,5 @@ export function fuhdLighting(web,scene,sun,sky){
     for(const m of converted.values())m.dispose()
     grain.dispose()
   }
-  return {illuminate,draw:effects.draw,scenery,paint,dispose}
+  return {illuminate,draw:effects?.draw??((world,cam)=>web.render(world,cam)),scenery,paint,dispose}
 }

@@ -8,17 +8,24 @@ import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome} from 'detail'
-import {fuhdLighting} from './fuhd.js'
+import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {seatDriver,bindDriver} from 'driver'
 
 const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
+const quality=document.body.dataset.quality
+const smooth=quality==='fuhd'&&new URLSearchParams(location.search).get('native')!=='1'
+const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
 const web=new T.WebGLRenderer({antialias:true,alpha:true})
-web.setPixelRatio(Math.min(2,devicePixelRatio))
+function fitPixels(){
+  const ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
+  if(web.getPixelRatio()!==ratio)web.setPixelRatio(ratio)
+}
+fitPixels()
+if(quality==='fuhd')web.domElement.dataset.profile=smooth?'smooth':'native'
 $('#scene').append(web.domElement)
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(),ctrl=new OrbitControls(cam,web.domElement)
 const camera=cameras(ctrl,cam,document.body.dataset.live==='1')
-const quality=document.body.dataset.quality
 if(quality!=='fuhd'){
   const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
   scene.environment=env.fromScene(room,.05).texture
@@ -40,7 +47,7 @@ scene.add(sun,sun.target,new T.HemisphereLight(0xebf3ff,0x999586,1.02))
 const sky=skyDome(T)
 scene.add(sky)
 const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
-const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky):null
+const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky,smooth):null
 function drawScene(){
   if(film&&mode!=='map')film.draw(scene,cam)
   else web.render(scene,cam)
@@ -59,7 +66,7 @@ function lightView(s){
   sun.shadow.camera.updateProjectionMatrix()
   sky.position.copy(cam.position)
 }
-const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32}:uhd?.shadow)
+const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:smooth?uhd.shadow.filter:undefined}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 const colors=['#ff674f','#53c7ff','#ffd254']
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
@@ -249,6 +256,7 @@ function updateMap(){
   }
 }
 function setPlay(on){
+  budget?.reset()
   if(on)padWarning=''
   playing=on;last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
@@ -403,6 +411,7 @@ function view(key){
   document.body.classList.toggle('chase',chase)
   document.querySelectorAll('button[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key))
   camera.select(mode)
+  fitPixels()
   web.setSize(W,H);cam.aspect=W/H/(split?2:1);cam.clearViewOffset()
   cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:W<H?68:56):mode==='free'?52:32
   cam.updateProjectionMatrix()
@@ -641,7 +650,10 @@ function loop(t){
     if(now>=duration)setPlay(false)
     dirty=true
   }
-  if(dirty){render();dirty=false}
+  if(dirty&&(!playing||!budget||budget.due(t))){
+    if(budget)fitPixels()
+    render();dirty=false
+  }
   requestAnimationFrame(loop)
 }
 ctrl.addEventListener('change',()=>dirty=true)
@@ -654,6 +666,7 @@ web.domElement.ondblclick=()=>view(mode)
 window.onresize=()=>{
   if(studio.busy)return
   if(mode!=='free'&&mode!=='orbit')return view(mode)
+  fitPixels()
   web.setSize(innerWidth,innerHeight)
   cam.aspect=innerWidth/innerHeight
   if(mode==='orbit')cam.fov=innerWidth<innerHeight?68:56
