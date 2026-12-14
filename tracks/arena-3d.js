@@ -7,6 +7,7 @@ import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
 import {detail,skyDome} from './detail.js'
+import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
 
@@ -57,13 +58,13 @@ function scenery(batches,palette,appearance) {
     geo.setIndex(b.indices)
     const mesh=new T.Mesh(geo,material(name))
     mesh.receiveShadow=!mesh.material.transparent
-    mesh.castShadow=!!appearance&&mesh.receiveShadow&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(name)
+    mesh.castShadow=mesh.receiveShadow&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience','Rubber'].includes(name)
     group.add(mesh)
   }
   return group
 }
 
-function makeCar(base,color,design) {
+function makeCar(base,color,design,atlas) {
   const car=base.clone()
   const paint=new T.MeshStandardMaterial({color,metalness:.19,roughness:.32})
   car.traverse(o=>{
@@ -73,6 +74,7 @@ function makeCar(base,color,design) {
     else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
     else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
     else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
+    atlas.receive(o.material)
   })
   rig(car,design)
   const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0,opacity:.36,transparent:true,depthWrite:false}))
@@ -107,12 +109,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const base=(await loader.parseAsync(glb,'')).scene
   const scene=new T.Scene()
-  let web,envMap,orbit,observer,sun,disposed=false,cars=[]
+  let web,envMap,orbit,observer,sun,atlas,disposed=false,cars=[]
   function dispose() {
     if(disposed)return
     disposed=true
     observer?.disconnect()
     orbit?.dispose()
+    atlas?.dispose()
     for(const car of cars)releaseCar(car)
     disposeScene(scene)
     disposeScene(base)
@@ -145,20 +148,22 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     pmrem.dispose()
     sun=new T.DirectionalLight(0xfff5dc,2.15)
     sun.castShadow=true
-    sun.shadow.mapSize.set(1024,1024)
-    sun.shadow.normalBias=.025
-    sun.shadow.bias=-.00035
-    Object.assign(sun.shadow.camera,{near:1,far:350,left:-32,right:32,top:32,bottom:-32})
-    sun.shadow.camera.updateProjectionMatrix()
     scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
     web.toneMapping=T.ACESFilmicToneMapping
     const sky=skyDome(T)
     const lighting=detail(T,web,scene,sun,sky)
     lighting.sunlight(pose(track,0))
+    // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
+    const span=96,lead=12
+    atlas=shadowAtlas(web,{filter:lighting.shadow.filter,nearEnd:68,farStart:82})
+    sun.shadow.mapSize.set(2048,2048)
+    sun.shadow.normalBias=.036
+    sun.shadow.bias=-.00012
+    Object.assign(sun.shadow.camera,{near:.5,far:500,left:-span,right:span,top:span,bottom:-span})
+    sun.shadow.camera.updateProjectionMatrix()
     sky.material.uniforms.haze.value.copy(scene.fog.color)
     scene.add(sky)
-    let model,quality
-    const circuit={t:track,root:scene}
+    let quality,circuit={t:track,root:scene}
     function setQuality(level) {
       if(quality===level)return
       const uhd=level==='uhd'
@@ -167,16 +172,19 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       if(uhd)lighting.scenery(next)
       next.traverse(o=>{
         const m=o.material
+        if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
         if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
       })
-      if(model){scene.remove(model);disposeScene(model)}
-      model=next
-      scene.add(model)
+      const previous=circuit.model
+      circuit={...circuit,model:next}
+      atlas.reset(circuit)
+      if(previous){scene.remove(previous);disposeScene(previous)}
+      scene.add(next)
       quality=canvas.dataset.quality=level
       sky.visible=level!=='standard'
-      canvas.dataset.batches=model.children.length
+      canvas.dataset.batches=next.children.length
     }
-    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i]))
+    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas))
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()
@@ -190,6 +198,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     orbit.enabled=false
     let frame,focus=0,mode='chase',visible=false
     const direction=sky.material.uniforms.light.value
+    const center=new T.Vector3()
     // 里程和姿态共用父播放器的两个采样帧。 Share the parent player's interpolation interval.
     function stateAt(index,i,v) {
       const row=replay.frames[index]
@@ -237,9 +246,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       cam.position.copy(eye)
       cam.lookAt(look)
       sky.position.copy(eye)
-      if(quality==='uhd')lighting.visibility(model,cam,mode!=='air')
-      sun.position.copy(target.p).addScaledVector(direction,150)
-      sun.target.position.copy(target.p)
+      if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
+      atlas.prepare(circuit,state.s,direction,false)
+      cam.getWorldDirection(center).multiplyScalar(lead).add(eye)
+      lighting.align(center,span)
+      sun.position.copy(center).addScaledVector(direction,240)
+      sun.target.position.copy(center)
       web.render(scene,cam)
     }
     orbit.addEventListener('change',draw)

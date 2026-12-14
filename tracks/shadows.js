@@ -6,6 +6,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   const size=Math.min(2048,renderer.capabilities.maxTextureSize),radius=520
   const lens=new T.OrthographicCamera(-radius,radius,radius,-radius,1,1600)
   const depth=new T.MeshDepthMaterial({side:T.DoubleSide})
+  const cutouts=new Map()
   const farMap={value:null},farMatrix={value:new T.Matrix4()},enabled={value:false}
   const scenery=new T.Scene()
   let active,epoch=0,sections=0,step=0,capacity=2
@@ -52,22 +53,37 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       }
     `+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
   }
-  function reset(circuit){
-    if(active===circuit)return
+  function clear(){
     epoch++
     pending.clear()
     for(const tile of tiles.values())tile.target.dispose()
     tiles.clear()
+    for(const material of cutouts.values())material.dispose()
+    cutouts.clear()
     scenery.clear()
-    active=circuit
+    active=null
     enabled.value=false
     farMap.value=null
+  }
+  function dispose(){
+    clear()
+    depth.dispose()
+  }
+  function reset(circuit){
+    if(active===circuit)return
+    clear()
+    active=circuit
     sections=Math.ceil(circuit.t.length/220)
     step=circuit.t.length/sections
     circuit.model.updateMatrixWorld(true)
     circuit.model.traverse(o=>{
-      if(!o.isMesh||!o.castShadow||o.material.alphaTest>0)return
-      const proxy=new T.Mesh(o.geometry,depth)
+      if(!o.isMesh||!o.castShadow)return
+      // 远景也按叶片轮廓投影。 Preserve foliage cutouts in the distant pass.
+      const m=o.material
+      if(m.alphaTest>0&&!cutouts.has(m)){
+        cutouts.set(m,new T.MeshDepthMaterial({side:T.DoubleSide,map:m.map,alphaTest:m.alphaTest}))
+      }
+      const proxy=new T.Mesh(o.geometry,cutouts.get(m)||depth)
       proxy.matrixAutoUpdate=false
       proxy.matrix.copy(o.matrixWorld)
       scenery.add(proxy)
@@ -126,5 +142,5 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       })
     }
   }
-  return {receive,prepare,reset}
+  return {receive,prepare,reset,dispose}
 }

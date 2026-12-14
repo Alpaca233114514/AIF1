@@ -387,6 +387,44 @@ try {
     await canvas.waitFor()
     assert.deepEqual(errors,[])
     console.log('Hosted modules, Studio callback, track replacement, 2D preference and mobile theater passed')
+    await page.goto(origin+'index.html#aif1/rank')
+    await pick('#rows tbody').waitFor()
+    const samples=await page.evaluate(async()=>{
+      const {createViewer}=await import('./aif1-3d/arena-3d.js')
+      const host=document.createElement('div'),controller=new AbortController()
+      host.style.cssText='position:fixed;width:1100px;height:620px'
+      document.body.append(host)
+      const replay={names:['red'],frames:[]}
+      try {
+        const viewer=await createViewer({host,trackId:'shanghai',replay,colors:['red'],signal:controller.signal})
+        const gl=host.querySelector('canvas').getContext('webgl2')
+        function draw(s,quality){
+          replay.frames=[[0,s],[1,s]]
+          viewer.render({lo:0,hi:1,f:0},0,'chase',quality,false)
+        }
+        // 固定跟车视角下，前方约 110 米的路中和维修楼阴影。 Sample sunlit and shaded asphalt 110 m ahead.
+        function green(x){
+          const pixels=new Uint8Array(3*3*4)
+          gl.readPixels(x-1,620-248-2,3,3,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+          return pixels.filter((_,i)=>i%4===1).reduce((a,b)=>a+b,0)/9
+        }
+        function probe(){
+          draw(-145,'uhd')
+          return [green(550),green(580)]
+        }
+        const start=probe()
+        draw(2000,'uhd')
+        const seek=probe()
+        draw(0,'standard')
+        return [start,seek,probe()]
+      } finally {
+        controller.abort()
+        host.remove()
+      }
+    })
+    for(const [sun,shade] of samples)assert.ok(shade>0&&shade<sun*.85,JSON.stringify(samples))
+    assert.deepEqual(errors,[])
+    console.log('Shanghai distant pit shadow on load, seek and quality switch passed',samples)
   }
 } finally {
   await browser.close()
