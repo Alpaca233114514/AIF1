@@ -93,33 +93,17 @@ def preview(data):
 :root{color-scheme:light dark}
 :root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=light]{color-scheme:light}
-body{margin:auto;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#ece9e1);
- font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;max-width:1160px;padding:0 clamp(12px,3vw,32px) 48px}
-header{display:flex;align-items:center;gap:18px;min-height:72px}b{margin-right:auto}
-a{padding:8px 0;color:inherit;text-decoration:none}
-[aria-current]{color:light-dark(#b5481c,#f0915f);border-bottom:2px solid currentColor}
-select{border:1px solid light-dark(#d3d2c6,#423f37);border-radius:8px;padding:7px 4px;color:inherit;background:transparent;font:inherit}
-@media(max-width:500px){header{gap:10px;font-size:14px}}
+body{margin:0;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#ece9e1);
+ --mw-font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ --mw-brand:light-dark(#df6636,#e8754a);font:16px/1.6 var(--mw-font)}
 </style>
-<header><b>AIF1</b><a href="#aif1/episode">节目页</a><a href="#aif1/rank">排位页</a>
-<select aria-label="切换主题"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></header>
-<aif1-arena router="aif1"></aif1-arena>
+<body class="mw-page rk-page">
+<aif1-arena view="rank" router="aif1" shell="meow"></aif1-arena>
 <script>
 const panel=document.querySelector('aif1-arena')
 panel.data=""" + encoded + """
-if (!panel.data.result) {
-  panel.setAttribute('view','rank')
-  document.querySelector('header a').hidden=true
-}
-document.querySelector('select').onchange=e=>document.documentElement.dataset.theme=e.target.value
-function visit(){
-  const home=location.hash ? location.hash==='#aif1/episode' : !!panel.data.result
-  document.querySelectorAll('header a').forEach((a,i)=>a.toggleAttribute('aria-current',home===(i===0)))
-  window.scrollTo(0,0)
-}
-window.addEventListener('hashchange',visit)
-visit()
-</script><script>""" + js + "</script></html>"
+window.addEventListener('hashchange',()=>window.scrollTo(0,0))
+</script><script>""" + js + "</script></body></html>"
 
 
 def main():

@@ -27,6 +27,12 @@ try {
   let requests = 0
   await page.route('**/*',r=>{
     const path = r.request().url().slice(origin.length)
+    if (path.startsWith('rank/')) {
+      const own = path.startsWith('rank/aif1/')
+      return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><main id="page">'+
+        '<script src="/arena.js" data-rank-base="/rank/aif1/" data-episode-url="/ep-test/" '+
+        (own ? 'data-view="rank" data-src="/feed"' : '')+'></script></main>'})
+    }
     if (path==='') return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><script src="/arena.js" data-view="episode" data-router="demo" data-src="/feed"></script>'})
     if (path==='arena.js') return r.fulfill({contentType:'text/javascript',body:source})
     if (path==='feed') return ++requests===1 ? r.fulfill({status:503}) : r.fulfill({json:fixture})
@@ -108,29 +114,81 @@ try {
   assert.deepEqual(errors,[])
   console.log('Arena navigation, matrix, sorting, playback, isolation and pagination passed')
 
+  async function insertHost() {
+    await page.evaluate(()=>{
+      const bar=document.createElement('header')
+      bar.id='rk-hdr'
+      bar.innerHTML='<nav class="rk-gsw"><a data-game="soccer" aria-current="true">足球</a><a data-game="boomerang">回旋镖</a></nav>'+
+        '<nav class="rk-nav"><a data-nav="board">排位总榜</a><a data-nav="me" aria-current="page">我的 Bot</a>'+
+        '<a data-nav="studio">写 Bot</a><a data-nav="forum" href="/rank/forum/">讨论</a><a data-nav="guide">新手指引</a></nav>'+
+        '<button class="mw-theme">主题</button><div id="rk-acct">用户</div>'
+      document.body.prepend(bar)
+      document.querySelector('.mw-theme').onclick=()=>document.documentElement.dataset.theme='light'
+      document.querySelector('#rk-acct').onclick=e=>e.target.textContent='账号菜单'
+    })
+  }
+  await page.goto(origin+'rank/soccer/bot.html#me')
+  await insertHost()
+  const host=page.locator('#rk-hdr')
+  assert.equal(await host.locator('[data-game="aif1"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'soccer')
+  assert.equal(await panel.count(),0)
+  await page.goto(origin+'rank/aif1/')
+  await insertHost()
+  await pick('#rows tbody').waitFor()
+  assert.equal(await pick('.rk-hdr,#rank .head nav').count(),0)
+  assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'aif1')
+  assert.equal(await host.locator('[data-nav][aria-current]').getAttribute('data-nav'),'board')
+  assert.equal(await host.locator('[data-nav="me"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  assert.equal(await host.locator('[data-nav="forum"]').getAttribute('href'),'/rank/forum/')
+  assert.equal(await pick('#rows .name').first().getAttribute('href'),origin+'rank/aif1/bot.html#'+encodeURIComponent(teams[0]))
+  await host.locator('.mw-theme').click()
+  await host.locator('#rk-acct').click()
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
+  assert.equal(await host.locator('#rk-acct').innerText(),'账号菜单')
+  await host.locator('.rk-gsw').evaluate(g=>g.replaceChildren(g.firstChild))
+  await host.locator('[data-game="aif1"]').waitFor()
+  assert.equal(await host.locator('[data-game="aif1"]').count(),1)
+  assert.deepEqual(errors,[])
+  console.log('Meow shell registration, dynamic remount, account and theme ownership passed')
+
   if (process.argv[2]) {
     await page.unrouteAll()
     await page.goto(pathToFileURL(process.argv[2]).href)
-    await visit('排位总榜')
+    const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
+    await tab('board').click()
     await pick('#rows tbody').waitFor()
-    for (const width of [320,390,840,1280]) {
+    for (const width of [320,390,840,945,1024,1110,1280,1440]) {
       await page.setViewportSize({width,height:850})
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      assert.ok(await pick('.rk-hdr-in').evaluate(el=>el.scrollWidth<=el.clientWidth))
       assert.ok(await pick('#rows .box').evaluate(el=>el.scrollWidth<=el.clientWidth))
     }
-    await page.locator('header select').selectOption('dark')
+    await pick('.mw-theme').click()
     assert.equal(await pick('article').evaluate(el=>getComputedStyle(el).colorScheme),'dark')
+    await tab('studio').click()
+    await pick('.editor').fill('print(1)')
+    await tab('guide').click()
+    await pick('#rank h1').filter({hasText:'新手指引'}).waitFor()
+    await tab('studio').click()
+    assert.equal(await pick('.editor').inputValue(),'print(1)')
+    await tab('me').click()
+    await pick('.rk-nav [data-nav="me"][aria-current]').waitFor()
+    assert.match(await pick('.rk-gsw [data-game="soccer"]').getAttribute('href'),/soccer\/bot.html#me$/)
+    await pick('.rk-me-menu summary').click()
+    await pick('.rk-menu').waitFor()
+    await tab('board').click()
     await pick('#rows .name').first().click()
     await pick('#rank tbody .name').first().click()
     await pick('.stage').waitFor()
     await pick('.stage input').fill('5')
-    await visit('节目首页')
+    await pick('.rk-arena').click()
     await visit('看赛道回放')
     await pick('.stage').waitFor()
     assert.equal(await pick('.legend button').count(),8)
     await pick('.legend button').first().click()
     assert.equal(await pick('.stage svg g').last().textContent(),'1')
-    await visit('节目首页')
+    await pick('.rk-arena').click()
     await panel.getByText('打开 3D 回放').click({timeout:20000})
     await page.waitForSelector('body[data-track="shanghai"]',{state:'attached',timeout:40000})
     assert.deepEqual(await page.evaluate(()=>[window.replays.shanghai.names.length,window.replays.shanghai.header.laps]),[8,12])

@@ -4,6 +4,7 @@
  * 在 UTF-8 页面的正文需要显示的位置插入下面一行，按需去掉 data-src。
  * <script src="/aif1-arena.js" data-view="episode" data-src="/race.json"></script>
  * 排位页改用 data-view="rank"。档案和复盘分别用 bot、match，ID 取自地址的 # 片段。
+ * 站方可在公共脚本设置 data-rank-base="/rank/aif1/" 注册项目入口。本地预览使用 data-shell="meow"。
  * 单页模式加 data-router="aif1"，或在自定义元素上加 router="aif1"。见 docs/arena-web.md。
  *
  * 已有前端也可只引入一次脚本，再在任意位置写 <aif1-arena view="rank"></aif1-arena>。
@@ -157,6 +158,91 @@
         .stage select{margin-left:auto}.toolbar .action{margin:0}
         .matrix :is(td,th):first-child{max-width:125px;white-space:normal}
       }
+      .rk-hdr{--edge:light-dark(#3a3832,#302e29);--quiet:#aaa498;--hover:#ffffff12;
+        position:sticky;top:0;z-index:50;background:light-dark(#22211d,#1d1c19);color:#f3efe6;
+        border-bottom:1px solid var(--edge);font:14px/1 var(--mw-font,system-ui,"Microsoft YaHei",sans-serif)}
+      .rk-hdr:before{display:block;content:"";height:3px;background:linear-gradient(90deg,var(--mw-brand,#e8754a),#f5a524 70%,transparent)}
+      .rk-hdr-in,.rk-hdr+article{max-width:calc(var(--mw-max-wide,1440px) + 2 * var(--mw-pad,32px));
+        margin:auto;padding-inline:var(--mw-pad,32px)}
+      .rk-hdr+article{padding-block:24px 48px}
+      .rk-hdr-in,.rk-hdr a,.rk-hdr button,.rk-hdr summary,.rk-hdr-r{display:flex;align-items:center}
+      .rk-hdr-in{min-height:58px;gap:18px}
+      .rk-hdr nav{flex-wrap:nowrap}
+      .rk-hdr :is(a,button,summary){color:var(--quiet);line-height:1;font-family:inherit;font-weight:600;
+        font-size:14px;white-space:nowrap;min-height:0;padding:0;border:0;background:none;border-radius:8px;gap:7px}
+      .rk-hdr :is(a,button,summary):hover{color:#fff;background:var(--hover);filter:none}
+      .rk-hdr .rk-logo{color:inherit;gap:10px}
+      .rk-hdr .rk-logo:hover{background:none}
+      .rk-logo strong{display:block;line-height:1.1;font-size:18px;letter-spacing:.04em;font-weight:800}
+      .rk-logo small{display:block;font:400 11px/1.1 var(--mw-font,system-ui,sans-serif);color:var(--quiet);letter-spacing:.06em;margin-top:2px}
+      .rk-hdr svg{flex:none;width:16px;height:16px}
+      .rk-logo svg{width:32px;height:32px}
+      .rk-gsw{background:#ffffff0d;box-shadow:inset 0 0 0 1px var(--edge);padding:3px;border-radius:12px;gap:2px}
+      .rk-gsw :is(a,button){padding:0 12px 0 5px;height:34px;border-radius:9px;font-weight:700}
+      .rk-gsw .rk-gico{width:24px;height:24px;border-radius:50%}
+      .rk-gsw :not([aria-current]):not(:hover)>.rk-gico{filter:saturate(.55) brightness(.9)}
+      .rk-gsw [aria-current]{color:white;background:#ffffff21;box-shadow:inset 0 0 0 1px #ffffff1f,0 1px #0004}
+      .rk-nav{gap:2px;margin-left:8px;align-self:stretch;align-items:stretch}
+      .rk-nav :is(a,button){position:relative;padding:0 12px}
+      .rk-nav [aria-current]{color:white}
+      .rk-nav [aria-current] svg{color:#f5a524}
+      .rk-nav [aria-current]:after{content:"";position:absolute;bottom:0;left:12px;right:12px;height:3px;
+        border-radius:3px 3px 0 0;background:var(--mw-brand,#e8754a)}
+      .rk-hdr-r{margin-left:auto;gap:6px}
+      .rk-hdr-r .rk-arena{height:32px;padding:0 10px 0 6px;font-size:13px;gap:4px;font-weight:400}
+      .rk-hdr-r .mw-theme{height:36px;width:36px;justify-content:center}
+      .rk-me-menu{position:relative}
+      .rk-me-menu>summary{list-style:none;height:38px;padding:0 8px 0 4px;gap:8px;color:#f3efe6;
+        box-shadow:inset 0 0 0 1px var(--edge);border-radius:999px;font-size:13.5px}
+      .rk-me-menu>summary::-webkit-details-marker{display:none}
+      .rk-me-menu>summary svg{color:var(--quiet)}
+      .rk-me-menu .nick{max-width:10em;overflow:hidden;text-overflow:ellipsis}
+      .rk-me-menu .avatar{border-radius:50%;width:28px;height:28px;display:grid;place-items:center;
+        font:700 12px var(--mono);background:#efb38c;color:#301d12;object-fit:cover}
+      .rk-menu{position:absolute;right:0;top:calc(100% + 8px);background:var(--paper);border:1px solid var(--line);
+        box-shadow:0 10px 25px #0002;min-width:160px;border-radius:10px;padding:5px;z-index:1}
+      .rk-hdr .rk-menu :is(a,button){padding:12px;color:var(--ink);width:100%}
+      .rk-hdr .rk-menu :is(a,button):hover{background:var(--soft)}
+      .rk-hdr .short{display:none}
+      .rk-hdr+article .crumbs{color:var(--muted);font-size:14px;gap:8px}
+      .rk-hdr+article .crumbs :is(a,button){color:var(--mw-text-2,var(--muted));font-weight:400}
+      .rk-hdr+article .crumbs>*+*::before{margin-right:8px;color:var(--muted)}
+      .rk-hdr+article .crumbs b{color:var(--ink);font-weight:600}
+      .editor{display:block;width:100%;min-height:340px;background:var(--paper);color:var(--ink);font:14px/1.65 var(--mono);
+        white-space:pre;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:18px}
+      @container (max-width:1320px){
+        .rk-hdr-in{gap:12px}.rk-nav{margin:0}.rk-nav :is(a,button){padding:0 9px}
+        .rk-me-menu .nick{max-width:7em}
+      }
+      @container (max-width:1200px){
+        .rk-arena span,.rk-logo small{display:none}.rk-nav :is(a,button){padding:0 7px;gap:5px}
+        .rk-hdr-in{padding-inline:16px;gap:10px}.rk-gsw :is(a,button){padding-right:8px;gap:5px}
+      }
+      @container (max-width:1100px){
+        .rk-me-menu .nick,.rk-nav .long{display:none}.rk-nav .short{display:inline}
+      }
+      @container (max-width:940px){
+        .rk-hdr{position:relative}.rk-hdr-in{flex-wrap:wrap;gap:0 8px;min-height:0;padding-inline:12px}
+        .rk-hdr .rk-logo{min-height:52px}.rk-logo strong{font-size:16px}.rk-logo small{display:block}
+        .rk-nav{order:4;flex-basis:calc(100% + 24px);margin:0 -12px;padding-inline:6px;gap:0;border-top:1px solid var(--edge)}
+        .rk-nav :is(a,button){flex:1 1 0;justify-content:center;flex-direction:column;gap:4px;height:52px;
+          font-size:12px;padding:0 2px;border-radius:0}
+        .rk-nav svg{width:18px;height:18px}.rk-nav [aria-current]:after{left:22%;right:22%}
+        .rk-hdr+article{padding:16px 16px 40px}
+      }
+      @container (max-width:560px){
+        .rk-logo span,.rk-hdr-r .rk-arena{display:none}.rk-gsw .rk-gico{width:22px;height:22px}
+        .rk-gsw :is(a,button){height:32px;font-size:13px}.rk-hdr-r{gap:2px}
+        .rk-me-menu>summary{padding:4px;height:34px}.rk-me-menu>summary svg{display:none}
+      }
+      @container (max-width:400px){
+        .rk-hdr-in{padding-inline:8px;gap:0 4px}.rk-nav{margin:0 -8px;flex-basis:calc(100% + 16px)}
+        .rk-gsw :is(a,button){padding:0 5px;gap:3px}.rk-hdr-r .mw-theme{width:30px}
+        .rk-hdr+article{padding-inline:12px}
+      }
+      @container (max-width:355px){
+        .rk-gsw :not([aria-current])>span{display:none}
+      }
     </style>
     <article lang="zh-CN">
       <div id="episode">
@@ -253,6 +339,254 @@
     const anchor = node('a', text, cls)
     anchor.href = href
     parent.append(anchor)
+  }
+
+  const arena = 'https://arena.meowllm.top'
+  const pages = [
+    ['board','rank','排位总榜','总榜'], ['studio','studio','写 Bot','写 Bot'], ['me','bot','我的 Bot','我的'],
+    ['forum','forum','讨论','讨论'], ['guide','guide','新手指引','指引']
+  ]
+  const signs = {
+    board:'M7 4h10v5a5 5 0 0 1-10 0z M7 6H3q0 6 5 6m9-6h4q0 6-5 6m-4 2v6m-5 0h10',
+    studio:'m8 6-6 6 6 6m8-12 6 6-6 6',
+    me:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0M4 21a8 8 0 0 1 16 0',
+    forum:'M6 4h12q3 0 3 3v8q0 3-3 3h-8l-5 4v-4q-2 0-2-3V7q0-3 3-3z',
+    guide:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.5',
+    back:'m15 5-7 7 7 7', down:'m6 9 6 6 6-6',
+    auto:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 3v18',
+    dark:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z',
+    light:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+    logo:'M6.5 11 12 7l5.5 4m-11 5L12 12l5.5 4M9 19h6',
+    soccer:'M8 10l4-3 4 3-1.5 5h-5zM12 7V4M8 10 5 9m11 1 3-1m-4.5 6 2 3m-7-3-2 3',
+    boomerang:'M5 7Q10 9 12 17Q14 10 19 7',
+    aif1:'M5 16h14M7 13l2-5h6l2 5M5 9v3m14-3v3M6 17v1m12-1v1'
+  }
+
+  function icon(key) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+    const add = (tag,props) => {
+      const shape = document.createElementNS(svg.namespaceURI,tag)
+      for (const [k,v] of Object.entries(props)) shape.setAttribute(k,v)
+      svg.append(shape)
+    }
+    const colors = {soccer:'#207747',boomerang:'#3a2a18',aif1:'#ca4e30'}
+    svg.setAttribute('viewBox','0 0 24 24')
+    svg.setAttribute('aria-hidden','true')
+    svg.setAttribute('class',colors[key] ? 'rk-gico' : 'ico')
+    if (colors[key]) add('circle',{cx:12,cy:12,r:12,fill:colors[key]})
+    if (key === 'logo') add('rect',{width:24,height:24,rx:6,fill:'var(--mw-brand,#e8754a)'})
+    if (key === 'soccer') add('circle',{cx:12,cy:12,r:8,fill:'#fff'})
+    if (key === 'auto') add('path',{d:'M12 3a9 9 0 0 1 0 18Z',fill:'currentColor'})
+    add('path',{d:signs[key],fill:key === 'soccer' ? '#202421' : 'none',
+      stroke:({soccer:'#202421',boomerang:'#f4bd60',logo:'white',aif1:'white'})[key] || 'currentColor',
+      'stroke-width':key === 'soccer' ? 1.1 : key === 'boomerang' ? 3 : 2.2,
+      'stroke-linecap':'round','stroke-linejoin':'round'})
+    return svg
+  }
+
+  const tabFor = (view,key) => view === 'bot' ? (key === 'me' ? 'me' : '') :
+    ['episode','featured'].includes(view) ? '' : ['guide','studio'].includes(view) ? view : 'board'
+  const gamePath = tab => ({guide:'guide.html',studio:'studio.html',me:'bot.html#me'})[tab] || ''
+  const projectFiles = {rank:'',studio:'studio.html',guide:'guide.html',bot:'bot.html',match:'m.html'}
+  const rankBase = address(script?.dataset.rankBase)?.replace(/\/?$/,'/')
+
+  function gameLink(slug,text,url) {
+    const a = node('a')
+    a.dataset.game = slug
+    a.href = url
+    a.title = text
+    a.setAttribute('aria-label',text)
+    a.append(icon(slug),node('span',text))
+    return a
+  }
+
+  // 在站方生成的项目切换器上增补入口，保留原账号与主题节点。 Extend the host switcher in place.
+  function registerGame(rank,episode) {
+    const sync = () => {
+      const header = document.getElementById('rk-hdr')
+      const games = header?.querySelector('.rk-gsw')
+      if (games) {
+        const selected = header.querySelector('[data-nav][aria-current]')?.dataset.nav
+        const own = location.href.split(/[?#]/)[0].startsWith(rank)
+        let item = games.querySelector('[data-game="aif1"]')
+        if (!item) {
+          item = gameLink('aif1','AIF1',rank)
+          games.append(item)
+        }
+        if (!document.getElementById('aif1-switch-fit')) {
+          const fit = node('style',`
+            @media(max-width:1340px){
+              #rk-hdr .rk-hdr-in{gap:0 9px}#rk-hdr .rk-nav{margin-left:0}
+              #rk-hdr .rk-nav a{padding-inline:8px}#rk-hdr .rk-gsw a{padding-right:8px}
+            }
+            @media(min-width:901px) and (max-width:1170px){
+              #rk-hdr .rk-nav .l,#rk-hdr .rk-me-menu .n{display:none}
+              #rk-hdr .rk-nav .s{display:inline}
+              #rk-hdr .rk-hdr-in{padding-inline:12px}
+            }
+            @media(max-width:610px){
+              #rk-hdr .rk-logo .t,#rk-hdr .rk-arena,#rk-hdr .rk-me-menu .n{display:none}
+              #rk-hdr .rk-hdr-in{gap:0 4px}#rk-hdr .rk-gsw a{padding-inline:4px;gap:4px}
+            }
+            @media(max-width:425px){#rk-hdr .rk-gsw a:not([aria-current]) span{display:none}}
+          `)
+          fit.id = 'aif1-switch-fit'
+          document.head.append(fit)
+        }
+        item.href = own ? rank : rank+gamePath(selected)
+        if (own) {
+          for (const other of games.querySelectorAll('[data-game][aria-current]')) {
+            if (other !== item) other.removeAttribute('aria-current')
+          }
+          item.setAttribute('aria-current','true')
+          const file = location.pathname.split('/').pop()
+          const active = file === 'bot.html' ? (location.hash === '#me' ? 'me' : '') :
+            file === 'studio.html' ? 'studio' : file === 'guide.html' ? 'guide' : 'board'
+          for (const a of header.querySelectorAll('.rk-nav [data-nav]')) {
+            const tab = a.dataset.nav
+            if (['board','studio','guide','me'].includes(tab)) a.href = rank+gamePath(tab)
+            if (tab === active) a.setAttribute('aria-current','page')
+            else a.removeAttribute('aria-current')
+          }
+        }
+      }
+      const nav = document.querySelector('.mw-header .mw-nav')
+      if (nav && address(episode) && !nav.querySelector('[data-game="aif1"]')) {
+        const a = node('a','AIF1')
+        a.dataset.game = 'aif1'
+        a.href = address(episode)
+        if (a.pathname === location.pathname) a.setAttribute('aria-current','page')
+        nav.append(a)
+      }
+    }
+    sync()
+    const observer = new MutationObserver(changes => {
+      if (changes.some(c => c.target.closest?.('#rk-hdr,.mw-header') ||
+          [...c.addedNodes].some(n => n.matches?.('#rk-hdr,.mw-header') || n.querySelector?.('#rk-hdr,.mw-header')))) sync()
+    })
+    observer.observe(document.documentElement,{childList:true,subtree:true})
+    window.addEventListener('hashchange',sync)
+  }
+
+  function rankHeader(view,key,data,go,signal) {
+    const links = data.links || {}
+    const active = tabFor(view,key)
+    const header = node('header',null,'rk-hdr')
+    const inner = node('div',null,'rk-hdr-in')
+    const logo = node('a',null,'rk-logo')
+    logo.href = address(links.hall) || arena+'/rank/'
+    const title = node('span')
+    title.append(node('strong','排位赛'),node('small','AI 算法对抗大赛'))
+    logo.append(icon('logo'),title)
+    const games = node('nav',null,'rk-gsw')
+    games.setAttribute('aria-label','切换游戏')
+    for (const [slug,name] of [['soccer','足球'],['boomerang','回旋镖']]) {
+      games.append(gameLink(slug,name,arena+'/rank/'+slug+'/'+gamePath(active)))
+    }
+    const current = go('rank','','','game')
+    current.append(icon('aif1'),node('span','AIF1'))
+    current.dataset.game = 'aif1'
+    current.setAttribute('aria-current','true')
+    games.append(current)
+    const nav = node('nav',null,'rk-nav')
+    nav.setAttribute('aria-label','排位赛')
+    for (const [tab,target,label,short] of pages) {
+      const el = target === 'forum' ? node('a') : go(target,tab === 'me' ? 'me' : '','','nav-link')
+      if (target === 'forum') el.href = address(links.forum) || arena+'/rank/forum/'
+      el.dataset.nav = tab
+      el.setAttribute('aria-label',label)
+      el.append(icon(tab),node('span',label,'long'),node('span',short,'short'))
+      if (tab === active) el.setAttribute('aria-current','page')
+      nav.append(el)
+    }
+    const right = node('div',null,'rk-hdr-r')
+    const back = go('episode','','','rk-arena')
+    back.setAttribute('aria-label','节目网站')
+    back.append(icon('back'),node('span','节目网站'))
+    const theme = button('',() => {
+      const root = document.documentElement
+      root.dataset.theme = ({dark:'light',light:'auto'})[root.dataset.theme] || 'dark'
+      updateTheme()
+    },'mw-theme')
+    function updateTheme() {
+      const value = document.documentElement.dataset.theme
+      theme.title = '切换主题 · '+(value === 'dark' ? '深色' : value === 'light' ? '浅色' : '跟随系统')
+      theme.setAttribute('aria-label',theme.title)
+      theme.replaceChildren(icon(['light','dark'].includes(value) ? value : 'auto'))
+    }
+    updateTheme()
+    right.append(back,theme)
+    const name = data.me?.user?.nick || data.me?.user?.name || myTeam(data,data.board || data)
+    if (name) {
+      const account = node('details',null,'rk-me-menu')
+      const trigger = node('summary')
+      trigger.setAttribute('aria-label','账号菜单 · '+name)
+      const face = node('span',name.slice(0,1).toUpperCase(),'avatar')
+      trigger.append(face,node('span',name,'nick'),icon('down'))
+      const menu = node('div',null,'rk-menu')
+      menu.append(go('bot','me','我的 Bot','nav-link'),go('studio','','写 Bot','nav-link'))
+      link(menu,'账号设置',links.account,'nav-link')
+      account.append(trigger,menu)
+      right.append(account)
+      document.addEventListener('click',e => {
+        if (!e.composedPath().includes(trigger)) account.open = false
+      },{signal})
+      account.onkeydown = e => {
+        if (e.key === 'Escape') { account.open = false; trigger.focus() }
+      }
+    } else {
+      const login = go('bot','me','登录','nav-link')
+      if (address(links.login)) login.href = address(links.login)
+      right.append(login)
+    }
+    inner.append(logo,games,nav,right)
+    header.append(inner)
+    return header
+  }
+
+  function showStudio(section, data, state, go) {
+    const head = node('div',null,'head')
+    head.append(node('h1','写 Bot'),go('guide','','新手指引','text-link'))
+    const code = node('textarea',null,'editor')
+    code.setAttribute('aria-label','Python 车手代码')
+    code.spellcheck = false
+    code.value = state.draft ?? data.starter ?? [
+      'import json, sys','','for line in sys.stdin:',
+      '    obs = json.loads(line)','    car = obs["car"]',
+      '    speed = min(obs["limits"]) * 0.85',
+      '    pit = []','    if "total_laps" in obs:',
+      '        speed = min(speed, car["traffic_speed"])',
+      '        pit = [3 if not obs["turn"] else 2 if not car["stops"] and car["lap"] > obs["total_laps"] / 2 else 0]',
+      '    print(speed, car["left"], 0, *pit, flush=True)',''
+    ].join('\n')
+    code.oninput = () => { state.draft = code.value }
+    const actions = node('div',null,'head')
+    actions.append(node('small','Python · 本页草稿，刷新前请下载'),button('下载 driver.py',() => {
+      const a = node('a')
+      a.href = URL.createObjectURL(new Blob([code.value],{type:'text/plain'}))
+      a.download = 'driver.py'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href),1000)
+    }))
+    link(actions,'去提交',data.links?.submit,'action primary')
+    section.append(head,actions,code)
+  }
+
+  function showGuide(section,data,go) {
+    const head = node('div',null,'head')
+    head.append(node('h1','新手指引'),go('studio','','写 Bot','action primary'))
+    section.append(head)
+    for (const [name,copy] of [
+      ['编写车手','程序逐行读取 JSON 观测。单圈赛输出目标速度、左偏距离和增压开关，多圈赛再加一列轮胎指令。每次输出后立即刷新。'],
+      ['本地试跑','下载 driver.py 放到 AIF1 仓库根目录，在终端执行下面的命令。'],
+      ['查看成绩','从排位总榜打开车队档案，选择参赛记录查看单局成绩和轨迹。点击回放下方的车手名可以单独突出显示。']
+    ]) {
+      const card = node('div',null,'panel')
+      card.append(node('h3',name),node('p',copy))
+      if (name === '本地试跑') card.append(node('code','python -X utf8 tracks/race.py --track shanghai driver.py tracks/drivers/reserve.py'))
+      section.append(card)
+    }
+    link(section,'选手协议 ↗',data.links?.rules || 'https://github.com/Alpaca233114514/AIF1/blob/main/tracks/PROTOCOL.md','text-link')
   }
 
   function table(parent, label, headers, rows) {
@@ -429,11 +763,12 @@
     parent.append(details)
   }
 
-  function showBoard(section, ctx, state, go) {
+  function showBoard(section, ctx, state, go, hasHeader) {
     const {board,teams,races,local,data} = ctx
     const items = [...teams.values()]
     const top = node('div')
     const nav = section.querySelector('nav')
+    if (hasHeader) nav.remove()
     const links = data.links || {}
     const mine = myTeam(data,board)
     link(nav,'写 Bot',links.studio || links.submit,'action primary')
@@ -544,7 +879,8 @@
       link(card,'登录',links.login,'action primary')
     } else if (data.me && !id) {
       card.append(node('p','还没有提交过 Bot。'))
-      link(card,'去写 Bot',links.studio || links.submit,'action primary')
+      if (links.studio || !links.submit) card.append(go('studio','','去写 Bot','action primary'))
+      else link(card,'去写 Bot',links.submit,'action primary')
     } else {
       card.append(node('p',id ? '这支车队不在当前榜单中。' : '当前快照没有关联个人账号。'))
     }
@@ -588,7 +924,10 @@
     const head = node('div',null,'head')
     head.append(node('h1',name))
     const links = ctx.data.links || {}
-    if (mine) link(head,'去写 Bot',links.studio || links.submit,'action primary')
+    if (mine) {
+      if (links.studio || !links.submit) head.append(go('studio','','去写 Bot','action primary'))
+      else link(head,'去写 Bot',links.submit,'action primary')
+    }
     const active = version(e)
     section.append(head,node('p',[mine && '我的 Bot',e.author_nick,active != null && '出战中 v'+active,
       e.provisional && '定位中'].filter(Boolean).join(' · '),'note'),box)
@@ -824,7 +1163,7 @@
   }
 
   class ArenaPanel extends HTMLElement {
-    static observedAttributes = ['view','src','item','router']
+    static observedAttributes = ['view','src','item','router','shell']
     #root = this.attachShadow({mode:'open'})
     #data = {}
     #request
@@ -895,7 +1234,7 @@
       const hash = location.hash.slice(1)
       if (router && hash.startsWith(router+'/')) {
         const [,target,key] = hash.split('/')
-        if (['rank','episode','bot','match','races','featured'].includes(target)) return [target,decodeURIComponent(key || '')]
+        if (['rank','episode','bot','match','races','featured','studio','guide'].includes(target)) return [target,decodeURIComponent(key || '')]
       }
       const item = this.getAttribute('item') ?? (!router && ['bot','match'].includes(view) ? decodeURIComponent(hash) : '')
       return [view,item]
@@ -904,6 +1243,8 @@
       const links = this.#data.links || {}
       const router = this.getAttribute('router')
       let url = address(links[view])
+      if (!url && !router && rankBase && Object.hasOwn(projectFiles,view)) url = rankBase+projectFiles[view]
+      if (!url && view === 'episode') url = address(script?.dataset.episodeUrl)
       if (url && id) url = url.split('#')[0]+'#'+encodeURIComponent(id)
       if (!url && router) url = '#'+router+'/'+view+(id ? '/'+encodeURIComponent(id) : '')
       if (url) {
@@ -926,12 +1267,15 @@
       status.textContent = message
       const episode = $('#episode'), panel = $('#rank')
       episode.hidden = true
-      if (message) return
       try {
         const data = this.#data
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('请提供赛事 JSON 对象。')
         const links = data.links || {}
         const [view,key] = this.#route()
+        const hostHeader = rankBase || document.querySelector('#rk-hdr,.mw-header')
+        const localHeader = !hostHeader && this.getAttribute('shell') === 'meow'
+        if (localHeader) $('article').before(rankHeader(view,key,data,this.#go,this.#screen.signal))
+        if (message) return
         const nav = node('nav',null,'crumbs')
         nav.setAttribute('aria-label','比赛导航')
         $('article').prepend(nav)
@@ -946,7 +1290,7 @@
           const replayClass = actions.childElementCount ? 'action' : 'action primary'
           if (data.featured) actions.append(this.#go('featured','','看赛道回放',replayClass))
           link(actions,data.featured ? '打开 3D 回放' : '看精选回放',links.replay,actions.childElementCount ? 'action' : 'action primary')
-          if (hasBoard || address(links.rank)) actions.append(this.#go('rank','','排位总榜','action'))
+          if (hasBoard || rankBase || address(links.rank)) actions.append(this.#go('rank','','排位总榜','action'))
           link(actions,'提交 Bot',links.submit)
           link($('.rules').previousElementSibling,'完整规则 ↗',links.rules,'text-link')
           actions.hidden = !actions.childElementCount
@@ -954,10 +1298,20 @@
           if (result) showRace($('#race'),result)
           return
         }
-        if (data.result || address(links.episode) || this.getAttribute('view') === 'episode')
-          nav.append(this.#go('episode','','节目首页'))
-        if (view !== 'rank' && (hasBoard || address(links.rank))) nav.append(this.#go('rank','','排位总榜'))
-        if (view === 'match') nav.append(this.#go('races','','全部场次'))
+        if (localHeader || hostHeader) {
+          link(nav,'排位赛',links.hall || (rankBase ? new URL('/rank/',rankBase).href : arena+'/rank/'),'name')
+          if (view !== 'rank') nav.append(this.#go('rank','','AIF1 总榜'))
+          const titles = {rank:'AIF1 总榜',bot:key === 'me' ? '我的 Bot' : '车队档案',
+            races:'全部场次',match:'单局复盘',featured:'节目回放',studio:'写 Bot',guide:'新手指引'}
+          if (view === 'match') nav.append(this.#go('races','','全部场次'))
+          if (view === 'featured') nav.append(this.#go('episode','','节目首页'))
+          nav.append(node('b',titles[view]))
+        } else {
+          if (data.result || address(links.episode) || this.getAttribute('view') === 'episode')
+            nav.append(this.#go('episode','','节目首页'))
+          if (view !== 'rank' && (hasBoard || address(links.rank))) nav.append(this.#go('rank','','排位总榜'))
+          if (view === 'match') nav.append(this.#go('races','','全部场次'))
+        }
         nav.hidden = !nav.childElementCount
         if (view === 'featured') {
           if (!data.featured || !data.result) throw Error('暂无节目回放。')
@@ -973,12 +1327,14 @@
         panel.className = 'rank-only'
         if (view === 'rank') {
           panel.querySelector('h2').replaceWith(node('h1',data.boardLabel || 'AIF1 · 排位总榜'))
-          showBoard(panel,ctx,this.#state,this.#go)
+          showBoard(panel,ctx,this.#state,this.#go,localHeader || hostHeader)
         } else {
           panel.replaceChildren()
           if (view === 'bot' && key === 'me') showMine(panel,ctx,this.#go)
           else if (view === 'bot') showTeam(panel,ctx,this.#go,key)
           else if (view === 'races') raceList(panel,ctx,this.#go)
+          else if (view === 'studio') showStudio(panel,data,this.#state,this.#go)
+          else if (view === 'guide') showGuide(panel,data,this.#go)
           else if (view === 'match') showMatch(panel,ctx,this.#go,key,this.#screen.signal)
           else throw Error('未知的赛事页面。')
         }
@@ -989,9 +1345,11 @@
   }
 
   if (!customElements.get(tag)) customElements.define(tag, ArenaPanel)
+  if (rankBase) registerGame(rankBase,script.dataset.episodeUrl)
   if (script?.hasAttribute('data-view')) {
     const panel = document.createElement(tag)
     panel.setAttribute('view', script.dataset.view)
+    if (script.dataset.shell) panel.setAttribute('shell',script.dataset.shell)
     if (script.dataset.router) panel.setAttribute('router',script.dataset.router)
     if (script.dataset.item) panel.setAttribute('item',script.dataset.item)
     if (script.dataset.src) panel.setAttribute('src', script.dataset.src)
