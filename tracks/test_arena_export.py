@@ -9,6 +9,20 @@ from arena_export import export, preview, project, website
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_meow_panels_and_driverless_web_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "webp"):
+                preview(dict(events=[]), root)
+            (root / "gpt.webp").write_bytes(b"side-panel")
+            data = dict(events=[])
+            website(data, root / "site", root)
+            assets = root / "site/aif1-3d"
+            self.assertEqual((assets / "gpt.webp").read_bytes(), b"side-panel")
+            self.assertIn('"gpt": "gpt.webp"', (assets / "art.js").read_text("utf8"))
+            self.assertFalse((assets / "arena-driver.mjs").exists())
+            self.assertNotIn("arena-driver", (assets / "arena-3d.js").read_text("utf8"))
+
     def setUp(self):
         self.name = "A</script><script>alert(1)</script>"
         self.car = dict(grid=1, team=self.name, place=1, finish=105, ticket="private",

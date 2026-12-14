@@ -158,8 +158,10 @@ panel.data = {
 在完整演示包中运行 `AIF1-Arena.cmd`，或在仓库根目录执行以下命令。需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++，内置对手也有 C++ 车手。双击离线 HTML 只播放存档。
 
 ```powershell
-python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
+python -X utf8 tracks/arena_local.py --review --open
 ```
+
+源码预览统一从 `dist/Meow/site` 读取赛季、回放和车衣。首次使用先按下方示例导出站点，安装仓库锁定的前端依赖。每次启动会用当前源码重新构建临时页面，修改源码后重启即可。显式传入网站目录时原样运行该导出包，便于复查旧版本。
 
 本地服务仅绑定 127.0.0.1，默认端口 8766。试跑为演示车队 apex-reserve 新建临时账本，执行准入、单车排位、按排位结果发车、12 圈比赛及动作复算。种子控制对手抽取，赛道决定原裁判使用的赛道编号。试跑不计入已导出的排行榜。Ctrl+C 停止。
 
@@ -189,7 +191,7 @@ python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
 
 #### 赛车设定与官方车衣
 
-Meow 三维回放为每辆车配备同一款标准车手，包括头盔、面罩、赛车服和手套。手臂随方向盘转动，头部根据纵横向加速度轻微俯仰和转动。旧回放也能显示车手，缺失加速度时采用中立姿态。切到「环绕」后滚轮拉近可查看座舱。
+Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立九站 FUHD 观赛器中显示。
 
 本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。重导出时会从回放头按造车字段白名单取出车名与最多 20 项参数。旧版设计如 [Apex 样例](../tracks/designs/apex.json) 缺少的四项调校使用 [grip-13 默认值](../tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。
 
@@ -205,12 +207,12 @@ grip-13 回放的 `poses` 包含前后轴下压力、ERS 电量、放电和回�
 
 ### 导出与本地验证
 
-在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。
+在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。本机车衣放在 `tmp/meow-wraps`，站点和单文件版一次生成。无图环境或公开打包时省略 `--livery-art tmp/meow-wraps`。只有默认本机源码预览会在站点缺图时尝试读取这个本地目录。
 
 ```powershell
 ./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
 ./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
-python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --site dist/meow-judge11 --preview AIF1-Arena-local.html
+python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --livery-art tmp/meow-wraps --site dist/Meow/site --preview dist/Meow/Formula-Meow.html
 python -X utf8 tracks/test_arena_export.py
 python -X utf8 tracks/test_arena_local.py
 node tracks/test-arena.mjs

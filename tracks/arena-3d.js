@@ -13,7 +13,6 @@ import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
-import {seatDriver,bindDriver} from './arena-driver.mjs'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -90,7 +89,6 @@ function makeCar(base,color,design,atlas,map,contact) {
     atlas.receive(o.material)
   })
   rig(car,design)
-  car.driverPose=bindDriver(car)
   car.add(contact.clone())
   return car
 }
@@ -231,7 +229,6 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         for(const t of unique.values())maps.set(t.key,paintAtlas(t,images[i++],.5))
       } finally {for(const image of images)image?.close()}
     }
-    seatDriver(base)
     const contact=lighting.contact(base)
     cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null,contact))
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
@@ -289,7 +286,6 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
-        car.driverPose(s)
         if(i===focus){target=point;state=s}
       }
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)

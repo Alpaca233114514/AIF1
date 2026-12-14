@@ -72,8 +72,6 @@ function car(t) {
     <path d="M974 150L1067 135M993 213L1014 218L1042 201" fill="none" stroke-width=".85"/>
     <text x="1019" y="190" text-anchor="middle" fill="white" stroke="none" font-size="33" font-weight="1000" font-style="italic">${t.no}</text>
     <path d="M420 198L431 156Q472 148 519 164L568 191L555 200Z" fill="#242729"/>
-    <path d="M433 181Q437 157 459 155Q488 153 487 190L459 195L433 192Z" fill="var(--line)"/>
-    <path d="M433 174L472 171L467 182L434 185Z" fill="#242b2d"/>
     <path d="M409 196L433 151Q442 145 477 147Q516 150 544 180L542 188Q510 156 477 155L439 158L425 196Z" fill="url(#alloy)"/>
     <path d="M417 191L435 154Q484 138 531 172" stroke="#909290" stroke-width="1" fill="none"/>
     <path d="M447 195L451 120L453 135L455 196M394 204L399 167L401 201" stroke-width="1"/>
