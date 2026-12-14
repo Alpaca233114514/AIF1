@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
+import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following,pose} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
@@ -382,8 +382,8 @@ function showStrategy(c,focus,turn){
     el.style.setProperty('--compound',compoundColor[s.compound])
     return el
   }))
-  const state={IN:'进站',SERVICE:c.pit.serving?'执行罚时 '+(c.pit.serving*.1).toFixed(1)+' s':'换胎 '+(c.pit.wait*.1).toFixed(1)+' s',OUT:'出站',TRACK:c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上'}
-  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state[c.lane])+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+  const state=pitStatus(c)||(c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上')
+  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state)+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
 }
 function flags(idx,focus){
   const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
@@ -392,7 +392,7 @@ function flags(idx,focus){
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
   if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty,
-    replay.frames.slice(Math.max(0,idx-19),idx+1))
+    replay.frames.slice(Math.max(0,idx-19),idx+1),replay.header.pit_lane)
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -464,7 +464,7 @@ function render(take){
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
     const speed=Math.round(k('v')*3.6)
     const local=s-(a[i].completed||0)*track.length
-    const info=atEnd&&(live||replay.result)?resultLabel(a[i],gp):a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+a[i].lane+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
+    const info=atEnd&&(live||replay.result)?resultLabel(a[i],gp):a[i].flag==='BLACK'?'DSQ · 黑旗退赛':a[i].flag==='RETIRED'?'DNF · 已退赛':a[i].finish?raceTime(a[i]).toFixed(3)+' s'+penaltyLabel(a[i]):gp&&a[i].lane==='SERVICE'?pitStatus(a[i]):(gp?'L'+a[i].lap+' '+a[i].compound[0]+' '+(pitStatus(a[i])||a[i].lane)+'　':'')+'S'+(section(track,local)+1)+'　'+Math.round(local)+' m'+(power&&!split?'':'　'+energy)
     const gate=checkpoints?.[a[i].passed]
     const missed=a[i].misses>replay.frames[Math.max(0,idx-10)].cars[i].misses
     const label=gate?'T'+gate.turn+' '+({entry:'入弯',apex:'弯心',exit:'出弯'})[gate.phase]+'　'+Math.max(0,Math.ceil(gate.s-local))+' m':'全部通过'

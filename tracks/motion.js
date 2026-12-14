@@ -146,7 +146,26 @@ const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车
   yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
 
-export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[frame]){
+function pitSpeedLabel(prior,recent,i,lane){
+  if(!Number.isFinite(lane?.limit))return '维修区超速'
+  const limit='限速 '+Math.round(lane.limit*3.6)+' km/h'
+  let prev=prior
+  for(const f of recent){
+    const a=prev.cars[i],b=f.cars[i]
+    if(b.strikes>a.strikes&&b.reason==='pit_speed'){
+      // 仅用相邻帧复算入口速度。 Only interpolate adjacent entry frames.
+      const line=b.pit?.line+lane.entry
+      if(f.turn===prev.turn+1&&a.lane==='TRACK'&&b.lane==='IN'&&a.s<line&&line<=b.s){
+        const v=a.v+(b.v-a.v)*(line-a.s)/(b.s-a.s)
+        if(v>lane.limit+.01)return '入口超速 '+(v*3.6).toFixed(1)+' km/h · '+limit
+      }
+    }
+    prev=f
+  }
+  return '维修区超速 · '+limit
+}
+
+export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[frame],lane){
   const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
   const local=c.race_flag==='DOUBLE_YELLOW'?'双黄旗 · 大幅减速':c.race_flag==='YELLOW'?'黄旗 · 减速':''
   let message=''
@@ -174,7 +193,10 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
     const old=prior.cars[i]
     if(car.flag==='BLACK'&&old.flag!=='BLACK')alerts.push(name(i)+'　黑旗 · '+rulings[car.reason])
     else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　停车退赛')
-    else if(car.strikes>old.strikes)alerts.push(name(i)+'　'+(rulings[car.reason]||'罚时')+' +'+(car.penalty_s-old.penalty_s)+' s')
+    else if(car.strikes>old.strikes){
+      const reason=car.reason==='pit_speed'?pitSpeedLabel(prior,recent,i,lane):rulings[car.reason]||'罚时'
+      alerts.push(name(i)+'　'+reason+' +'+(car.penalty_s-old.penalty_s)+' s')
+    }
     else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
   })
   for(const f of recent){
