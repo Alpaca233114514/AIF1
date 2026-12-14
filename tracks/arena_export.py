@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent
 CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s "
        "completed classified lap_start stops best_lap peak_kmh flag retired").split()
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
+POSE = "left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish".split()
 
 
 def select(obj, keys):
@@ -44,9 +45,11 @@ def project(replay, track, names, layouts):
         geometry = read(ROOT / (track + ".json"))
         samples = geometry["samples"]
         points = [samples[i * len(samples) // 360] for i in range(360)]
-        layouts[track] = dict(length=geometry["length"], path=[[round(p[1], 1), round(p[3], 1)] for p in points])
+        layouts[track] = dict(id=track, length=geometry["length"], path=[[round(p[1], 1), round(p[3], 1)] for p in points])
     # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
     frames = []
+    pose_keys = [key for key in POSE if any(key in c for c in replay["frames"][0]["cars"])]
+    poses = []
     moments = []
     previous = None
     leader = None
@@ -54,6 +57,8 @@ def project(replay, track, names, layouts):
         t = round(frame["turn"] * header["dt"], 3)
         cars = frame["cars"]
         frames.append([t, *(round(c["s"], 2) for c in cars)])
+        poses.append([[round(v, 5) if isinstance(v, float) else v
+                       for v in (car.get(k) for k in pose_keys)] for car in cars])
         first = max(range(len(cars)), key=lambda i: cars[i]["s"])
         if previous is not None:
             if first != leader and previous[leader].get("finish") is None:
@@ -71,8 +76,18 @@ def project(replay, track, names, layouts):
             row = select(bot, ["avg_ms", "p99_ms", "max_ms"])
             row["faults_count"] = len(bot.get("faults", []))
             timings.append(row)
-    return dict(names=names, frames=frames, dt=header["dt"], moments=moments,
-                timings=timings, seed=result.get("seed"))
+    output = dict(names=names, frames=frames, dt=header["dt"], moments=moments,
+                  track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
+                  timings=timings, seed=result.get("seed"))
+    if header.get("pit_lane"):
+        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 12)}:
+        output["designs"] = [dict(suspension=select(d["suspension"], ["ride_height"]),
+                                  front_wing=select(d["front_wing"], ["angle", "chord", "width"]),
+                                  rear_wing=select(d["rear_wing"], ["angle", "chord", "width"]))
+                             if d and all(d.get(k) for k in ("suspension","front_wing","rear_wing"))
+                             else None for d in header["designs"]]
+    return output
 
 
 def export(board, history, result=None, replays=None, featured=None):
@@ -105,6 +120,7 @@ def export(board, history, result=None, replays=None, featured=None):
 
 
 def preview(data):
+    from arena_assets import offline
     js = (ROOT / "aif1-arena.js").read_text("utf-8").replace("</script>", r"<\/script>")
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     return """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -124,7 +140,7 @@ body{margin:0;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#e
 const panel=document.querySelector('aif1-arena')
 panel.data=""" + encoded + """
 window.addEventListener('hashchange',()=>window.scrollTo(0,0))
-</script><script>""" + js + "</script></body></html>"
+</script>""" + offline() + "<script>" + js + "</script></body></html>"
 
 
 def main():

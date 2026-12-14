@@ -16,7 +16,7 @@ const vec=(p,...moves)=>{
   for(const [axis,d] of moves)v.addScaledVector(axis,d)
   return v
 }
-function writer(){
+function writer(buildScene){
   const batches=new Map()
   function quad(key,a,b,c,d){
     if(!batches.has(key))batches.set(key,{xyz:[],normals:[],indices:[],min:new V(Infinity,Infinity,Infinity),max:new V(-Infinity,-Infinity,-Infinity)})
@@ -30,6 +30,8 @@ function writer(){
     m.indices.push(k,k+1,k+2,k,k+2,k+3)
   }
   function finish(track){
+    // 内嵌观赛器直接构建网格，省去 GLB 编解码。 Embedded playback consumes the same mesh batches directly.
+    if(buildScene)return buildScene(batches,colors)
     const doc={asset:{version:'2.0',generator:'AIF1',copyright:'Layout derived from Tomislav Bacinger (MIT), see source/LICENSE.md'},
       scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],buffers:[],bufferViews:[],accessors:[],
       extras:{id:track.id,length:track.length,sectors:track.sectors,checkpoints:track.checkpoints,axes:track.axes,estimates:track.estimates}}
@@ -63,8 +65,8 @@ function writer(){
   }
   return {quad,finish}
 }
-export function makeModel(track,pit=null,rails=true){
-  const {quad,finish}=writer()
+export function makeModel(track,pit=null,rails=true,buildScene=null){
+  const {quad,finish}=writer(buildScene)
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const theme=mon?'Red':mia?'Aqua':sha?'Red':'Grid'

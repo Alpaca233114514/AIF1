@@ -1,4 +1,4 @@
-import {chaseView} from './camera.js'
+import {chaseView,pose as trackPose} from './camera.js'
 import {showGuide} from './motion.js'
 import {Group,Vector3 as V} from 'three'
 import assert from 'node:assert/strict'
@@ -6,6 +6,9 @@ import assert from 'node:assert/strict'
 const straight=(_,s)=>({p:new V(0,0,s),forward:new V(0,0,1),left:new V(1,0,0)})
 const turn=(_,s)=>({p:new V(18*Math.sin(s/18),0,18*Math.cos(s/18)),forward:new V(Math.cos(s/18),0,-Math.sin(s/18))})
 const offset=new V(4,2,-8)
+const route={length:20,samples:[[0,0,0,0,0,0,1,8,0],[10,0,0,10,0,0,1,8,0]]}
+assert.deepEqual(trackPose(route,25,2).p,new V(2,0,5))
+assert.deepEqual(trackPose(route,-15,2),trackPose(route,5,2))
 for(const pose of [straight,turn]){
   for(const s of [0,25,5100,13]){
     const point=pose(null,s)

@@ -21,6 +21,12 @@
 ;(() => {
   const tag = 'aif1-arena'
   const script = document.currentScript
+  const runtime = script?.src && new URL('./aif1-3d/arena-3d.js',script.src).href
+  async function hostedViewer(options) {
+    if (!runtime) throw Error('缺少 3D 资源')
+    const module = await import(runtime)
+    return module.createViewer(options)
+  }
   const tracks = {shanghai:'上海', monaco:'摩纳哥', barcelona:'巴塞罗那', miami:'迈阿密',
     monza:'蒙扎', silverstone:'银石', suzuka:'铃鹿', spa:'斯帕', baku:'巴库'}
   const template = document.createElement('template')
@@ -452,6 +458,44 @@
         .st-tools button{padding:4px}.st-tools select{max-width:80px}
         .st-tools .st-file{display:none}
       }
+      .rk-webgl,.rk-webgl canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+      .rk-webgl canvas{touch-action:none}
+      .rk-stage .rk-stage-tag,.rk-stage time{pointer-events:none;text-shadow:0 1px 3px #0009}
+      .rk-stage[data-mode="3d"] :is(.rk-stage-tag,time){background:#121921c9;border-radius:6px;padding:5px 8px;text-shadow:none}
+      .rk-stage .camera-row{position:absolute;bottom:10px;right:10px;display:flex;gap:3px;padding:3px;border-radius:9px;
+        background:#101621cf;backdrop-filter:blur(8px)}
+      .rk-stage .camera-row button{font:600 12px var(--mw-font,system-ui,sans-serif);min-height:28px;padding:4px 9px;color:#fff;background:none;border:0;border-radius:6px}
+      .rk-stage .camera-row button[aria-pressed=true]{background:#fff;color:#1d2024}
+      .rk-stage .load3d{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;
+        background:#111b;color:#fff;padding:7px 12px;font-size:13px;border-radius:9px;pointer-events:none}
+      .rk-stage .focus3d{position:absolute;bottom:12px;left:12px;background:#151a20dc;padding:7px 10px;
+        border-radius:7px;border-left:3px solid;max-width:calc(100% - 185px);white-space:nowrap;
+        text-overflow:ellipsis;overflow:hidden;font:600 13px var(--mono);pointer-events:none}
+      .stage .controls .rk-vmode button{min-width:36px}
+      .stage .controls .rk-theater{gap:5px}
+      .rk-theater svg{width:16px;height:16px}
+      .arena-theater{position:fixed;inset:0;box-sizing:border-box;width:100vw;height:100dvh;
+        max-width:none;max-height:none;margin:0;padding:12px clamp(12px,2vw,36px);border:0;
+        background:var(--mw-bg,light-dark(#faf8f3,#171613));color:var(--ink);overscroll-behavior:contain}
+      .arena-theater::backdrop{background:#101216}
+      .arena-theater .stage{height:100%;display:flex;flex-direction:column;justify-content:center}
+      .arena-theater .rk-stage{flex:1;min-height:120px;aspect-ratio:auto}
+      .arena-theater .legend{max-height:18dvh;overflow:auto;margin-bottom:0}
+      .arena-theater .controls,.arena-theater .legend{flex-shrink:0}
+      @container(max-width:820px){
+        .stage .controls.rk-transport{flex-wrap:wrap}
+        .stage .controls .rk-tl{flex-basis:calc(100% - 220px)}
+        .rk-vmode{margin-left:auto}
+      }
+      @container(max-width:500px){
+        .stage .controls.rk-transport{gap:4px}
+        .stage .controls.rk-transport .rk-seg button{min-width:24px;padding:0 5px;font-size:12px}
+        .stage .controls.rk-transport .rk-tl{flex-basis:calc(100% - 200px)}
+        .rk-theater span{display:none}
+        .rk-stage .focus3d{bottom:7px;left:7px;font-size:11px;padding:5px;max-width:calc(100% - 149px)}
+        .rk-stage .camera-row{right:6px;bottom:6px}
+        .rk-stage .camera-row button{font-size:11px;min-height:23px;padding:3px 6px}
+      }
     </style>
     <article lang="zh-CN">
       <div id="episode">
@@ -556,6 +600,8 @@
     ['forum','forum','讨论','讨论'], ['guide','guide','新手指引','指引']
   ]
   const signs = {
+    expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+    collapse:'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
     search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6',
     board:'M7 4h10v5a5 5 0 0 1-10 0z M7 6H3q0 6 5 6m9-6h4q0 6-5 6m-4 2v6m-5 0h10',
     studio:'m8 6-6 6 6 6m8-12 6 6-6 6',
@@ -907,7 +953,7 @@
       playback?.abort()
       playback = new AbortController()
       stagewrap.replaceChildren()
-      control = event?.playback && stage(stagewrap,layout,event.playback,playback.signal,caption,[],event.replayUrl)
+      control = event?.playback && stage(stagewrap,layout,event.playback,playback.signal,caption,event.playback.moments,ctx.viewer,event.track)
       if (!control) stagewrap.append(wrap('div','rk-stage',node('span','试跑后在此查看回放','rk-stage-tag')))
     }
     signal.addEventListener('abort',()=>playback?.abort(),{once:true})
@@ -1666,7 +1712,106 @@
       }))
   }
 
-  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], replayUrl) {
+  function theaterMode(box,controls,signal) {
+    const dialog = node('dialog',null,'arena-theater')
+    dialog.setAttribute('aria-label','剧场模式')
+    const expand = button('',()=>{
+      if (dialog.open) {dialog.close();return}
+      // 原舞台进入顶层，保留同一个 WebGL 上下文和时钟。 Move the same stage into the top layer.
+      dialog.append(box)
+      dialog.showModal()
+      update()
+    },'rk-theater')
+    function update() {
+      const label = dialog.open ? '收起剧场' : '剧场模式'
+      expand.setAttribute('aria-label',label)
+      expand.title = label+(dialog.open?' (Esc)':'')
+      expand.replaceChildren(icon(dialog.open?'collapse':'expand'),node('span',dialog.open?'收起':'剧场'))
+    }
+    dialog.onclose=()=>{
+      if (signal.aborted) return
+      dialog.before(box)
+      update()
+      expand.focus({preventScroll:true})
+    }
+    signal.addEventListener('abort',()=>{if(dialog.open)dialog.close()},{once:true})
+    controls.append(expand)
+    box.after(dialog)
+    update()
+  }
+
+  function sceneSwitch({surface,controls,map,viewer,replay,trackId,signal,colors}) {
+    const host = node('div',null,'rk-webgl')
+    const driver = node('span',null,'focus3d')
+    const status = node('span',null,'load3d')
+    status.setAttribute('role','status')
+    let camera='chase', focus=0, scene, frame, pending=false, requested='2d'
+    const cameras = segments('3D 镜头',[['chase','跟车'],['orbit','环绕'],['air','航拍']],camera,value=>{
+      camera=value
+      draw()
+    })
+    cameras.className='camera-row'
+    surface.prepend(host)
+    surface.append(cameras,driver,status)
+    const modes = segments('画面',[['2d','2D'],['3d','3D']],'2d',switchTo)
+    modes.classList.add('rk-vmode')
+    controls.append(modes)
+    function display(next) {
+      surface.dataset.mode=next
+      map.style.display=next==='3d'?'none':''
+      host.hidden=cameras.hidden=driver.hidden=next!=='3d'
+      for (const [i,btn] of [...modes.children].entries()) btn.setAttribute('aria-pressed',String(i===Number(next==='3d')))
+      status.hidden=true
+      if (next==='2d') scene?.hide()
+      else draw()
+    }
+    function failed() {
+      if (signal.aborted) return
+      scene?.dispose()
+      scene=null
+      requested='2d'
+      display('2d')
+      status.textContent='3D 加载失败，已保留 2D 回放。点击 3D 重试。'
+      status.hidden=false
+    }
+    function draw() {
+      if (!scene || !frame || host.hidden) return
+      try {scene.render(frame,focus,camera)} catch(error) {console.warn('AIF1 3D',error);failed()}
+    }
+    function follow(index) {
+      focus=index
+      driver.textContent=(focus+1)+' · '+replay.names[focus]
+      driver.style.borderColor=colors[focus]
+      draw()
+    }
+    async function switchTo(next) {
+      requested=next
+      try {localStorage.setItem('rk_aif1_view',next)} catch {}
+      if (next==='2d'||scene) return display(next)
+      status.textContent='正在载入 3D 赛道…'
+      status.hidden=false
+      if (pending) return
+      pending=true
+      try {
+        const loaded = await viewer({host,trackId,replay,colors,signal,onError:failed})
+        if (signal.aborted) {loaded.dispose();return}
+        scene=loaded
+        if (requested==='3d') display('3d')
+      } catch(error) {
+        if (!signal.aborted && requested==='3d') {console.warn('AIF1 3D',error);failed()}
+      } finally {pending=false}
+    }
+    signal.addEventListener('abort',()=>scene?.dispose(),{once:true})
+    display('2d')
+    follow(0)
+    let preference
+    try {preference=localStorage.getItem('rk_aif1_view')} catch {}
+    if (viewer && preference!=='2d' && (replay.track || preference==='3d')) modes.lastChild.click()
+    return {follow,paint(lo,hi,f){frame={lo,hi,f};draw()},
+      orbiting:()=>!host.hidden && camera==='orbit'}
+  }
+
+  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], viewer, trackId) {
     const {frames,names} = replay
     if (!layout || !Array.isArray(frames) || frames.length < 2 || !names?.length) return
     const {path,length} = layout
@@ -1686,15 +1831,18 @@
       map.append(svg('polygon',{points:path.join(' '),stroke,'stroke-width':width*r,fill:'none','stroke-linejoin':'round'}))
     }
     const legend = node('div',null,'legend')
+    const colors = []
     const dots = names.map((name,i) => {
-      const color = 'hsl('+Math.round((i*137.5+21)%360)+' 90% 68%)'
+      const color = 'hsl('+Math.round((i*137.5+21)%360)+',90%,62%)'
+      colors.push(color)
       const dot = svg('g',{})
       const text = svg('text',{'text-anchor':'middle',y:r*.4,'font-size':r*1.2,'font-weight':700})
       text.textContent = i+1
       dot.append(svg('circle',{r,fill:color,stroke:'#151a20','stroke-width':r*.12}),text)
       map.append(dot)
       const label = button(name,() => {
-        const clear = label.getAttribute('aria-pressed') === 'true'
+        const clear = surface.dataset.mode==='2d' && label.getAttribute('aria-pressed') === 'true'
+        view.follow(clear ? 0 : i)
         dots.forEach((marker,j) => {
           marker.setAttribute('opacity',clear || i === j ? 1 : .32)
           legend.children[j].setAttribute('aria-pressed',!clear && i === j)
@@ -1745,15 +1893,17 @@
       track.append(marker)
     }
     controls.append(play,prev,next,track,step,speed)
-    link(controls,'3D',replayUrl)
     const surface = wrap('div','rk-stage',map,node('span',title,'rk-stage-tag'),time)
-    surface.onclick = () => play.click()
+    const view = sceneSwitch({surface,controls,map,viewer,replay,trackId:replay.track || layout.id || trackId,signal,colors})
+    surface.onclick = e => {
+      if (!e.target.closest('button') && !view.orbiting()) play.click()
+    }
     box.append(surface,controls,legend)
     box.tabIndex = 0
     window.addEventListener('keydown',ev=>{
       if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || !box.getClientRects().length) return
       const el = ev.composedPath()[0]
-      if (box.getRootNode().querySelector('dialog[open]') || el.isContentEditable) return
+      if (box.getRootNode().querySelector('dialog[open]:not(.arena-theater)') || el.isContentEditable) return
       if (!box.contains(el) && el.matches?.('textarea,input,select,button,a,summary')) return
       if (ev.code==='Space' && el.matches?.('button,a')) return
       if (ev.code==='Space') play.click()
@@ -1762,6 +1912,7 @@
       ev.preventDefault()
     },{signal})
     parent.append(box)
+    theaterMode(box,controls,signal)
     let now = 0, last = 0, raf = 0
     function pause() {
       cancelAnimationFrame(raf)
@@ -1787,6 +1938,7 @@
         else hi = mid
       }
       const a = frames[lo], b = frames[hi], f = (t-a[0])/(b[0]-a[0])
+      view.paint(lo,hi,f)
       // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
       dots.forEach((dot,i) => {
         const s = a[i+1]+f*(b[i+1]-a[i+1])
@@ -1865,10 +2017,9 @@
     for (const c of cars) if (c.place === 1 && hasTime(c.finish)) {
       moments.push({time:Math.min(duration,c.finish),label:c.team+' · 冠军冲线'})
     }
-    const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,event.replayUrl)
+    const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,ctx.viewer,event.track)
     if (!player) {
       left.append(node('div','此场暂未提供轨迹回放。','rk-card empty'))
-      link(left,'打开 3D 回放',event.replayUrl,'action')
     }
     const summary = card(trackName(event.track)+' · '+cars.length+' 车',node('small','排位对局'))
     const list = node('ul',null,'rk-list')
@@ -2054,7 +2205,7 @@
           link(actions,'Bot 对战',links.battle)
           const replayClass = actions.childElementCount ? 'action' : 'action primary'
           if (data.featured) actions.append(this.#go('featured','','看赛道回放',replayClass))
-          link(actions,data.featured ? '打开 3D 回放' : '看精选回放',links.replay,actions.childElementCount ? 'action' : 'action primary')
+          if (!data.featured) link(actions,'看精选回放',links.replay,replayClass)
           if (hasBoard || rankBase || address(links.rank)) actions.append(this.#go('rank','','排位总榜','action'))
           link(actions,'提交 Bot',links.submit)
           link($('.rules').previousElementSibling,'完整规则 ↗',links.rules,'text-link')
@@ -2083,11 +2234,12 @@
           const race = $('#race')
           $('article').insertBefore(race,status)
           race.className = 'rank-only'
-          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal,trackName(data.result.stats.track),data.featured.moments)
+          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal,trackName(data.result.stats.track),data.featured.moments,this.viewer3D || hostedViewer,data.result.stats.track)
           showRace(race,data.result)
           return
         }
         const ctx = model(data)
+        ctx.viewer = this.viewer3D || hostedViewer
         if (this.services?.restore) {
           const {signal} = this.#screen
           ctx.restore = async (botId,versionId) => {

@@ -72,7 +72,7 @@ flowchart TD
 
 ### Meow 站内接入
 
-[组件](../tracks/aif1-arena.js)使用普通外部脚本，无新增依赖。下面的 `/rank/aif1/` 和 `/ep-aif1/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
+[组件](../tracks/aif1-arena.js)使用普通外部脚本。将 `aif1-arena.js` 与 `aif1-3d/` 目录并排部署，后者包含项目现有 Three.js 运行库、赛车底盘和八站赛道数据。服务器应将 `.js` 和 `.mjs` 作为 JavaScript 模块返回。下面的 `/rank/aif1/` 和 `/ep-aif1/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
 
 **公共入口**放在站方公共模板中，每页引入一次。已有项目页无需增设 AIF1 内容容器。
 
@@ -123,11 +123,11 @@ panel.data = {
 
 | 公开字段 | 页面行为 |
 | --- | --- |
-| `result`、`featured`、`layouts` | 节目赛果与可拖动的二维轨迹回放，可通过 `links.replay` 另开已托管的 [3D 观赛器](../tracks/viewer.js) |
+| `result`、`featured`、`layouts` | 节目赛果与内嵌的 2D / 3D 回放。提供 `featured` 时直接播放这场记录 |
 | `board.standings` 或 `entries` | 车队名、版本、名次和实力分。稳定 ID 优先取 `bot_id`，本地账本使用队名。可排序、搜索，每批展示 200 行 |
 | `board.poles`、`reliability`、`peak_kmh` | 现役版本杆位数、完赛率与极速，直接使用天梯统计 |
 | `events[].id / track / cars` | 赛历、档案、单局成绩与交手矩阵。矩阵只比较双方现役版本，按对手查看的历史记录保留对手版本。按车队 ID 关联，按场次 ID 回车直达复盘 |
-| `events[].playback`、`events[].replayUrl` | 该场可选的平面轨迹和独立 3D 链接。缺少轨迹时仍可查看裁判成绩 |
+| `events[].playback` | 该场的共享时间轴与赛车姿态数据。没有回放时只显示裁判成绩 |
 | `links.play / battle / submit / rules` | 可选的人机、Bot 对战、提交和规则入口，未配置则隐藏 |
 
 ### 四个页面的布局和交互
@@ -138,6 +138,14 @@ panel.data = {
 - **写 Bot**左侧代码区支持语言切换、行号、着色、模板恢复、文件读写和浏览器本机草稿。右侧显示赛道舞台与诊断。桌面可拖动中间分隔条，手机切换代码、舞台、诊断。Ctrl + S 下载，Ctrl + Enter 试跑，Ctrl + Shift + Enter 请求确认提交。无服务时只展示存档与本地命令。
 - **我的 Bot**把技术统计、交手明细放在版本历史之前。按时间和按对手可切换，现役对手与旧版记录分开。曲线和版本列表在宽屏并列。悬停曲线显示对应场次及分数。
 - **对局复盘**左侧是 16:9 舞台和进度控制，右侧是名次、步时、关键时刻和重打入口。空格播放或暂停，左右箭头切换采样帧。支持复制对局号、分享链接和导出 PNG 战报。重打会把对手、赛道、种子带入 Studio，需主动试跑。
+
+### 内嵌 3D 与剧场模式
+
+试跑、对局复盘和精选回放共用同一个播放器。画面按钮切换 2D 俯视与 WebGL 2 渲染。新快照默认尝试 3D，浏览器用 `rk_aif1_view` 记录上次选择。资源加载失败时保留可操作的 2D 画面，可以点击 3D 重试。
+
+点击车手名切换焦点，3D 支持跟车、环绕、航拍。环绕视角可拖动旋转、滚轮缩放、双击复位。点击剧场放大原舞台，按 Esc 或点击收起还原，不打开新页。画面切换、剧场和关键时刻共用相同的进度、倍速与播放状态。
+
+站方试跑回调需返回对应场次的 `event.playback` 与 `layout`。字段由 `arena_export.project` 产生，`track` 使用天梯目录中的赛道 ID，`frames` 每行为秒数与按发车顺序排列的累计里程。`poses[帧][车手]` 按 `poseKeys` 提供横向位置、速度、转向、进站状态等。`pitLane` 和 `designs` 为可选渲染参数。旧数据缺少姿态时仅能根据里程估算中心线上的运动。三维赛车按席位着色，不依赖私有角色贴图。
 
 ### 站方服务
 
@@ -168,10 +176,11 @@ panel.data = {
 ```powershell
 ./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
 ./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
+python -X utf8 tracks/arena_assets.py dist/aif1-3d
 python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --out season.json --preview AIF1-Arena-local.html
 node tracks/test-arena.mjs
 ```
 
 [导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
 
-二维回放保留源文件的帧间隔，按累计里程在赛道中心线上插值。关键时刻由领先变化、进站次数和退赛标志提取。选择图例可突出单车。位置不含横向偏移，进站细节和驾驶视角请使用原始 3D 回放。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。内嵌几何数据保留 [f1-circuits](https://github.com/bacinger/f1-circuits) 的 [MIT 许可](../tracks/source/LICENSE.md)。
+部署与离线打包需要仓库已锁定的 Three.js 依赖。离线 HTML 内嵌模块和模型，打开时无需联网。2D 按累计里程在中心线上插值，3D 使用原观赛器的赛道几何、姿态与镜头算法。关键时刻由领先变化、进站次数和退赛标志提取。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。[f1-circuits](https://github.com/bacinger/f1-circuits)、赛车底盘及渲染依赖的许可见资源目录的 `CREDITS.txt` 和离线 HTML 内嵌署名。

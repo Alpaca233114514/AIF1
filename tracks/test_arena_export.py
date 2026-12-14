@@ -47,8 +47,11 @@ class ArenaExportTests(unittest.TestCase):
                 export(self.board, self.history, replays=path.parent)
 
     def test_public_diagnostics(self):
-        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=[self.name],
-                   frames=[dict(turn=i, cars=[dict(s=i*6, stops=i)]) for i in range(2)],
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11",
+                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, secret="private")),
+                   names=[self.name],
+                   frames=[dict(turn=i, cars=[dict(s=i*6, stops=i, left=1.2, steer=.02, v=60,
+                                                  ghost=bool(i), lane="IN", secret="private")]) for i in range(2)],
                    result=dict(self.result, bots=[dict(avg_ms=.2, p99_ms=.5, max_ms=2,
                                                       faults=["private"], stderr="private")]))
         with tempfile.TemporaryDirectory() as folder:
@@ -59,6 +62,12 @@ class ArenaExportTests(unittest.TestCase):
             self.assertNotIn("private", json.dumps(data))
             self.assertEqual(data["featured"]["timings"][0]["faults_count"], 1)
             self.assertEqual(data["featured"]["moments"][0]["time"], .1)
+            race = data["featured"]
+            self.assertEqual(data["layouts"]["shanghai"]["id"], "shanghai")
+            self.assertEqual(race["pitLane"]["boxes"], [-5])
+            self.assertEqual(race["track"], "shanghai")
+            self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
+                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN"))
 
 
 if __name__ == "__main__":
