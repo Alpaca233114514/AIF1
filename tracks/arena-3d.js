@@ -11,6 +11,7 @@ import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
+import {seatDriver,bindDriver} from './arena-driver.mjs'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -87,6 +88,7 @@ function makeCar(base,color,design,atlas,map) {
     atlas.receive(o.material)
   })
   rig(car,design)
+  car.driverPose=bindDriver(car)
   const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0,opacity:.36,transparent:true,depthWrite:false}))
   shade.name='GroundShadow'
   shade.scale.set(1.06,2.58,1)
@@ -207,6 +209,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         for(const t of unique.values())maps.set(t.key,paintAtlas(t,images[i++],.5))
       } finally {for(const image of images)image?.close()}
     }
+    seatDriver(base)
     cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null))
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
@@ -215,7 +218,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     pivot.position.set(0,3,-10)
     orbit=new OrbitControls(pivot,canvas)
     orbit.enablePan=false
-    orbit.minDistance=4
+    orbit.minDistance=1.45
     orbit.maxDistance=54
     orbit.maxPolarAngle=1.5
     orbit.rotateSpeed=.6
@@ -261,6 +264,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
+        car.driverPose(s)
         if(i===focus){target=point;state=s}
       }
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)

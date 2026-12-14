@@ -6,6 +6,7 @@ import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults} from './hud.js'
 import {shadowAtlas} from './shadows.js'
+import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
@@ -82,6 +83,25 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   assert.equal(car.parts.body.rotation.z,-.01)
   assert.equal(car.parts.body.rotation.x,.005)
   assert.equal(motion({s:0,left:0},{s:5,left:0},.1,.5).yaw,null)
+  car.parts.body.add(car.parts.steering)
+  car.parts.steering.position.set(0,.596,.474)
+  car.parts.steering.rotation.z=0
+  seatDriver(car)
+  const other=car.clone(), helmet=car.getObjectByName('Helmet')
+  const animate=bindDriver(car)
+  assert.equal(helmet.parent,car.parts.body)
+  assert.equal(car.getObjectByName('Gloves').parent,car.parts.steering)
+  assert.equal(other.getObjectByName('Helmet').geometry,helmet.geometry)
+  animate({ax:0,ay:0})
+  const forearm=car.getObjectByName('Fore1'),rest=forearm.position.clone()
+  car.parts.steering.rotation.z=.8
+  animate({ax:-15,ay:20})
+  assert.ok(helmet.rotation.x>0&&helmet.rotation.y>0)
+  assert.equal(other.getObjectByName('Helmet').rotation.y,0)
+  assert.ok(forearm.position.distanceTo(rest)>.03)
+  car.parts.steering.rotation.z=0
+  animate({ax:0,ay:0})
+  assert.deepEqual(forearm.position,rest)
 }
 {
   const car=new Group(),body=new Mesh(),stripe=new Mesh(),shadow=new Mesh()

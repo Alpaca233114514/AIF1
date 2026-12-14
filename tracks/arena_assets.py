@@ -29,6 +29,7 @@ MODULES = {
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
     "paint.js": ROOT.parent / "paint.js",
+    "arena-driver.mjs": ROOT / "arena-driver.mjs",
     "arena-3d.js": ROOT / "arena-3d.js",
 }
 GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "liveries.js",
@@ -47,6 +48,7 @@ def artwork(folder):
 def sources():
     aliases = {n[:-3]: "./" + n for n in ("three.js", "loader.js", "meshopt.js", "orbit.js", "room.js")}
     aliases["../utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
+    aliases["three/addons/utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
     aliases["../tracks/guardrails.mjs"] = "./guardrails.mjs"
     aliases["./baku/city.mjs"] = "./city.mjs"
 
