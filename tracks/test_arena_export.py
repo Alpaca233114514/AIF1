@@ -1,0 +1,50 @@
+import gzip
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena_export import export, preview
+
+
+class ArenaExportTests(unittest.TestCase):
+    def setUp(self):
+        self.name = "A</script><script>alert(1)</script>"
+        self.car = dict(grid=1, team=self.name, place=1, finish=105, ticket="private",
+                        q_file="private", version=1, status="OK")
+        self.event = dict(id=8, track="shanghai", cars=[self.car], file="/private/race.json.gz")
+        self.history = dict(events=[self.event])
+        self.board = dict(standings=[dict(team=self.name, rank=1, rating=1500, files="private")])
+        self.result = dict(names=[self.name], score=[2], stats=dict(track="shanghai", cars=[self.car]),
+                           bots=["private"])
+
+    def test_public_fields_and_embedded_json(self):
+        data = export(self.board, self.history, self.result)
+        self.assertNotIn("private", json.dumps(data))
+        self.assertNotIn(self.name, preview(data))
+        self.assertNotIn("playback", data["events"][0])
+        self.assertEqual(data["events"][0]["cars"][0]["team"], self.name)
+
+    def test_track_and_order(self):
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=[self.name],
+                   frames=[dict(turn=i, cars=[dict(s=i*6)]) for i in range(8)], result=self.result)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "race.json.gz"
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            data = export(self.board, self.history, replays=path.parent, featured=path)
+            self.assertEqual(data["featured"], data["events"][0]["playback"])
+            self.assertEqual(data["featured"]["frames"], [[0, 0], [.5, 30], [.7, 42]])
+            self.assertEqual(len(data["layouts"]["shanghai"]["path"]), 360)
+            self.assertNotIn("private", json.dumps(data))
+            self.event["track"] = "monaco"
+            with self.assertRaises(ValueError):
+                export(self.board, self.history, replays=path.parent)
+            self.event["track"] = "shanghai"
+            self.car["team"] = "Other"
+            with self.assertRaises(ValueError):
+                export(self.board, self.history, replays=path.parent)
+
+
+if __name__ == "__main__":
+    unittest.main()

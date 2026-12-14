@@ -68,15 +68,60 @@ flowchart TD
 | [soccer-stats](https://arena.meowllm.top/assets/soccer-stats-B2gOOxPb.js) | `goal_diff_pg`、`possession_pct` | 足球专用统计，供总榜、档案与单局页使用 |
 | [guide](https://arena.meowllm.top/assets/guide-CL8tsq-F.js) / [forum](https://arena.meowllm.top/assets/rank_forum_index-CUvvsY2b.js) | `template`、`limits` / `games`、`cats` | 项目指引与跨项目讨论各有入口 |
 
-## 3. 对应到 AIF1
+## 3. 在 AIF1 中接入
 
-以下是接入建议。官方项目列表尚无 AIF1，具体 URL 和项目 ID 待站方分配。
+[组件](../tracks/aif1-arena.js)无新增依赖。UTF-8 页面用普通外部脚本，在正文指定位置放一行。示例 URL 由站方替换。
 
-| 接入位置 | 已有内容 | 还需要的连接 |
-| --- | --- | --- |
-| 节目首页 | [独立脚本](../tracks/aif1-arena.js) 的 `episode` 视图、规则、单场成绩和入口 | 独立部署时给节目页传 `result` 与 `links.rank`，总榜数据单独给排位页。两份数据一起传会在节目页下方也显示总榜 |
-| 排位总榜 | `rank` 视图支持 [ladder board](../tracks/LADDER.md) 的 `standings` 和通用 `entries`，可筛选已载入记录 | 服务端分页、搜索、个人排名、交手矩阵与档案深链需要站方提供稳定 ID 和数据。单场名次与天梯实力分分开 |
-| 比赛、回放和试跑 | [观赛器](../tracks/viewer.js) 支持 AIF1 观赛回放，组件的 `links.replay` 能跳转到托管页面 | 站内复用需要赛车回放解析、视角控制与多车信息。足球的双边统计、回放格式和球场视图无法直接套用 |
-| 站点导航、登录和提交 | 组件可配置 `links.play`、`battle`、`rules`、`submit` 等入口 | 由站点注册项目、提供页面与服务。引入组件本身不会注册项目或创建账号功能 |
+```html
+<script src="/aif1-arena.js" data-view="episode" data-router="aif1" data-src="/season.json"></script>
+```
 
-核对范围为公开页面、静态脚本与项目元数据。未执行下载的 JS，未试登录、提交、重打或调用用户私有接口。
+单页入口的地址片段为 `#aif1/episode`、`#aif1/featured`、`#aif1/rank`、`#aif1/bot/me`、`#aif1/bot/车队ID`、`#aif1/races` 和 `#aif1/match/场次ID`。同一份数据传给节目页和总榜，两页分别显示。浏览器前进、后退和刷新均可保留页面位置。每个网页只给一个实例分配该路由前缀。
+
+**多页接入**时移除 `data-router`，通过 `links` 设置目标。总榜设 `data-view="rank"`，档案设 `data-view="bot"`，单局设 `data-view="match"`。档案和单局读取 `#me`、`#车队ID` 或 `#场次ID`，亦可通过 `data-item` 明确指定。已用自定义元素的页面可直接给 `panel.data` 赋值。未配置路由和目标链接时，按钮在当前组件内切换，不改宿主 URL。
+
+```js
+const panel = document.querySelector('aif1-arena')
+panel.data = {
+  ...snapshot,
+  links: {
+    episode: '/episode/', rank: '/ranking/', bot: '/ranking/bot.html',
+    match: '/ranking/m.html', races: '/ranking/races.html',
+    studio: '/ranking/studio.html', guide: '/ranking/guide.html', forum: '/rank/forum/'
+  }
+}
+```
+
+| 公开字段 | 页面行为 |
+| --- | --- |
+| `result`、`featured`、`layouts` | 节目赛果与可拖动的二维轨迹回放，可通过 `links.replay` 另开已托管的 [3D 观赛器](../tracks/viewer.js) |
+| `board.standings` 或 `entries` | 车队名、版本、名次和实力分。稳定 ID 优先取 `bot_id`，本地账本使用队名。可排序、搜索，每批展示 50 行 |
+| `board.poles`、`reliability`、`peak_kmh` | 现役版本杆位数、完赛率与极速，直接使用天梯统计 |
+| `events[].id / track / cars` | 赛历、档案、单局成绩与交手矩阵。矩阵只比较双方现役版本，按对手查看的历史记录保留对手版本。按车队 ID 关联，按场次 ID 回车直达复盘 |
+| `events[].playback`、`events[].replayUrl` | 该场可选的平面轨迹和独立 3D 链接。缺少轨迹时仍可查看裁判成绩 |
+| `links.play / battle / submit / rules` | 可选的人机、Bot 对战、提交和规则入口，未配置则隐藏 |
+
+### 我的 Bot
+
+参考[官网档案入口](https://arena.meowllm.top/rank/soccer/bot.html#me)与[公开脚本](https://arena.meowllm.top/assets/bot-ByV3-rKe.js)。`#me` 是当前用户的别名。由宿主在获得会话结果后为**当前实例**设置 `panel.data`。不要把私人信息、源码、凭证或用户身份写入共用快照。
+
+- `me: null` 表示未登录，按需提供 `links.login`。已登录未提交用 `me: {bot:null}`，入口为 `links.studio`。
+- 已有 Bot 用 `me: {bot:{id:'…'}}`，对应车队须在载入的榜单中。本地演示可用 `myId`。没有身份数据时隐藏个人入口。
+- 当前版本取行内的 `version` 或 `version_no`。可选的 `versions[]` 提供 `version_no`、`version_id`、`state`、`queue_ahead`、`eta_sec`。最新提交尚未出战时独立展示，旧版战绩仍可查看。
+- 在车队行提供 `rating_snapshots[]`，每项带 `version_id`、`games_played` 和 `rating`。同一版本至少两个采样点才画曲线。版本切换同步更新技术统计与参赛记录。页面顶部展示现役版本总览。
+- 登录、提交、排队进度更新、版本换回和源码权限由站方服务处理。组件仅展示已提供的数据，未访问个人后台。站方可重新赋值或调用 `panel.reload()` 刷新数据地址。筛选、分页和交手统计均只覆盖已载入的记录。
+
+### 导出与本地验证
+
+在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。
+
+```powershell
+./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
+./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
+python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --out season.json --preview AIF1-Arena-local.html
+node tracks/test-arena.mjs
+```
+
+[导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
+
+二维回放按车手累计里程在赛道中心线上插值，约每 0.5 秒一帧，保留末帧。选择图例可突出单车。位置不含横向偏移，进站细节和驾驶视角请使用原始 3D 回放。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。内嵌几何数据保留 [f1-circuits](https://github.com/bacinger/f1-circuits) 的 [MIT 许可](../tracks/source/LICENSE.md)。
