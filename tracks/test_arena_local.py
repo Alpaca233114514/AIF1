@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from arena_local import DRIVERS, PLAYER, STATIC, TEAMS, approved, lineup, trial
+from arena_local import DRIVERS, PLAYER, STATIC, TEAMS, approved, lineup, player_design, trial
 from arena_assets import MODULES
 
 
@@ -20,6 +20,15 @@ class LocalJudgeTests(unittest.TestCase):
         for item in (dict(track="unknown"), dict(seed=-1), dict(opponent="unknown")):
             with self.assertRaises(ValueError):
                 lineup(dict(self.payload, **item), self.season)
+
+    def test_saved_setup_and_replay_fallback(self):
+        original = player_design({},self.season)
+        tuned = dict(original,suspension=dict(original["suspension"],front_weight=49.5))
+        self.season["events"][0]["playback"] = dict(names=[PLAYER],designs=[tuned])
+        self.assertEqual(player_design({},self.season),tuned)
+        self.assertEqual(player_design(dict(design=original),self.season),original)
+        with self.assertRaises(ValueError):
+            player_design(dict(design=dict(tuned,extra=1)),self.season)
 
     def test_static_runtime(self):
         for name in [*MODULES, "chassis.glb", "shanghai.json"]:

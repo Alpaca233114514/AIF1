@@ -12,6 +12,7 @@ import threading
 import webbrowser
 
 from arena_export import export
+from constructor import normalize
 from game import IDS, PHYSICS, ROOT
 from grand_prix import LADDER_LAPS
 from ladder import Ladder
@@ -51,8 +52,21 @@ def lineup(payload, season):
     return [PLAYER, *list(dict.fromkeys(order))[:7]]
 
 
+def player_design(payload, season):
+    if "design" in payload:
+        return normalize(payload["design"])
+    for event in reversed(season["events"]):
+        replay = event.get("playback", {})
+        if PLAYER in replay.get("names", []) and replay.get("designs"):
+            design = replay["designs"][replay["names"].index(PLAYER)]
+            if design:
+                return normalize(design)
+    return PRESET["apex"]
+
+
 def trial(payload, season, trusted, review=False):
     teams = lineup(payload, season)
+    design = player_design(payload, season)
     track = payload["track"]
     lang, text = payload["language"], normalized(payload["source"])
     if lang not in TYPES.values() or not text.strip() or len(text) > 262144 or "\0" in text:
@@ -73,7 +87,7 @@ def trial(payload, season, trusted, review=False):
         shutil.copyfile(DRIVERS / "pace.py", root / "pace.py")
         with closing(Ladder(root / "trial.db")) as league:
             for team in teams:
-                request(team, "build", PRESET[team.split("-")[0]], db=league.path)
+                request(team, "build", design if team == PLAYER else PRESET[team.split("-")[0]], db=league.path)
                 league.register(team, path if team == PLAYER else DRIVERS / TEAMS[team])
             print(f"{track} · {len(teams)} 车 · 单车排位与 {LADDER_LAPS} 圈正赛", flush=True)
             event = league.weekend(dict(track=track, teams=teams, mode="trial"), league.roster(), "", 0)

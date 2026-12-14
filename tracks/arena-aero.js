@@ -82,6 +82,8 @@ const styles = `
   .rk-garage .aero-note small{flex-basis:100%}
   .rk-garage .aero-note button{padding:5px 7px;font-size:13px}
   .rk-garage .aero-controls output{font-size:13px}
+  .rk-garage .aero-summary{font-size:12px;gap:2px}
+  .rk-garage .aero-summary span{flex:1 1 100%}
   .rk-garage .flow-options button{font-size:13px}
   .rk-garage .force-diagram text{display:none}
   .rk-garage .mini-balance{display:grid;gap:4px;font-size:13px;font-weight:600;padding:0 14px 12px}
@@ -176,12 +178,12 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
     controls.querySelector('.flow-options span').textContent = mode===1 ?
       '尾流强度 '+Math.round(current.draft*100)+'% · 前轴受扰更大' : mode===-1 ?
       '后车使阻力降低 '+(current.relief*2.5).toFixed(2)+'%' : '清洁气流'
-    controls.querySelector('.axle').textContent = '前 / 后轴载荷 '+Math.round(current.frontN)+' / '+Math.round(current.rearN)+
-      ' N　制动 1 g 前移 '+Math.round(current.transfer)+' N'
+    controls.querySelector('.axle').textContent = '前 / 后轴 '+Math.round(current.frontN)+' / '+Math.round(current.rearN)+
+      ' N　1 g 制动前移 '+Math.round(current.transfer)+' N'
     const motor = car.power_unit.boost_kw*car.power_unit.deploy/100
     const attack = battery(motor*1.65)
-    controls.querySelector('.electric').textContent = 'ERS 满电 · 常规 '+battery(motor).seconds.toFixed(1)+' s　超车放电 '+
-      attack.draw.toFixed(1)+' kW · 可用 '+attack.seconds.toFixed(1)+' s'
+    controls.querySelector('.electric').textContent = 'ERS 满电 '+battery(motor).seconds.toFixed(1)+' s　超车 '+
+      attack.draw.toFixed(1)+' kW / '+attack.seconds.toFixed(1)+' s'
     metrics.forEach(([key,,unit,precision],i)=>{
       const target = controls.querySelector('[data-metric="'+key+'"]')
       target.querySelector('b').textContent = current[key].toFixed(precision)+unit
@@ -219,7 +221,7 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
   controls.querySelector('.apply').onclick = ()=>{
     try {
       saveSetup(car)
-      status.textContent='已保存到本机。用当前版本试跑时生效，历史回放保持原样。'
+      status.textContent='已保存到此浏览器。本机裁判试跑读取当前版本，离线页可导出 JSON。'
     } catch {status.textContent='浏览器无法保存，请导出 JSON。'}
   }
   controls.querySelector('.export').onclick = ()=>{

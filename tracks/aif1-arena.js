@@ -869,9 +869,16 @@
     target.replaceChildren(fragment)
   }
 
+  const setupKey=(id,v)=>'aif1.setup.'+JSON.stringify([id,v])
+  function readSetup(id,v) {
+    try {return JSON.parse(localStorage.getItem(setupKey(id,v)))} catch {return null}
+  }
+
   function showStudio(section,ctx,state,go,signal,services) {
     const {data,races,teams} = ctx
     const myId = myTeam(data,ctx.board)
+    const me = teams.get(myId)
+    const localDesign = services.local && me ? readSetup(myId,version(me.e)) : null
     const key = 'aif1.studio.'+(data.me?.user?.id ?? (myId || 'guest'))
     const params = new URLSearchParams(location.hash.slice(1))
     const repeat = state.rematch || params.get('rematch')
@@ -1083,6 +1090,7 @@
       const payload = {source:code.value,language:form.lang,name:name.value,note:note.value,
         opponent:opp.value,track:track.value,seed:seed.value ? Number(seed.value) : null}
       if (!submit && previous) payload.rematch=repeat
+      if (!submit && localDesign) payload.design=localDesign
       runBtn.disabled=submitBtn.disabled=true
       diag=submit?'正在提交…':services.local?'本机裁判正在运行排位与 12 圈正赛，修改过的代码请先在终端审核。':'正在试跑…'
       result.textContent=diag
@@ -1118,6 +1126,7 @@
       link(login,'登录',data.links?.login,'action btn primary')
       actions.prepend(login)
     }
+    if (localDesign) actions.append(node('small','本机试跑 · 使用已保存的赛车设定 '+localDesign.car_name))
     actions.append(node('small',services.submit?'通过体检后，站方会更新出战版本。':'本机草稿 · 尚未连接站方提交服务'))
     left.append(tools,wrap('div','st-editor',gutter,syntax,code),wrap('div','st-meter',count,meter,draft),actions)
     right.append(stagewrap,result,wrap('div','st-tabs',tabs,pane))
@@ -1674,7 +1683,8 @@
         ctx.garage().then(module=>{
           if (!slot.isConnected) return
           const link = race && go('match',race.id,trackName(race.event.track)+'站回放 ↗','text-link')
-          module.drawGarage(slot,{id,design,version:selected,link,livery:replay?.liveries?.[seat] ?? e.livery})
+          module.drawGarage(slot,{id,design,version:selected,link,livery:replay?.liveries?.[seat] ?? e.livery,
+            saved:readSetup(id,selected),saveSetup:car=>localStorage.setItem(setupKey(id,selected),JSON.stringify(car))})
         }).catch(()=>{slot.textContent='赛车设定加载失败，请检查车库资源。'})
       }
       curve.replaceChildren()
@@ -1840,9 +1850,10 @@
     const throttle=node('b'),brake=node('b')
     function pedal(name,value) {return wrap('div','rk-pedal',node('span',name),node('i'),value)}
     const power=node('span'),steer=node('span'),offset=node('span'),force=node('span')
-    const stint=node('span'),times=node('span'),reasons=node('span')
+    const ers=node('span',null,'rk-ers')
+    const air=node('span'),stint=node('span'),times=node('span'),reasons=node('span')
     const wheels=['左前','右前','左后','右后'].map(k=>wrap('div','',node('span',k),node('b')))
-    panel.append(wrap('div','rk-inputs',pedal('油门',throttle),pedal('刹车',brake),power,force),
+    panel.append(wrap('div','rk-inputs',pedal('油门',throttle),pedal('刹车',brake),power,ers,force,air),
       wrap('div','rk-physics',stint,times,steer,offset,reasons),wrap('div','rk-wheels',...wheels))
     function toggle(text,on,update) {
       const btn=button(text,()=>{on=!on;btn.setAttribute('aria-pressed',on);update(on)})
@@ -1905,10 +1916,17 @@
         el.textContent=pct
         el.parentNode.style.setProperty('--pct',pct==='—'?'0%':pct)
       }
-      power.textContent=get('energy_kj')==null?'':'电量 '+Math.round(get('energy_kj')/8)+'% · '+
-        (get('overtake')?'超车释放':get('regen_kw')>2?'回收 '+Math.round(get('regen_kw'))+' kW':
-          get('deployment_kw')>1?'增压 '+Math.round(get('deployment_kw'))+' kW':get('straight')?'直道减阻':'常规')
+      const draw=get('deployment_kw'), regen=get('regen_kw'), energy=get('energy_kj')
+      power.textContent=energy==null?'':'ERS '+Math.round(energy/8)+'% · '+Math.round(energy)+' kJ · '+
+        (get('overtake')?'超车释放':regen>0?'制动回收':draw>0?'增压':get('straight')?'直道减阻':'常规')
+      ers.textContent=[Number.isFinite(trace[11])?'电机 '+Math.round(trace[11]):'',
+        Number.isFinite(draw)?'放电 '+Math.round(draw):'',Number.isFinite(regen)?'回收 '+Math.round(regen):'']
+        .filter(Boolean).map(s=>s+' kW').join(' · ')
       force.textContent=Number.isFinite(newtons)?'制动力 '+(newtons/1000).toFixed(1)+' kN':''
+      const down=get('aero_front')+get('aero_rear')
+      air.textContent=Number.isFinite(down)?'下压力 '+Math.round(down)+' N'+
+        (Number.isFinite(trace[8])?' · 阻力 '+Math.round(trace[8])+' N':'')+
+        (trace[9]?' · 尾流 '+Math.round(trace[9]*100)+'%':'')+(trace[10]?' · 后车减阻':''):''
       const compound=get('compound')
       stint.textContent=compound?(tyres[compound]||compound)+' · 胎龄 '+get('age')+' 圈 · 进站 '+get('stops')+' 次':''
       times.textContent=get('lap_start')==null?'':'本圈 '+clock(Math.max(0,(get('finish')??t)-get('lap_start')))+(get('best_lap')?' · 最快 '+clock(get('best_lap')):'')

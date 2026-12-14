@@ -120,7 +120,23 @@ try {
   assert.match(await results.innerText(),/4578\.5 N/)
   assert.match(await garagePanel.locator('.cp-value').textContent(),/前移 40 mm/)
   await garagePanel.getByLabel('离地间隙',{exact:true}).fill('35')
-  assert.equal(await garagePanel.locator('.cg-value').textContent(),'285 mm')
+  const cg = garagePanel.locator('.cg-value')
+  assert.equal(await cg.textContent(),'1768 mm · 高 285 mm')
+  const cp = await garagePanel.locator('.cp-value').textContent()
+  await garagePanel.getByRole('slider',{name:'前轴配重'}).fill('51')
+  await garagePanel.getByRole('slider',{name:'重心高度微调'}).fill('-15')
+  assert.equal(await cg.textContent(),'1666 mm · 高 270 mm')
+  assert.equal(await garagePanel.locator('.cp-value').textContent(),cp)
+  await garagePanel.getByRole('slider',{name:'底板中心偏移'}).fill('-150')
+  assert.notEqual(await garagePanel.locator('.cp-value').textContent(),cp)
+  const down = async ()=>parseFloat(await results.locator('[data-metric="down"] b').innerText())
+  const single = await down()
+  await visit('我在后车')
+  assert.ok(Math.abs(await down()-.88*single)<.1)
+  await garagePanel.getByRole('slider',{name:'横向错位'}).fill('3')
+  assert.equal(await down(),single)
+  await visit('单车')
+  await visit('保存到本机')
   await visit('恢复原设定')
   assert.match(await results.innerText(),/7464\.2 N/)
   await visit('部件参数')
@@ -128,6 +144,9 @@ try {
   await page.reload()
   await paint.waitFor()
   assert.equal(await paint.inputValue(),'astra')
+  await visit('气动模拟')
+  assert.equal(await garagePanel.getByRole('slider',{name:'前轴配重'}).inputValue(),'51')
+  await visit('部件参数')
   await garagePanel.locator('[data-key="gpt"]').click()
   assert.equal(await paint.inputValue(),'gpt')
   await garagePanel.getByText(/站回放/).click()
@@ -176,6 +195,7 @@ try {
   assert.equal(await pick('.empty').count(),1)
   await panel.evaluate((el,fixture)=>{
     el.services = {
+      local:true,
       async run(payload) {
         el.lastRun = payload
         return {message:'试跑回调完成',stderr:'log-123',layout:fixture.layouts.shanghai,event:fixture.events[1]}
@@ -196,6 +216,7 @@ try {
   await pick('.editor').press('Control+Enter')
   await pick('.st-result').filter({hasText:'试跑回调完成'}).waitFor()
   assert.equal(await panel.evaluate(el=>el.lastRun.source),'print(100)')
+  assert.equal(await panel.evaluate(el=>el.lastRun.design.suspension.front_weight),51)
   await visit('私密 stderr')
   assert.match(await pick('.st-pane').innerText(),/log-123/)
   page.once('dialog',d=>d.dismiss())

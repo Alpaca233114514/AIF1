@@ -132,6 +132,11 @@ function annotations(design) {
     return Number.isFinite(n) ? +(n*scale).toFixed(3)+unit : '—'
   }
   const mm = (part,key)=>value(part,key,' mm',1000)
+  const s = design?.suspension, floor = design?.floor
+  const balance = s ? '前配重 '+Number(s.front_weight??48)+'% · 重心 '+
+    Math.round(250+1000*s.ride_height+Number(s.cg_offset_mm??0))+' mm' : '—'
+  const trim = floor ? '扩散器 '+value('floor','diffuser_angle','°')+' · 负荷 '+
+    Number(floor.load_pct??100)+'% · '+Number(floor.cp_offset_mm??0)+' mm' : '—'
   const wing = part=>[value(part,'angle','°'),'翼展 '+mm(part,'width')+'　弦长 '+mm(part,'chord')]
   return [
     ['悬挂刚度',value('suspension','stiffness',' N/mm'),'阻尼比 '+value('suspension','damping'),340,237,231],
@@ -139,8 +144,8 @@ function annotations(design) {
     ['动力单元',value('power_unit','power_kw',' kW'),'峰值功率',657,169,704],
     ['尾翼攻角',...wing('rear_wing'),1028,149,978],
     ['前翼攻角',...wing('front_wing'),107,310,154],
-    ['离地间隙',mm('suspension','ride_height'),'前配重 '+(Number(design?.suspension?.front_weight??48))+'% · 重心 '+Math.round(250+1000*(design?.suspension?.ride_height??.04)+Number(design?.suspension?.cg_offset_mm??0))+' mm',426,326,375],
-    ['底板通道',mm('floor','channel_depth'),'扩散器 '+value('floor','diffuser_angle','°')+' · 负荷 '+Number(design?.floor?.load_pct??100)+'% · '+Number(design?.floor?.cp_offset_mm??0)+' mm',606,319,679],
+    ['离地间隙',mm('suspension','ride_height'),balance,426,326,375],
+    ['底板通道',mm('floor','channel_depth'),trim,606,319,679],
     ['增压电机',value('power_unit','boost_kw',' kW'),'增压释放 '+value('power_unit','deploy','%'),787,282,860]
   ]
 }
