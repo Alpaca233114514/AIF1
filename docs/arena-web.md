@@ -91,7 +91,7 @@ flowchart TD
 | `/rank/aif1/` | `<aif1-arena view="rank" src="/season.json"></aif1-arena>` |
 | `/rank/aif1/bot.html#me` 或 `#车队ID` | `<aif1-arena view="bot" src="/season.json"></aif1-arena>` |
 | `/rank/aif1/m.html#场次ID` | `<aif1-arena view="match" src="/season.json"></aif1-arena>` |
-| `/rank/aif1/studio.html` | 站方编辑器，或 `<aif1-arena view="studio"></aif1-arena>` 作为仅可编辑与下载的草稿页 |
+| `/rank/aif1/studio.html` | `<aif1-arena view="studio" src="/season.json"></aif1-arena>`，由站方接入试跑和提交 |
 | `/rank/aif1/guide.html` | `<aif1-arena view="guide"></aif1-arena>` |
 | `/ep-aif1/` | `<aif1-arena view="episode" src="/season.json"></aif1-arena>` |
 
@@ -99,7 +99,7 @@ flowchart TD
 
 ### 本地预览
 
-只有在没有 Meow 顶栏的预览页才使用 `data-shell="meow"`。预览沿用同一组导航，头像显示示例队名首字母，写 Bot 可编辑并下载 Python 草稿。点击节目网站回到本地节目页，足球、回旋镖和讨论指向公开站点。
+只有在没有 Meow 顶栏的预览页才使用 `data-shell="meow"`。预览沿用同一组导航，头像显示示例队名首字母。写 Bot 可编辑、打开和下载 Python 草稿，提供 `templates.cpp` 后可切换 C++。点击节目网站回到本地节目页，足球、回旋镖和讨论指向公开站点。
 
 ```html
 <script src="/aif1-arena.js" data-view="rank" data-shell="meow" data-router="aif1" data-src="/season.json"></script>
@@ -124,11 +124,32 @@ panel.data = {
 | 公开字段 | 页面行为 |
 | --- | --- |
 | `result`、`featured`、`layouts` | 节目赛果与可拖动的二维轨迹回放，可通过 `links.replay` 另开已托管的 [3D 观赛器](../tracks/viewer.js) |
-| `board.standings` 或 `entries` | 车队名、版本、名次和实力分。稳定 ID 优先取 `bot_id`，本地账本使用队名。可排序、搜索，每批展示 50 行 |
+| `board.standings` 或 `entries` | 车队名、版本、名次和实力分。稳定 ID 优先取 `bot_id`，本地账本使用队名。可排序、搜索，每批展示 200 行 |
 | `board.poles`、`reliability`、`peak_kmh` | 现役版本杆位数、完赛率与极速，直接使用天梯统计 |
 | `events[].id / track / cars` | 赛历、档案、单局成绩与交手矩阵。矩阵只比较双方现役版本，按对手查看的历史记录保留对手版本。按车队 ID 关联，按场次 ID 回车直达复盘 |
 | `events[].playback`、`events[].replayUrl` | 该场可选的平面轨迹和独立 3D 链接。缺少轨迹时仍可查看裁判成绩 |
 | `links.play / battle / submit / rules` | 可选的人机、Bot 对战、提交和规则入口，未配置则隐藏 |
+
+### 四个页面的布局和交互
+
+页面布局依据 [Meow 排位样式](https://arena.meowllm.top/assets/kit-UpCQFftX.css)、[Studio 样式](https://arena.meowllm.top/assets/studio-yfeb0DhT.css)和[播放器样式](https://arena.meowllm.top/assets/stage-DRPsQNXG.css)核对。上面的 JS 索引列出对应行为。组件在 Shadow DOM 中实现，继承站方主题变量，不依赖线上构建文件名。
+
+- **排位总榜**按标题、状态、个人排位与编辑入口、实力尺、交手矩阵、搜索和榜单排列。可整行点击或按 Enter 打开档案。站方提供 `p99_step_ms` 时显示该指标。本地赛历只保留单场汇总，因此单独标明最高单场 p99。
+- **写 Bot**左侧代码区支持语言切换、行号、着色、模板恢复、文件读写和浏览器本机草稿。右侧显示赛道舞台与诊断。桌面可拖动中间分隔条，手机切换代码、舞台、诊断。Ctrl + S 下载，Ctrl + Enter 试跑，Ctrl + Shift + Enter 请求确认提交。无服务时只展示存档与本地命令。
+- **我的 Bot**把技术统计、交手明细放在版本历史之前。按时间和按对手可切换，现役对手与旧版记录分开。曲线和版本列表在宽屏并列。悬停曲线显示对应场次及分数。
+- **对局复盘**左侧是 16:9 舞台和进度控制，右侧是名次、步时、关键时刻和重打入口。空格播放或暂停，左右箭头切换采样帧。支持复制对局号、分享链接和导出 PNG 战报。重打会把对手、赛道、种子带入 Studio，需主动试跑。
+
+### 站方服务
+
+在赋值 `panel.data` 之前将异步函数绑定到 `panel.services`。由宿主接入已经鉴权的服务，页面不接收密钥或直接执行源码。
+
+| 方法 | 入参 | 返回内容 |
+| --- | --- | --- |
+| `run(payload, {signal})` | `source, language, opponent, track, seed, name, note`，同局重打另带 `rematch` | `{message, stderr, event, layout}`，event 和 layout 对应公开快照中的单个场次与赛道。stderr 只供当前会话显示 |
+| `submit(payload, {signal})` | 用户确认后的代码和表单值 | `{message}`，服务端返回本次提交的状态 |
+| `restore({botId, versionId}, {signal})` | 本人确认要换回的历史版本 | 含新出战版本的完整页面快照。未提供方法时隐藏换回操作 |
+
+切页时组件中止本页等待。回调失败可抛出供用户查看的错误。草稿保存在当前浏览器的 localStorage，按用户 ID 或车队 ID 区分。API Token 管理由宿主提供 `links.tokens`，组件不保存令牌。
 
 ### 我的 Bot
 
@@ -153,4 +174,4 @@ node tracks/test-arena.mjs
 
 [导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
 
-二维回放按车手累计里程在赛道中心线上插值，约每 0.5 秒一帧，保留末帧。选择图例可突出单车。位置不含横向偏移，进站细节和驾驶视角请使用原始 3D 回放。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。内嵌几何数据保留 [f1-circuits](https://github.com/bacinger/f1-circuits) 的 [MIT 许可](../tracks/source/LICENSE.md)。
+二维回放保留源文件的帧间隔，按累计里程在赛道中心线上插值。关键时刻由领先变化、进站次数和退赛标志提取。选择图例可突出单车。位置不含横向偏移，进站细节和驾驶视角请使用原始 3D 回放。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。内嵌几何数据保留 [f1-circuits](https://github.com/bacinger/f1-circuits) 的 [MIT 许可](../tracks/source/LICENSE.md)。

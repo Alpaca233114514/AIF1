@@ -45,13 +45,34 @@ def project(replay, track, names, layouts):
         samples = geometry["samples"]
         points = [samples[i * len(samples) // 360] for i in range(360)]
         layouts[track] = dict(length=geometry["length"], path=[[round(p[1], 1), round(p[3], 1)] for p in points])
-    # 保留末帧和累计里程，以便跨圈插值。 Keep final frame and unwrapped lap distances.
+    # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
     frames = []
+    moments = []
+    previous = None
+    leader = None
     for frame in replay["frames"]:
-        if frame["turn"] % 5 and frame is not replay["frames"][-1]:
-            continue
-        frames.append([round(frame["turn"] * header["dt"], 3), *(round(c["s"], 2) for c in frame["cars"])])
-    return dict(names=names, frames=frames)
+        t = round(frame["turn"] * header["dt"], 3)
+        cars = frame["cars"]
+        frames.append([t, *(round(c["s"], 2) for c in cars)])
+        first = max(range(len(cars)), key=lambda i: cars[i]["s"])
+        if previous is not None:
+            if first != leader and previous[leader].get("finish") is None:
+                moments.append(dict(time=t, label=names[first] + " · 取得领先"))
+            for name, car, last in zip(names, cars, previous):
+                if car.get("stops", 0) > last.get("stops", 0):
+                    moments.append(dict(time=t, label=name + " · 进站换胎"))
+                if car.get("flag") in ("BLACK", "RETIRED") and car.get("flag") != last.get("flag"):
+                    moments.append(dict(time=t, label=name + " · 退赛"))
+        previous, leader = cars, first
+    result = replay.get("result", {})
+    timings = []
+    for bot in result.get("bots", []):
+        if isinstance(bot, dict):
+            row = select(bot, ["avg_ms", "p99_ms", "max_ms"])
+            row["faults_count"] = len(bot.get("faults", []))
+            timings.append(row)
+    return dict(names=names, frames=frames, dt=header["dt"], moments=moments,
+                timings=timings, seed=result.get("seed"))
 
 
 def export(board, history, result=None, replays=None, featured=None):
@@ -61,7 +82,7 @@ def export(board, history, result=None, replays=None, featured=None):
         public["reliability"] = [select(row, ["team", "rate"]) for row in board["reliability"]]
     data = dict(board=public, events=[])
     for event in history["events"]:
-        race = select(event, ["id", "track", "laps", "distance"])
+        race = select(event, ["id", "track", "laps", "distance", "time"])
         race["cars"] = [select(c, CAR) for c in event["cars"]]
         if replays:
             race["playback"] = playback(replays, event, data.setdefault("layouts", {}))

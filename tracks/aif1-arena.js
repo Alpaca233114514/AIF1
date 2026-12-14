@@ -26,7 +26,7 @@
   const template = document.createElement('template')
   template.innerHTML = `
     <style>
-      :host{display:block;min-width:0;container-type:inline-size;color-scheme:light dark;
+      :host{display:block;min-width:0;container:aif1 / inline-size;color-scheme:light dark;
         background:var(--mw-bg,light-dark(#faf8f3,#171613));
         --paper:var(--mw-surface,light-dark(#fffefa,#1f1e1a));
         --line:var(--mw-line,light-dark(#e3e2d8,#33312b));--ink:var(--mw-text,light-dark(#242621,#ece9e1));
@@ -104,15 +104,7 @@
       .name:hover,.plain:hover{color:var(--accent)}
       .sort{font-weight:500;white-space:nowrap}
       th[aria-sort] .sort{color:var(--accent);font-weight:700}
-      .rail,.matrix,.panel{margin:16px 0;padding:16px 20px;border-radius:var(--radius);
-        background:var(--paper);border:1px solid var(--line)}
-      .rail .head{margin:0}
-      .rail-line{position:relative;margin:24px 10px 12px;height:6px;border-radius:4px;
-        background:linear-gradient(to right,var(--line),var(--accent))}
-      .rail-line :is(a,button){position:absolute;top:50%;transform:translate(-50%,-50%);
-        width:15px;height:15px;min-height:0;padding:0;border-radius:50%;background:var(--paper);border:3px solid var(--accent)}
-      .rail-line :is(a,button):is(:hover,:focus),.rail-line .mine{z-index:1;background:var(--accent);outline:3px solid var(--line)}
-      .rail-label{display:flex;justify-content:space-between;gap:10px;font:13px var(--mono);color:var(--muted)}
+      .panel{margin:16px 0;padding:16px 20px;border-radius:var(--radius);background:var(--paper);border:1px solid var(--line)}
       .matrix{padding:2px 16px}
       .matrix summary{font-weight:600;color:var(--ink)}
       .matrix .box{margin:8px 0 14px}
@@ -126,14 +118,8 @@
       h2+div{margin-top:14px}
       .crumbs>*+*::before{content:"/";color:var(--muted);margin-right:12px;font-weight:400}
       .toolbar .action{margin-left:auto}
-      .toolbar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--soft)}
-      .stage{background:#151a20;color:#f4f5f6;padding:16px;border-radius:var(--radius);margin:20px 0}
-      .stage svg{width:100%;display:block;height:clamp(210px,37cqw,390px)}
       .stage .controls,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-      .stage input{flex:1;min-width:86px;accent-color:#ff995e}
-      .stage button,.stage select{background:#2c333c;color:white;border:1px solid #4e5662;border-radius:7px;
-        min-height:36px;padding:5px 10px;font:14px var(--mono)}
-      .stage time{font:14px var(--mono)}
+      .stage button{font:14px var(--mono)}
       .legend{margin:12px 0 18px;gap:6px 16px;font-size:13px}
       .legend b{margin-right:5px}
       .legend button{background:transparent;min-height:30px;padding:2px 6px;
@@ -154,8 +140,6 @@
         td:nth-child(2),th:nth-child(2){min-width:72px}.detail{display:none}
         table{font-size:13px}input[type=search]{flex:1;min-width:150px;font-size:16px}
         .panel,.rail,.matrix,.stage{padding:12px}.matrix summary{padding:0}
-        .stage .controls{gap:8px}.stage input{order:4;flex-basis:100%}
-        .stage select{margin-left:auto}.toolbar .action{margin:0}
         .matrix :is(td,th):first-child{max-width:125px;white-space:normal}
       }
       .rk-hdr{--edge:light-dark(#3a3832,#302e29);--quiet:#aaa498;--hover:#ffffff12;
@@ -242,6 +226,231 @@
       }
       @container (max-width:355px){
         .rk-gsw :not([aria-current])>span{display:none}
+      }
+      /* 排位页沿用宿主的尺寸和配色。 Follow the ranking shell's scale and palette. */
+      article:not(.st-app):has(#rank:not([hidden])){max-width:var(--mw-max-wide,1440px)}
+      .rk-hdr+article:not(.st-app):has(#rank:not([hidden])){max-width:calc(var(--mw-max-wide,1440px) + 2 * var(--mw-pad,32px))}
+      #rank{--raised:var(--mw-shadow-1,0 1px 2px #00000008);--secondary:var(--mw-text-2,light-dark(#4b4e46,#c3bfb4));
+        --you:var(--mw-accent-soft,light-dark(#f6ece4,#3a261b));--ok:var(--mw-ok,light-dark(#17714e,#8fc283))}
+      #rank section{margin:0}
+      #rank .rk-card,#rank .box,#rank .matrix,#rank .rail{min-width:0;background:var(--paper);border:1px solid var(--line);
+        border-radius:var(--radius);box-shadow:var(--raised)}
+      #rank .rk-card-h,.rk-m-top,.rk-me,.rk-me-row,.rk-filters,.rk-bot-head,.st-tools,.st-meter,.st-submit,.flex{
+        display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      #rank .rk-card-h{padding:14px 16px 0}
+      #rank :is(.rk-card,.rk-card-h) :is(h2,h3),#rank .rail h3{font-size:16px;font-weight:700}
+      .rk-card-b{padding:14px 16px 16px}
+      .rk-card .box{border:0!important;box-shadow:none!important}
+      .sp{margin-left:auto}
+      #rank .muted,.rk-card small{font-size:13px;color:var(--muted)}
+      .rk-card small,.rk-card b{overflow-wrap:anywhere}
+      #rank .btn{font-size:13px;min-height:34px;padding:6px 11px;gap:6px}
+      #rank button.primary{background:var(--mw-accent-bg,light-dark(#c4532a,#e8754a));color:var(--mw-on-accent,light-dark(white,#1b120c));border-color:transparent}
+      button:disabled{opacity:.55;cursor:default}
+      .rk-seg{display:inline-flex;align-items:center;padding:3px;gap:2px;background:var(--soft);border-radius:10px;max-width:100%;overflow:auto}
+      .rk-seg button{background:transparent;font-size:13px;min-height:30px;line-height:1.3;border:0;padding:6px 11px;
+        white-space:nowrap;color:var(--muted);border-radius:7px}
+      .rk-seg button:is([aria-selected=true],[aria-pressed=true]){background:var(--paper);box-shadow:0 1px 4px #0002;color:var(--ink)}
+      .rk-av{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;font:700 15px var(--mono);
+        border-radius:50%;background:var(--soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--line)}
+      .rk-badge{display:inline-flex;padding:2px 7px;border-radius:6px;background:var(--soft);color:var(--secondary);
+        font:600 12px/1.5 var(--mw-font,system-ui,sans-serif)}
+      .rk-badge.mine,.rk-me .rk-av,tr.mine .rk-av{background:var(--you);color:var(--accent)}
+      .rk-bot-head .rk-av{width:72px;height:72px;font-size:28px}
+      .rk-board-top{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px 24px;padding:16px 0}
+      .rk-board-top h1{font-size:clamp(27px,3.2cqw,38px);line-height:1.15;margin:6px 0 8px;letter-spacing:-.01em;font-weight:800}
+      .rk-lead{max-width:62ch;color:var(--secondary)}
+      .rk-cap{font-size:13px;padding:6px 12px;border:1px solid var(--line);background:var(--paper);border-radius:99px;color:var(--secondary)}
+      .rk-me-row{align-items:stretch;gap:12px;margin-bottom:16px}
+      .rk-me{padding:14px 16px;gap:14px;flex:1;line-height:1.45;font-size:14px}
+      .rk-me .rk-av{width:42px;height:42px}
+      .rk-me-row>.action,.rk-me-row>button{padding-inline:24px;border-radius:var(--radius);gap:8px}
+      .rk-me-row svg{width:18px}
+      .rk-me small{display:block}
+      #rank .rail{padding:14px 18px;margin:0}
+      .rk-pano{position:relative;height:64px;margin:4px 6px 0}
+      .rk-pano .axis{position:absolute;top:36px;left:0;right:0;background:var(--line);height:2px}
+      .rk-pano .p{position:absolute;top:31px;width:12px;height:12px;transform:translateX(-50%);border-radius:50%;background:var(--paper);
+        box-shadow:inset 0 0 0 2px var(--secondary);min-height:0;padding:0;border:0}
+      .rk-pano .p.mine{background:var(--accent);box-shadow:0 0 0 4px var(--you);z-index:1}
+      .rk-pano .p.official{background:#2c9a75}
+      .rk-pano .p:is(:hover,:focus){z-index:2;transform:translateX(-50%) scale(1.35)}
+      .rk-pano output{position:absolute;transform:translateX(-50%);font:600 12px/1.5 var(--mono);color:var(--accent);white-space:nowrap;max-width:95%;overflow:hidden;text-overflow:ellipsis}
+      .rk-pano-ticks{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
+      .rail .head{font-size:13px}
+      #rank .matrix{padding:2px 16px;margin:16px 0 0}
+      #rank .matrix summary{padding-block:10px;font-size:14px}
+      .rk-filters{margin:24px 0 12px}
+      .rk-filters.toolbar .action{margin:0}
+      .rk-me .ico{width:20px;height:20px}
+      .rk-search{position:relative;margin-left:auto;flex:0 1 300px;min-width:0}
+      .rk-search input[type=search]{width:100%;min-height:38px;font-size:14px;padding:7px 10px 7px 34px}
+      .rk-search svg{position:absolute;left:10px;top:11px;color:var(--muted);width:16px;height:16px}
+      .rk-table th{position:sticky;top:0;z-index:1;font-size:12px;background:var(--paper);padding:10px 12px}
+      .rk-table td{padding:10px 12px}
+      .rk-table tr.mine td{background:var(--you)}
+      .rk-table tbody tr{cursor:pointer}
+      .rk-table tbody tr:hover td{background:var(--mw-hover,var(--soft))}
+      .rk-table .who{display:flex;align-items:center;gap:10px}
+      .rk-table .who small{margin-top:2px;font-size:12px}
+      .rk-table .who b{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .rk-table .score{font-weight:750;color:var(--ink)}
+      .rk-table .score small{font-weight:400}
+      .rk-foot{margin:12px 0;color:var(--muted);font-size:13px}
+      .rk-jump{position:fixed;inset:auto 18px 16px auto;z-index:7;box-shadow:0 4px 18px #0002}
+      #rank .rk-bot-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;padding:16px 0}
+      .rk-bot-head h1{font-size:clamp(24px,2.6cqw,32px);line-height:1.15;margin-bottom:8px}
+      .rk-bot-score{text-align:right}
+      .rk-bot-score b{display:block;font:800 40px/1 var(--mono)}
+      .rk-kv,.rk-grid2{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+      .rk-stat{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+      .rk-stat b{display:block;font:700 21px/1.4 var(--mono)}
+      .rk-grid2{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
+      .rk-grid2 .panel{margin:0;border:none}
+      .rk-grid2 svg{width:100%;overflow:visible}
+      .rk-vers,.rk-list{list-style:none;padding:0;margin:8px 0 0}
+      .rk-list>li,.rk-vers>li{padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
+      .rk-vers>li{display:flex;align-items:center;gap:12px}
+      .rk-vers>li:has([aria-pressed=true]){background:var(--you)}
+      .rk-vers button{color:var(--accent)}
+      #rank .rk-sheet,#rank .rk-techcard,#rank .rk-src,#rank .rk-talk{margin-top:16px}
+      .rk-opp{border-top:1px solid var(--line)}
+      .rk-opp summary{padding:12px 16px;color:var(--ink);font-weight:600}
+      .rk-opp summary span{float:right;font:13px/1.6 var(--mono)}
+      .rk-opp[open]{background:var(--soft)}
+      .rk-opp .text-link{margin:0 16px}
+      .rk-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;padding:12px 16px 16px}
+      .rk-cell{display:flex;align-items:center;gap:8px;padding:8px;min-width:0;background:var(--soft);border-radius:10px;
+        font:13px var(--mono);box-shadow:inset 0 0 0 1px var(--line)}
+      .rk-cell:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+      .rk-cell b{color:var(--ok)}.rk-cell small{font-size:12px}
+      .rk-src summary{color:var(--ink);font-weight:600}
+      .rk-src pre,.st-pane pre{white-space:pre-wrap;overflow:auto;font:13px/1.65 var(--mono)}
+      @container(max-width:900px){
+        .rk-board-top,.rk-grid2{grid-template-columns:1fr}.rk-cap{justify-self:start}
+        .rk-table :is(th,td){padding:10px 8px}
+      }
+      @container(max-width:720px){
+        #rank .rk-bot-head{grid-template-columns:auto 1fr;gap:10px}
+        .rk-bot-score{grid-column:1/-1;display:flex;align-items:center;gap:8px;text-align:left}
+        .rk-bot-score b{font-size:32px}.rk-kv{grid-template-columns:1fr 1fr}
+        .rk-me-row{display:grid;grid-template-columns:1fr}.rk-me{gap:8px}
+        .rk-filters{margin:16px 0 12px}.rk-search{flex:1 0 100%}
+        .rk-cells{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));padding:10px}
+        .rk-table :is(th,td){padding:9px 5px}.rk-table .who{gap:5px}
+        .rk-table .who .rk-av{width:28px;height:28px;font-size:12px}
+        .rk-table .score small{white-space:normal;font-size:11px;max-width:86px}
+        .rk-table .who small{font-size:11px}
+        .rk-table .who b{font-size:13px}.rk-table .who>span:last-child{min-width:0}
+        .rk-table .who .rk-badge{display:none}
+      }
+      .rk-m-top{margin:12px 0;justify-content:space-between}
+      .rk-m-top h1{font-size:clamp(20px,2cqw,26px)}
+      .rk-m{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+      .rk-m-side{display:flex;flex-direction:column;gap:12px;position:sticky;top:76px;min-width:0}
+      .rk-m-side .rk-list>li{padding:8px 14px;display:flex;align-items:center;gap:10px}
+      .rk-m-side .rk-list .plain,.rk-m-side .rk-list .name{font-size:14px}
+      .rk-m-side .rk-list .sp,.rk-m-side code{font:13px var(--mono)}
+      .rk-m-side .rk-list .place{color:var(--accent);font:700 13px var(--mono)}
+      .moments{max-height:220px;overflow:auto}
+      .moments .plain{display:flex;justify-content:space-between;width:100%;color:var(--accent);font-size:13px}
+      .rk-stepst{margin:8px 0;padding:0 6px;font-size:12px}
+      .rk-stepst :is(td,th){padding:6px 5px;min-width:0!important;text-align:right!important;white-space:nowrap;font-size:12px!important}
+      .rk-stepst :is(td,th):first-child{text-align:left!important;max-width:102px;overflow:hidden;text-overflow:ellipsis}
+      .rk-stage{aspect-ratio:16/9;position:relative;isolation:isolate;overflow:hidden;border-radius:14px;
+        background:radial-gradient(ellipse at 50% 20%,#283846,#141b23 78%);color:white}
+      .rk-stage>svg{display:block;width:100%;height:100%;position:absolute;inset:0;padding:32px 20px 18px}
+      .rk-stage-tag,.rk-stage time{position:absolute;top:12px;left:15px;color:#f7e9d9;font:600 13px var(--mono)}
+      .rk-stage time{left:auto;right:15px;color:#fff}
+      .stage{background:transparent;padding:0;color:var(--ink);margin:0;container-type:inline-size}
+      .stage .controls{padding:8px 2px;gap:6px;flex-wrap:nowrap}
+      .stage .controls button,.stage .controls a{padding:0 8px;border-radius:8px;min-width:32px;min-height:32px;
+        color:var(--ink);background:var(--paper);font-size:13px;line-height:1;border:1px solid var(--line)}
+      .stage .controls .rk-seg{padding:0;flex:none;gap:0;overflow:hidden;border-radius:9px;border:1px solid var(--line)}
+      .stage .controls .rk-seg button{border:0;border-radius:0;min-height:30px;font-weight:600}
+      .stage .controls button[aria-pressed=true]{background:var(--you);color:var(--accent)}
+      .rk-tl{position:relative;flex:1;min-width:64px;display:flex}
+      .rk-tl input[type=range]{width:100%;min-width:0;height:32px;margin:0;cursor:pointer;accent-color:var(--accent)}
+      .rk-tl i{position:absolute;bottom:0;width:2px;height:6px;background:var(--accent);pointer-events:none}
+      .rk-tlab{font:12px var(--mono);min-width:62px;text-align:center}
+      .stage .legend{gap:4px 8px;margin:4px 0 14px}
+      .stage .legend button{color:var(--ink);background:var(--paper);border:1px solid var(--line);font-size:12px}
+      .stage .legend button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+      .stage .legend b{background:#1b212b;border-radius:4px;padding:1px 5px}
+      .match-results{margin-top:18px}
+      .match-results h2{font-size:18px}
+      #rank .match-results :is(th,td){padding:10px;font-size:13px}
+      .rk-report{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(480px,95vw)}
+      .rk-report::backdrop{background:#101116ad}.rk-report canvas{width:100%;display:block;margin:12px auto}
+      @container(max-width:1000px){.rk-m{grid-template-columns:minmax(0,1fr)}.rk-m-side{position:static}}
+      @container(max-width:700px){
+        .stage .controls{flex-wrap:wrap}.rk-tl{flex-basis:calc(100% - 200px)}
+        .rk-stage time,.rk-stage-tag{font-size:11px;top:8px}
+        .stage .legend{gap:3px}.stage .legend button{padding:3px}
+        .rk-m-top .flex{gap:4px}
+        #rank .rk-m-top .btn{padding:6px;font-size:12px}
+      }
+      article.st-app,.rk-hdr+article.st-app{max-width:none;padding:0}
+      .rk-hdr.app .rk-hdr-in{max-width:none;padding-inline:14px;min-height:52px}
+      .st-app .st-body{display:grid;grid-template-columns:minmax(400px,var(--split,44%)) 6px minmax(0,1fr);
+        height:calc(100dvh - var(--studio-top,56px));min-height:560px}
+      .st-col{min-width:0;min-height:0;display:flex;flex-direction:column;font-size:14px}
+      .st-left,.st-tools{background:var(--paper)}
+      .st-tools{padding:8px 12px;border-bottom:1px solid var(--line);gap:7px;flex-wrap:nowrap}
+      .st-tools button,.st-seed button{min-height:32px;padding:4px 7px;white-space:nowrap;font-size:13px}
+      .st-file{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:13px var(--mono);color:var(--muted)}
+      .st-editor{flex:1;min-height:140px;display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:light-dark(#fffefa,#191916);overflow:hidden}
+      .st-editor .editor,.st-editor .gutter,.st-editor .syntax{display:block;width:100%;height:100%;min-height:0;padding:14px 10px;border:0;resize:none;tab-size:4;
+        background:transparent;font:14px/1.6 var(--mono);outline:none;white-space:pre;border-radius:0}
+      .st-editor .gutter{margin:0;text-align:right;color:var(--muted);user-select:none;overflow:hidden;border-right:1px solid var(--line)}
+      .st-editor :is(.editor,.syntax){grid-area:1/2;letter-spacing:normal;font-variant-ligatures:none;overflow-wrap:normal}
+      .st-editor .syntax{margin:0;overflow:hidden;pointer-events:none;user-select:none;padding-bottom:32px;padding-right:32px}
+      .st-editor .editor{z-index:1;color:transparent;caret-color:var(--ink);overflow:auto}
+      .st-editor .editor::selection{background:#709ce566;color:transparent}
+      .syntax .kw{color:light-dark(#8a2677,#dda2ff)}.syntax .literal{color:light-dark(#08644d,#91d7a3)}
+      .syntax .num{color:light-dark(#90510e,#f9b469)}.syntax .comment{color:var(--muted)}
+      @media(forced-colors:active){.st-editor .syntax{display:none}.st-editor .editor{color:CanvasText}}
+      .st-meter{border-block:1px solid var(--line);padding:8px 12px;color:var(--muted);font:12px var(--mono)}
+      .st-meter meter{accent-color:var(--accent);height:9px;max-width:80px}
+      .st-actions{padding:12px;display:grid;gap:10px;container-type:inline-size;max-height:50%;overflow:auto}
+      .st-try,.st-submit{display:grid;gap:8px;grid-template-columns:1.5fr 1fr 1fr auto;align-items:end}
+      .st-submit{grid-template-columns:1fr 1.4fr auto;padding-top:10px;border-top:1px dashed var(--line)}
+      .st-actions :is(input,select),.st-tools select{font:inherit;min-width:0;width:100%;padding:6px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;height:36px}
+      .st-tools select{max-width:100px}
+      .st-seed{display:flex;gap:2px}
+      .st-actions label{min-width:0;font-size:13px;display:grid;gap:4px}
+      .st-actions button{min-height:36px;font-size:13px;white-space:nowrap}
+      .st-actions :is(p,small){font-size:12px;line-height:1.6;color:var(--muted)}
+      .st-split{cursor:col-resize;position:relative;touch-action:none}
+      .st-split:after{content:"";position:absolute;inset:0 2px;background:var(--line)}
+      .st-split:is(:hover,:focus):after{background:var(--accent)}
+      .st-right{padding:12px 14px 16px;overflow:auto;scrollbar-gutter:stable;display:block}
+      .st-pane,.st-tabs{margin-top:10px}
+      .st-pane .rk-card{padding:14px 16px}
+      .st-pane a{display:block;margin-top:6px}
+      .st-result:not(:empty){padding:8px 12px;background:var(--soft);border-radius:10px}
+      .st-tabs .rk-seg{display:flex}
+      .st-mdock,.st-mtabs{display:none}
+      @container(max-width:640px){
+        .st-try{grid-template-columns:1.5fr 1fr 1fr}
+        .st-try>button{grid-column:1/-1}
+        .st-submit{grid-template-columns:1fr 1fr}
+        .st-submit>button{grid-column:1/-1}
+      }
+      @container aif1 (max-width:900px){
+        .st-app .st-body{height:auto;min-height:0;display:block;padding-bottom:80px}
+        .st-mtabs{display:flex;background:var(--paper);padding:8px 12px;border-bottom:1px solid var(--line)}
+        .st-mdock{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:9;gap:8px;
+          padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}
+        .st-mdock button{flex:1}
+        .st-split,.st-actions :is(.st-try,.st-submit)>button{display:none}
+        .st-left .st-editor{flex:none;height:52dvh;min-height:280px}
+        .st-right{overflow:visible;padding:12px}
+        .st-body[data-pane=code] .st-right,.st-body:not([data-pane=code]) .st-left,
+        .st-body[data-pane=stage] .st-tabs,.st-body[data-pane=diag] .st-stagewrap{display:none}
+        .st-actions{max-height:none}.st-tools{gap:4px;padding:6px}
+        .st-tools button{padding:4px}.st-tools select{max-width:80px}
+        .st-tools .st-file{display:none}
       }
     </style>
     <article lang="zh-CN">
@@ -347,6 +556,7 @@
     ['forum','forum','讨论','讨论'], ['guide','guide','新手指引','指引']
   ]
   const signs = {
+    search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6',
     board:'M7 4h10v5a5 5 0 0 1-10 0z M7 6H3q0 6 5 6m9-6h4q0 6-5 6m-4 2v6m-5 0h10',
     studio:'m8 6-6 6 6 6m8-12 6 6-6 6',
     me:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0M4 21a8 8 0 0 1 16 0',
@@ -540,36 +750,276 @@
       right.append(login)
     }
     inner.append(logo,games,nav,right)
+    if (view === 'studio') header.classList.add('app')
     header.append(inner)
     return header
   }
 
-  function showStudio(section, data, state, go) {
-    const head = node('div',null,'head')
-    head.append(node('h1','写 Bot'),go('guide','','新手指引','text-link'))
-    const code = node('textarea',null,'editor')
-    code.setAttribute('aria-label','Python 车手代码')
-    code.spellcheck = false
-    code.value = state.draft ?? data.starter ?? [
+  function colorCode(target,source,lang) {
+    const fragment = document.createDocumentFragment()
+    const tokens = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#.*|\/\/.*|\b(?:as|def|class|int|double|bool|string|auto|using|const|namespace|void|for|in|if|not|else|while|import|return|break|continue|from|print|and|or)\b|\b\d+(?:\.\d+)?/g
+    let offset = 0
+    for (const {0:value,index} of source.matchAll(tokens)) {
+      fragment.append(source.slice(offset,index))
+      const cls = /^["']/.test(value) ? 'literal' : /^\d/.test(value) ? 'num' :
+        value.startsWith(lang==='cpp'?'//':'#') ? 'comment' : 'kw'
+      fragment.append(node('span',value,cls))
+      offset=index+value.length
+    }
+    fragment.append(source.slice(offset)+'\n')
+    target.replaceChildren(fragment)
+  }
+
+  function showStudio(section,ctx,state,go,signal,services) {
+    const {data,races,teams} = ctx
+    const myId = myTeam(data,ctx.board)
+    const key = 'aif1.studio.'+(data.me?.user?.id ?? (myId || 'guest'))
+    const params = new URLSearchParams(location.hash.slice(1))
+    const repeat = state.rematch || params.get('rematch')
+    const previous = races.get(repeat)
+    delete state.rematch
+    const python = data.starter ?? [
       'import json, sys','','for line in sys.stdin:',
       '    obs = json.loads(line)','    car = obs["car"]',
       '    speed = min(obs["limits"]) * 0.85',
       '    pit = []','    if "total_laps" in obs:',
       '        speed = min(speed, car["traffic_speed"])',
-      '        pit = [3 if not obs["turn"] else 2 if not car["stops"] and car["lap"] > obs["total_laps"] / 2 else 0]',
+      '        stop = car["lap"] > obs["total_laps"] / 2',
+      '        order = 2 if stop and not car["stops"] else 0',
+      '        pit = [order if obs["turn"] else 3]',
       '    print(speed, car["left"], 0, *pit, flush=True)',''
     ].join('\n')
-    code.oninput = () => { state.draft = code.value }
-    const actions = node('div',null,'head')
-    actions.append(node('small','Python · 本页草稿，刷新前请下载'),button('下载 driver.py',() => {
-      const a = node('a')
-      a.href = URL.createObjectURL(new Blob([code.value],{type:'text/plain'}))
-      a.download = 'driver.py'
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href),1000)
-    }))
-    link(actions,'去提交',data.links?.submit,'action primary')
-    section.append(head,actions,code)
+    const templates = {python,...data.templates}
+    let saved = {}
+    try { saved = JSON.parse(localStorage.getItem(key)) || {} } catch {}
+    const form = state.form ??= {drafts:{},lang:'python',...saved}
+    if (!Object.hasOwn(templates,form.lang)) form.lang='python'
+    if (!form.drafts || typeof form.drafts !== 'object') form.drafts={}
+    const body = node('div',null,'st-body')
+    const left = node('section',null,'st-col st-left')
+    const right = node('section',null,'st-col st-right')
+    const split = node('div',null,'st-split')
+    split.tabIndex=0
+    split.setAttribute('role','separator')
+    split.setAttribute('aria-orientation','vertical')
+    split.setAttribute('aria-label','调整编辑器宽度')
+    const resize = pct => {
+      form.split = Math.min(62,Math.max(30,pct))
+      body.style.setProperty('--split',form.split+'%')
+      split.setAttribute('aria-valuenow',Math.round(form.split))
+    }
+    resize(Number(form.split)||44)
+    split.onpointerdown = e => split.setPointerCapture(e.pointerId)
+    split.onpointermove = e => {
+      if (split.hasPointerCapture(e.pointerId)) resize(100*(e.clientX-body.getBoundingClientRect().left)/body.clientWidth)
+    }
+    split.onpointerup = () => persist()
+    split.onkeydown = e => {
+      if (['ArrowLeft','ArrowRight'].includes(e.key)) {
+        e.preventDefault()
+        resize(form.split+(e.key==='ArrowLeft'?-2:2))
+        persist()
+      }
+    }
+    function select(title,options,initial) {
+      const el = node('select')
+      el.setAttribute('aria-label',title)
+      for (const [value,label] of options) el.add(new Option(label,value))
+      if (options.some(([v])=>v===initial)) el.value = initial
+      return el
+    }
+    function input(title,value,limit) {
+      const el = node('input')
+      el.setAttribute('aria-label',title)
+      el.placeholder = title
+      el.maxLength = limit
+      el.value = value || ''
+      return el
+    }
+    const langs = select('语言',Object.keys(templates).map(k=>[k,k==='python'?'Python':k==='cpp'?'C++':k]),form.lang)
+    const filename = node('span',null,'st-file')
+    const code = node('textarea',null,'editor')
+    code.setAttribute('aria-label','车手代码')
+    code.spellcheck=false
+    code.wrap='off'
+    const gutter = node('pre',null,'gutter')
+    gutter.setAttribute('aria-hidden','true')
+    const syntax = node('pre',null,'syntax')
+    syntax.setAttribute('aria-hidden','true')
+    code.onscroll = () => {
+      gutter.scrollTop=syntax.scrollTop=code.scrollTop
+      syntax.scrollLeft=code.scrollLeft
+    }
+    const count = node('span')
+    const meter = node('meter')
+    meter.max = data.sourceLimit || 1
+    meter.hidden = !data.sourceLimit
+    const draft = node('span',null,'sp')
+    function persist() {
+      try {localStorage.setItem(key,JSON.stringify(form));draft.textContent='本机草稿已保存'}
+      catch {draft.textContent='草稿仅保留在当前页面'}
+    }
+    function refresh() {
+      const size = Array.from(code.value).length
+      count.textContent = size+' 字符'+(data.sourceLimit?' / '+data.sourceLimit:'')
+      meter.value = size
+      gutter.textContent = code.value.split('\n').map((_,i)=>i+1).join('\n')
+      colorCode(syntax,code.value,form.lang)
+      code.onscroll()
+    }
+    code.oninput = () => {form.drafts[form.lang]=code.value;refresh();persist()}
+    function loadCode() {
+      code.value = form.drafts[form.lang] ?? templates[form.lang]
+      filename.textContent = form.lang==='cpp' ? 'driver.cpp' : 'driver.py'
+      refresh()
+    }
+    langs.onchange = () => {form.lang=langs.value;loadCode();persist()}
+    loadCode()
+    const open = node('input')
+    open.type='file'
+    open.accept='.py,.cpp,.cc,.cxx,.txt'
+    open.hidden=true
+    open.onchange = async () => {
+      const file = open.files[0]
+      if (!file) return
+      const text = await file.text()
+      open.value=''
+      if (code.value !== templates[form.lang] && !window.confirm('用选中的文件替换当前草稿？')) return
+      if (/\.(cpp|cc|cxx)$/i.test(file.name) && templates.cpp) langs.value='cpp'
+      if (/\.py$/i.test(file.name)) langs.value='python'
+      langs.onchange()
+      code.value=text
+      code.oninput()
+    }
+    const save = () => download(filename.textContent,new Blob([code.value],{type:'text/plain'}))
+    const tools = wrap('div','st-tools',langs,filename,node('span',null,'sp'),
+      button('打开',()=>open.click()),button('下载',save),button('模板',()=>{
+        if (code.value !== templates[form.lang] && window.confirm('用起始模板替换当前草稿？')) {
+          code.value=templates[form.lang];code.oninput()
+        }
+      }),open)
+    const stagewrap = node('div',null,'st-stagewrap')
+    const result = node('div',null,'st-result')
+    result.setAttribute('aria-live','polite')
+    const pane = node('div',null,'st-pane')
+    let control,playback,diag = '',stderr = ''
+    function show(event,layout,caption) {
+      playback?.abort()
+      playback = new AbortController()
+      stagewrap.replaceChildren()
+      control = event?.playback && stage(stagewrap,layout,event.playback,playback.signal,caption,[],event.replayUrl)
+      if (!control) stagewrap.append(wrap('div','rk-stage',node('span','试跑后在此查看回放','rk-stage-tag')))
+    }
+    signal.addEventListener('abort',()=>playback?.abort(),{once:true})
+    const recent = [...races].reverse()
+    const demo = previous || recent.find(([,e])=>e.playback)?.[1]
+    const opponents = [...teams.values()].filter(t=>t.id!==myId)
+    const defaultOpp = previous?.cars.find(c=>carId(c)!==myId)
+    const opp = select('试跑对手',[['','自动匹配'],...opponents.map(t=>[t.id,t.name])],defaultOpp ? carId(defaultOpp) : form.opponent)
+    const track = select('赛道',Object.entries(data.tracks || tracks).filter(([id])=>id!=='baku'),previous?.track || form.track || demo?.track)
+    const seed = input('随机',String(previous?.playback?.seed ?? form.seed ?? ''),12)
+    seed.inputMode='numeric'
+    const dice = button('⚄',()=>{seed.value=Math.floor(Math.random()*2147483647);seed.oninput()})
+    dice.title='随机种子'
+    const name = input('Bot 名字',form.name ?? teams.get(myId)?.name,40)
+    const note = input('版本备注（可选）',form.note,120)
+    for (const [k,field] of Object.entries({opponent:opp,track,seed,name,note})) {
+      field.oninput = () => { form[k]=field.value;persist() }
+    }
+    show(demo,data.layouts?.[demo?.track],'存档回放 · '+trackName(demo?.track || ''))
+    let tab = 'diag'
+    function diagnostics(next) {
+      tab=next
+      const content = node('div',null,'rk-card')
+      pane.replaceChildren(content)
+      if (tab==='matches') {
+        if (!recent.length) content.append(node('p','暂无最近对局。'))
+        for (const [id,race] of recent.slice(0,20)) content.append(go('match',id,raceTitle(id,race),'text-link'))
+      } else if (tab==='api') {
+        content.append(node('b','本地试跑'),node('pre','python -X utf8 tracks/race.py --track '+track.value+' '+filename.textContent+' tracks/drivers/reserve.py'))
+        link(content,'管理 API Token',data.links?.tokens,'text-link')
+        content.append(go('guide','','新手指引','text-link'))
+      } else if (tab==='log') {
+        content.append(node('pre',stderr || '暂无私密 stderr。'))
+        if (stderr) content.append(copyButton('复制日志',stderr))
+      } else {
+        content.append(node('b','编译与体检'),node('pre',diag || (previous ? '已带入对局 #'+repeat+' 的试跑条件。' :
+          services.run ? '按 Ctrl + Enter 试跑当前代码。' : '离线预览显示存档。下载车手文件后，可用 CLI 试跑当前代码。')))
+      }
+    }
+    const tabs = segments('诊断内容',[['diag','编译与体检'],['log','私密 stderr'],['matches','最近对局'],['api','API Token & CLI']],tab,diagnostics)
+    diagnostics(tab)
+    const mobile = segments('工作区',[['code','代码'],['stage','舞台'],['diag','诊断']],'code',next=>{
+      body.dataset.pane=next
+      if (next!=='stage') control?.pause()
+    })
+    body.dataset.pane='code'
+    function switchPane(next) {
+      tabs.firstChild.click()
+      if (mobile.getClientRects().length) mobile.children[next==='stage'?1:2].click()
+    }
+    const runBtn = button('试跑一局',()=>request('run'))
+    const submitBtn = button('提交排位',()=>request('submit'),'primary')
+    runBtn.title='Ctrl + Enter'
+    submitBtn.title='Ctrl + Shift + Enter'
+    const dock = wrap('div','st-mdock',button('试跑一局',()=>runBtn.click()),button('提交排位',()=>submitBtn.click(),'primary'))
+    async function request(action) {
+      if (runBtn.disabled) return
+      stderr=''
+      const submit = action==='submit'
+      if (!code.value.trim() || (data.sourceLimit && Array.from(code.value).length>data.sourceLimit)) {
+        diag='请检查代码是否为空或超过字符上限。';switchPane('diag');return
+      }
+      if (!submit && seed.value && !/^\d+$/.test(seed.value)) {diag='种子需要填写非负整数。';switchPane('diag');return}
+      if (data.me===null || typeof services[action]!=='function') {
+        diag=data.me===null?'请先登录。':submit?'当前未连接排位提交服务，代码未发送。':'当前未连接试跑服务。可在 API Token & CLI 中查看本地试跑命令。'
+        switchPane('diag')
+        link(pane.firstChild,'去登录',data.me===null && data.links?.login,'text-link')
+        if (submit) link(pane.firstChild,'前往提交页',data.links?.submit,'text-link')
+        return
+      }
+      if (submit && !name.value.trim()) {diag='请填写 Bot 名字。';switchPane('diag');return}
+      if (submit && !window.confirm('将当前代码提交到排位赛？')) return
+      const payload = {source:code.value,language:form.lang,name:name.value,note:note.value,
+        opponent:opp.value,track:track.value,seed:seed.value ? Number(seed.value) : null}
+      if (!submit && previous) payload.rematch=repeat
+      runBtn.disabled=submitBtn.disabled=true
+      diag=submit?'正在提交…':'正在试跑…'
+      tabs.firstChild.click()
+      try {
+        const response=await services[action](payload,{signal})
+        if (signal.aborted) return
+        diag=response.message || (submit?'站方已返回提交结果。':'试跑结束。')
+        stderr=response.stderr || ''
+        result.textContent=diag
+        if (!submit) {
+          show(response.event,response.layout || data.layouts?.[payload.track],'试跑 · '+trackName(payload.track))
+          if (!control) diag+=' 未收到可播放的轨迹。'
+        }
+        switchPane(!submit && control?'stage':'diag')
+      } catch (err) {
+        if (!signal.aborted) {diag=err.message;switchPane('diag')}
+      } finally {runBtn.disabled=submitBtn.disabled=false}
+    }
+    code.onkeydown = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key==='Enter') {e.preventDefault();request(e.shiftKey?'submit':'run')}
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s') {e.preventDefault();save()}
+      if (e.key==='Tab' && !e.shiftKey) {e.preventDefault();code.setRangeText('    ',code.selectionStart,code.selectionEnd,'end');code.oninput()}
+    }
+    const actions = wrap('div','st-actions',
+      wrap('div','st-row st-try',wrap('label','','试跑对手',opp),wrap('label','','赛道',track),
+        wrap('label','','种子',wrap('span','st-seed',seed,dice)),runBtn),
+      wrap('div','st-submit',name,note,submitBtn))
+    if (data.me===null) {
+      const login=wrap('div','flex',node('b','试跑和提交需要登录'))
+      link(login,'登录',data.links?.login,'action btn primary')
+      actions.prepend(login)
+    }
+    actions.append(node('small',services.submit?'通过体检后，站方会更新出战版本。':'本机草稿 · 尚未连接站方提交服务'))
+    left.append(tools,wrap('div','st-editor',gutter,syntax,code),wrap('div','st-meter',count,meter,draft),actions)
+    right.append(stagewrap,result,wrap('div','st-tabs',tabs,pane))
+    body.append(left,split,right)
+    section.append(wrap('div','st-mtabs',mobile),body,dock)
   }
 
   function showGuide(section,data,go) {
@@ -697,35 +1147,103 @@
       races.set(id, event)
       for (const car of event.cars) {
         const team = teams.get(carId(car))
-        if (team) team.history.push({id,event,car})
+        if (team) {
+          team.history.push({id,event,car})
+          const replay = event.playback
+          const seat = replay?.names?.indexOf(car.team)
+          const timing = replay?.timings?.[seat]
+          if (timing && isCurrent(team.e,car)) {
+            if (Number.isFinite(timing.p99_ms)) team.peakP99 = Math.max(team.peakP99 ?? 0,timing.p99_ms)
+            if (Number.isFinite(timing.max_ms)) team.peakStep = Math.max(team.peakStep ?? 0,timing.max_ms)
+          }
+        }
       }
     }
     return {data, board, teams, races, local:Array.isArray(board.standings)}
   }
 
-  function distribution(items, go, mine) {
-    const box = node('div',null,'rail')
-    const head = node('div',null,'head')
-    const info = node('small')
-    head.append(node('h3','全景实力尺'),info)
-    const rail = node('div',null,'rail-line')
-    const axis = node('div',null,'rail-label')
-    const scores = items.map(t => t.e.rating)
-    const min = Math.floor(Math.min(...scores)/50)*50
-    const max = Math.max(min+50,Math.ceil(Math.max(...scores)/50)*50)
-    axis.append(node('span',min),node('span',max))
+  function wrap(tag,cls,...children) {
+    const el = node(tag,null,cls)
+    el.append(...children)
+    return el
+  }
+
+  function card(title,extra,cls='') {
+    const head = wrap('div','rk-card-h',node('h2',title))
+    if (extra) { extra.classList.add('sp'); head.append(extra) }
+    return wrap('section','rk-card '+cls,head)
+  }
+
+  function badge(text,mine=false) {return node('span',text,'rk-badge'+(mine?' mine':''))}
+  function avatar(name) {
+    return node('span',name.split(/[-_ ]+/).map(s=>s[0]).join('').slice(0,2).toUpperCase(),'rk-av')
+  }
+
+  function segments(title,options,selected,onChange) {
+    const row = node('div',null,'rk-seg')
+    row.setAttribute('aria-label',title)
+    row.setAttribute('role','group')
+    for (const [key,label] of options) {
+      const btn = button(label,() => {
+        for (const other of row.children) other.setAttribute('aria-pressed',String(btn === other))
+        onChange(key)
+      })
+      btn.setAttribute('aria-pressed',String(key === selected))
+      row.append(btn)
+    }
+    return row
+  }
+
+  function distribution(items,go,mine) {
+    const box = node('div',null,'rail rk-card rk-panorama')
+    const legend = wrap('small','flex',node('span','○ 玩家'),node('span','● 我','text-link'))
+    if (items.some(t => t.e.is_official)) legend.prepend(node('span','● 官方 AI'))
+    const rail = node('div',null,'rk-pano')
+    const tip = node('output')
+    rail.append(node('div',null,'axis'),tip)
+    const values = items.map(t => t.e.rating)
+    const step = Math.max(50,Math.ceil((Math.max(...values)-Math.min(...values))/300)*50)
+    const low = Math.floor(Math.min(...values)/step)*step
+    const high = Math.max(low+step,Math.ceil(Math.max(...values)/step)*step)
+    let focus
     for (const {e,id,name} of items) {
-      const dot = go('bot',id,'',id === mine ? 'mine' : '')
-      dot.style.left = ((e.rating-min)/(max-min)*100)+'%'
-      dot.title = name + ' · ' + e.rating.toFixed(2)
+      const dot = go('bot',id,'','p'+(id === mine ? ' mine' : e.is_official ? ' official' : ''))
+      const pct = (e.rating-low)/(high-low)*100
+      dot.style.left = pct+'%'
+      dot.title = name+' · '+e.rating.toFixed(2)
       dot.setAttribute('aria-label',dot.title)
-      dot.onfocus = dot.onmouseenter = () => { info.textContent = dot.title }
+      dot.onfocus = dot.onmouseenter = () => {
+        tip.textContent = dot.title
+        tip.style.left = 'clamp(min(110px,50%), '+pct+'%, max(50%,100% - 110px))'
+      }
+      if (id === mine || !focus) focus = dot
       rail.append(dot)
     }
-    const leader = items[0]
-    info.textContent = leader.name + ' · ' + leader.e.rating.toFixed(2)
-    box.append(head,rail,axis)
+    focus?.onfocus()
+    const axis = node('div',null,'rk-pano-ticks')
+    for (let i=low;i<=high;i+=step) axis.append(node('span',i))
+    box.append(wrap('div','head',node('h3','全景实力尺'),legend),rail,axis)
     return box
+  }
+
+  function meRow(ctx,go,mine) {
+    const {data,teams} = ctx
+    const row = node('div',null,'rk-me-row')
+    const info = node('div',null,'rk-me rk-card')
+    const team = teams.get(mine)
+    if (team) {
+      const {e,name} = team
+      info.append(avatar(name),wrap('div','',node('b',name),node('small',
+        ['第 '+(e.rank ?? '—')+' 名',version(e)!=null && 'v'+version(e),(e.races ?? e.games_played ?? 0)+' 场'].filter(Boolean).join(' · '))),
+        node('strong',e.rating.toFixed(2)+' 分'),go('bot','me','我的 Bot','action btn sp'))
+    } else {
+      info.append(icon('me'),node('b',data.me ? '还没有提交过 Bot' : '登录后查看自己的排位进度'))
+      link(info,'登录',data.links?.login,'action btn sp')
+    }
+    const write = go('studio','','去写 Bot','action primary')
+    write.prepend(icon('studio'))
+    row.append(info,write)
+    return row
   }
 
   function comparison(a,b) {
@@ -763,29 +1281,31 @@
     parent.append(details)
   }
 
-  function showBoard(section, ctx, state, go, hasHeader) {
+  function showBoard(section, ctx, state, go, signal) {
     const {board,teams,races,local,data} = ctx
     const items = [...teams.values()]
     const top = node('div')
-    const nav = section.querySelector('nav')
-    if (hasHeader) nav.remove()
-    const links = data.links || {}
+    const head = section.querySelector('.head')
+    head.className = 'rk-board-top'
+    const h1 = head.querySelector('h1')
+    h1.className = 'rk-h1'
+    head.replaceChildren(wrap('div','',h1,node('p',data.lead || '编写 AI 车手，和其他车队同场发车。点击车队查看版本、交手记录和每场复盘。','rk-lead')))
+    if (data.status) head.append(node('span',data.status,'rk-cap'))
     const mine = myTeam(data,board)
-    link(nav,'写 Bot',links.studio || links.submit,'action primary')
-    if (mine || Object.hasOwn(data,'me')) nav.append(go('bot','me','我的 Bot','action'))
-    link(nav,'讨论',links.forum)
-    link(nav,'新手指引',links.guide)
-    if (data.status) top.append(node('p',data.status,'note'))
+    top.append(meRow(ctx,go,mine))
     if (items.length) top.append(distribution(items,go,mine))
     matrix(top,items.slice(0,10),races,go)
     const bar = section.querySelector('.toolbar')
     bar.before(top)
     bar.hidden = false
     const input = bar.querySelector('input')
+    bar.classList.add('rk-filters')
     input.value = state.query
+    const search = wrap('label','rk-search',icon('search'),input)
+    bar.append(search)
     if (races.size) {
       input.placeholder = '搜索车队、作者或场次 ID'
-      bar.append(go('races','','全部场次 · '+races.size,'action'))
+      bar.prepend(go('races','','全部场次 · '+races.size,'action'))
     }
     const rows = section.querySelector('#rows')
     const columns = [
@@ -800,7 +1320,13 @@
       if (board.peak_kmh) columns.push(['极速 km/h','optional',t => t.speed,kmh])
       columns.push(['赛道','optional',t => t.e.tracks && Object.keys(t.e.tracks).length])
     }
-    const more = button('加载更多',() => {state.limit += 50; draw()},'more')
+    const reported = items.some(t=>Number.isFinite(t.e.p99_step_ms))
+    const timingColumn = reported || items.some(t=>t.peakP99 != null)
+    if (timingColumn) {
+      columns.push([reported?'p99 单步':'单场最高 p99','optional',
+        t=>reported?t.e.p99_step_ms:t.peakP99, n=>Number.isFinite(n) ? n.toFixed(2)+' ms' : '—'])
+    }
+    const more = button('加载更多',() => {state.limit += 200; draw()},'more')
     rows.after(more)
     const author = e => [e.author_nick,e.github_login].filter(Boolean).join(' · ')
     function draw() {
@@ -819,13 +1345,21 @@
       more.hidden = hits.length <= state.limit
       const result = hits.slice(0,state.limit).map(t => {
         const {e,name,id} = t
-        const title = go('bot',id,name)
+        const title = go('bot',id,'','name who')
+        const who = wrap('span','',node('b',name))
+        if (id === mine) who.firstChild.append(badge('我',true))
+        else if (e.is_official) who.firstChild.append(badge('官方 AI'))
+        title.append(avatar(name),who)
         const info = [author(e),version(e) != null && 'v'+version(e),e.provisional && '定位中'].filter(Boolean).join(' · ')
-        if (info) title.append(node('small',info))
+        if (info) who.append(node('small',info))
         const score = node('span',e.rating.toFixed(2))
         if (Array.isArray(e.bootstrap_95)) score.append(node('small',e.bootstrap_95.join(' – ')))
-        else if (Number.isFinite(e.se)) score.append(node('small','± '+e.se))
-        return [e.rank,title,score,...columns.slice(3).map(([,,read,fmt]) => fmt ? fmt(read(t)) : read(t))]
+        else if (Number.isFinite(e.se)) score.append(node('small','± '+(1.96*e.se).toFixed(1)))
+        const row = [e.rank,title,score,...columns.slice(3).map(([,,read,fmt]) => fmt ? fmt(read(t)) : read(t))]
+        const max = e.max_step_ms ?? t.peakStep
+        if (timingColumn && Number.isFinite(max))
+          row[row.length-1] = wrap('span','',row.at(-1),node('small','最慢 '+max.toFixed(2)+' ms'))
+        return row
       })
       const grid = table(rows,'AIF1 排位总榜',columns,result)
       if (races.has(state.query.trim())) {
@@ -833,6 +1367,14 @@
         if (!grid) rows.querySelector('.box').remove()
       }
       if (!grid) return
+      grid.classList.add('rk-table')
+      for (const [i,tr] of Array.from(grid.tBodies[0].rows).entries()) {
+        const target = tr.querySelector('.who')
+        tr.classList.toggle('mine',hits[i].id === mine)
+        tr.onclick = ev => { if (!ev.target.closest('a,button') && !window.getSelection()?.toString()) target.click() }
+        tr.tabIndex = 0
+        tr.onkeydown = ev => { if (ev.key === 'Enter' && ev.target === tr) target.click() }
+      }
       for (const [i,th] of Array.from(grid.rows[0].cells).entries()) {
         const active = i === index
         if (active) th.setAttribute('aria-sort',state.desc ? 'descending' : 'ascending')
@@ -844,11 +1386,35 @@
         },'sort'))
       }
     }
-    input.oninput = () => {state.query = input.value; state.limit = 50; draw()}
+    input.oninput = () => {state.query = input.value; state.limit = 200; draw()}
     input.onkeydown = e => {
       if (e.key === 'Enter' && !e.isComposing && races.has(input.value.trim())) rows.querySelector('.action')?.click()
     }
     draw()
+    if (teams.has(mine)) {
+      const jump = button('回到我这行',() => {
+        state.query = input.value = ''
+        state.limit = items.length
+        draw()
+        rows.querySelector('tr.mine')?.scrollIntoView({block:'center'})
+      },'rk-jump')
+      jump.hidden = true
+      const observer = new IntersectionObserver(() => {
+        const me = rows.querySelector('tr.mine')
+        jump.hidden = !me || me.getBoundingClientRect().bottom > 60
+      },{rootMargin:'-60px 0px 0px 0px'})
+      const watch = () => {
+        observer.disconnect()
+        jump.hidden = true
+        const tr = rows.querySelector('tr.mine')
+        if (tr) observer.observe(tr)
+      }
+      const changes = new MutationObserver(watch)
+      changes.observe(rows,{childList:true})
+      signal.addEventListener('abort',() => {changes.disconnect();observer.disconnect()},{once:true})
+      section.append(jump)
+      watch()
+    }
     if (board.has_more) section.append(node('p','当前为部分榜单，排名、搜索和统计限于已载入的数据。','note'))
     if (local) {
       const details = node('details')
@@ -890,29 +1456,47 @@
     const points = series.filter(p => Number.isFinite(p.rating) && Number.isFinite(p.games_played))
       .sort((a,b) => a.games_played-b.games_played)
     if (points.length < 2) return
-    const box = node('div',null,'panel')
     const start = points[0], end = points.at(-1)
-    const head = node('div',null,'head')
-    head.append(node('h3','实力曲线'),node('small',start.rating.toFixed(2)+' → '+end.rating.toFixed(2)))
-    const ratings = points.map(p => p.rating)
-    const min = Math.min(...ratings)-1, max = Math.max(...ratings)+1
+    const tip = node('small',null,'sp')
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
-    svg.setAttribute('viewBox','0 0 600 80')
+    svg.setAttribute('viewBox','0 0 580 176')
     svg.setAttribute('role','img')
     svg.setAttribute('aria-label','实力分随已完成场次的变化')
-    const line = document.createElementNS(svg.namespaceURI,'polyline')
-    line.setAttribute('fill','none')
-    line.setAttribute('stroke','var(--accent)')
-    line.setAttribute('stroke-width','2')
-    line.setAttribute('points',points.map(p => [
-      2+596*(p.games_played-start.games_played)/Math.max(1,end.games_played-start.games_played),
-      4+72*(max-p.rating)/(max-min)
-    ]).join(' '))
-    svg.append(line)
-    const axis = node('div',null,'rail-label')
-    axis.append(node('span',start.games_played+' 场'),node('span',end.games_played+' 场'))
-    box.append(head,svg,axis)
-    parent.append(box)
+    const x = p => 56+504*(p.games_played-start.games_played)/Math.max(1,end.games_played-start.games_played)
+    const interval = p => Array.isArray(p.ci95) && p.ci95.length===2 && p.ci95.every(Number.isFinite) ? p.ci95 : [p.rating,p.rating]
+    const values = points.flatMap(p=>[p.rating,...interval(p)])
+    const lo = Math.floor((Math.min(...values)-1)/50)*50
+    const hi = Math.ceil((Math.max(...values)+1)/50)*50
+    const y = n => 145-130*(n-lo)/(hi-lo)
+    function shape(tag,attrs) {
+      const el = document.createElementNS(svg.namespaceURI,tag)
+      for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v)
+      svg.append(el)
+      return el
+    }
+    for(let i=0;i<=4;i++) {
+      const n=lo+(hi-lo)*i/4
+      shape('line',{x1:52,x2:566,y1:y(n),y2:y(n),stroke:'var(--line)'})
+      shape('text',{x:4,y:y(n)+4,fill:'var(--muted)','font-size':12}).textContent=Math.round(n)
+    }
+    const edge = (p,i)=>[x(p),y(interval(p)[i])]
+    const band = points.map(p=>edge(p,0)).concat([...points].reverse().map(p=>edge(p,1)))
+    shape('polygon',{points:band.join(' '),fill:'var(--accent)',opacity:.13})
+    shape('polyline',{points:points.map(p=>[x(p),y(p.rating)]).join(' '),fill:'none',stroke:'var(--accent)','stroke-width':2})
+    for(const p of [start,end]) shape('text',{x:x(p),y:168,'text-anchor':'middle',fill:'var(--muted)','font-size':12}).textContent=p.games_played+' 场'
+    const hover=shape('circle',{r:4,fill:'var(--accent)'})
+    function show(p) {
+      tip.textContent=p.games_played+' 场 · '+p.rating.toFixed(2)+(p.ci95?' · 95% 区间 '+interval(p).join(' – '):'')
+      hover.setAttribute('cx',x(p))
+      hover.setAttribute('cy',y(p.rating))
+    }
+    svg.onpointermove = ev=>{
+      const at=(ev.clientX-svg.getBoundingClientRect().left)*580/svg.clientWidth
+      show(points.reduce((a,b)=>Math.abs(x(a)-at)<Math.abs(x(b)-at)?a:b))
+    }
+    svg.onpointerleave=()=>show(end)
+    show(end)
+    parent.append(wrap('div','rk-card-h',node('h2','实力曲线'),tip),wrap('div','rk-card-b',svg))
   }
 
   function showTeam(section,ctx,go,id) {
@@ -920,20 +1504,16 @@
     if (!team) throw Error('当前榜单中没有这支车队。')
     const {name,e,history,rate,poles,speed} = team
     const mine = myTeam(ctx.data,ctx.board) === id
-    const box = node('div',null,'panel')
-    const head = node('div',null,'head')
-    head.append(node('h1',name))
     const links = ctx.data.links || {}
-    if (mine) {
-      if (links.studio || !links.submit) head.append(go('studio','','去写 Bot','action primary'))
-      else link(head,'去写 Bot',links.submit,'action primary')
-    }
     const active = version(e)
-    section.append(head,node('p',[mine && '我的 Bot',e.author_nick,active != null && '出战中 v'+active,
-      e.provisional && '定位中'].filter(Boolean).join(' · '),'note'),box)
-    box.append(facts([['总榜名次',e.rank && '#'+e.rank],['实力分',e.rating.toFixed(2)],['参赛场次',e.races ?? e.games_played]]))
-    if (ctx.local) box.append(facts([['杆位',poles],['完赛率',percent(rate)],['极速 km/h',kmh(speed)]]))
-    if (e.tracks) section.append(node('p',Object.entries(e.tracks).map(([k,v]) => trackName(k)+' × '+v).join('　'),'note'))
+    const meta = wrap('div','flex',badge(e.is_official?'官方 AI':'玩家'))
+    if (mine) meta.append(badge('我的 Bot',true))
+    if (e.author_nick) meta.append(node('small','作者 '+e.author_nick))
+    if (active != null) meta.append(node('small','出战中 v'+active))
+    if (e.provisional) meta.append(badge('定位中'))
+    const score = wrap('div','rk-bot-score',node('b',e.rating.toFixed(2)),
+      node('small',['实力分',e.bootstrap_95?.join(' – ') || (Number.isFinite(e.se) && '± '+(1.96*e.se).toFixed(1))].filter(Boolean).join(' · ')))
+    section.append(wrap('section','rk-bot-head',avatar(name),wrap('div','',node('h1',name),meta),score))
     const versions = new Map((e.versions || []).map(v => [v.version_no,v]))
     for (const n of [active,...history.map(h => h.car.version)]) {
       if (n != null && !versions.has(n)) versions.set(n,{version_no:n})
@@ -950,71 +1530,120 @@
       section.append(progress)
     }
     const all = [...ctx.teams.values()]
-    const start = Math.max(0,all.indexOf(team)-4)
+    const start = Math.max(0,Math.min(all.length-9,all.indexOf(team)-4))
+    section.append(distribution(all.slice(start,start+9),go,id))
+    const kv = node('div',null,'rk-kv')
+    for (const [title,value] of [['总榜名次',e.rank && '#'+e.rank],['计分场次',e.races ?? e.games_played],
+      ['完赛率',percent(rate)],['极速 km/h',kmh(speed)]]) {
+      kv.append(wrap('div','rk-stat',node('b',value ?? '—'),node('small',title)))
+    }
+    section.append(kv)
+    const technical = node('section',null,'rk-card rk-techcard')
+    section.append(technical)
     matrix(section,all.slice(start,start+9),ctx.races,go,'附近车队 · 直接交手矩阵')
-    const controls = node('div',null,'toolbar')
-    const content = node('section')
-    const details = node('div')
-    content.append(controls,details)
-    section.append(content)
-    let selected = active ?? numbers[0]
-    let byOpponent = false
+    const sheet = node('section',null,'rk-card rk-sheet')
+    const curve = node('section',null,'rk-card')
+    const versionsCard = card('版本历史',mine ? go('studio','','去 Studio 改','action btn') : null)
+    const list = node('ul',null,'rk-vers')
+    versionsCard.append(list)
+    section.append(sheet,wrap('div','rk-grid2',curve,versionsCard))
+    const src = node('section',null,'rk-card rk-src')
+    section.append(src)
+    const talk = card('讨论',null,'rk-talk')
+    const discussion = node('div',null,'rk-card-b')
+    link(discussion,'前往讨论区 ↗',links.forum || arena+'/rank/forum/','text-link')
+    talk.append(discussion)
+    section.append(talk)
+    let selected = active ?? numbers[0], byOpponent = history.length>60, oldOpponents = false
     function render() {
       const matches = history.filter(h => selected == null || h.car.version === selected).reverse()
-      details.replaceChildren()
-      for (const [i,btn] of [...controls.querySelectorAll('button')].entries())
-        btn.setAttribute('aria-pressed',numbers[i] === selected)
+      const label = selected == null ? '' : 'v'+selected+' · '
       const v = versions.get(selected)
-      if (v?.version_id != null)
-        ratingCurve(details,(e.rating_snapshots || []).filter(p => p.version_id === v.version_id))
-      if (!matches.length) {details.append(node('p','这个版本暂无关联场次。','note'));return}
-      const technical = node('div',null,'panel')
+      curve.replaceChildren()
+      if (v?.version_id != null) ratingCurve(curve,(e.rating_snapshots || []).filter(p => p.version_id === v.version_id))
+      if (!curve.childElementCount) curve.append(wrap('div','rk-card-h',node('h2',label+'实力曲线')),
+        node('div','暂无这一版的实力曲线记录。','empty'))
+      list.replaceChildren()
+      for (const n of numbers) {
+        const info = versions.get(n)
+        const pick = button('v'+n,() => { selected = n;oldOpponents = false;render() },'plain')
+        pick.setAttribute('aria-pressed',String(n === selected))
+        const li = wrap('li','',pick,badge(n === active ? '出战中' : info.state || '历史版'),
+          node('small',info.note || ''),node('span',(info.games_played ?? history.filter(h=>h.car.version===n).length)+' 场','sp'))
+        if (Number.isFinite(info.rating)) li.append(node('b',info.rating.toFixed(2)))
+        if (mine && n!==active && info.version_id && ['active','superseded'].includes(info.state) && ctx.restore) {
+          const restore = button('换回',async () => {
+            if (!confirm('将 v'+n+' 重新设为出战版本？')) return
+            restore.disabled = true
+            try {await ctx.restore(id,info.version_id)}
+            catch (error) {restore.disabled=false;restore.title=error.message;restore.textContent='换回失败，重试'}
+          },'btn')
+          li.append(restore)
+        }
+        li.onclick = ev => { if (!ev.target.closest('button')) pick.click() }
+        list.append(li)
+      }
+      src.replaceChildren()
+      if ((mine || e.is_official) && typeof v?.source === 'string') {
+        const fold = wrap('details','rk-card-b',node('summary',label+'源码'),copyButton('复制源码',v.source),node('pre',v.source))
+        src.append(fold)
+      } else src.append(node('div',mine ? '此版本未提供源码。' : '玩家源码仅作者可见。','rk-card-b muted'))
       const best = new Map()
       for (const {event,car} of matches) {
         const lap = car.best_lap ?? (car.status === 'OK' && !event.laps ? car.finish : null)
         if (hasTime(lap)) best.set(event.track,Math.min(lap,best.get(event.track) ?? Infinity))
       }
-      technical.append(node('h3','技术统计'),facts([
-        ['正赛冠军',matches.filter(h => h.car.place === 1).length],
-        ['平均进站',matches.every(h => Number.isFinite(h.car.stops)) ?
-          (matches.reduce((s,h) => s+h.car.stops,0)/matches.length).toFixed(1) : '—'],
-        ['杆位',matches.filter(h => h.car.grid === 1).length]
-      ]))
-      if (best.size) technical.append(node('p','各站最快正赛圈　'+[...best].map(([k,v]) =>
-        trackName(k)+' '+clock(v)).join('　'),'note'))
-      const title = node('div',null,'head')
-      title.append(node('h2','参赛记录'),button(byOpponent ? '按场次' : '按对手',() => {byOpponent = !byOpponent; render()}))
-      const body = node('div')
-      details.append(technical,title,body)
+      const stats = node('div',null,'rk-card-b')
+      stats.append(facts([['正赛冠军',matches.filter(h=>h.car.place === 1).length],
+        ['平均进站',matches.length && matches.every(h=>Number.isFinite(h.car.stops)) ?
+          (matches.reduce((s,h)=>s+h.car.stops,0)/matches.length).toFixed(1) : '—'],
+        ['杆位',matches.length ? matches.filter(h=>h.car.grid===1).length : selected===active ? poles : null]]))
+      if (best.size) stats.append(node('p','各站最快正赛圈　'+[...best].map(([k,t])=>trackName(k)+' '+clock(t)).join('　'),'note'))
+      technical.replaceChildren(wrap('div','rk-card-h',node('h2','技术统计'),node('small',label+matches.length+' 场记录','sp')),stats)
+      const toggle = segments('查看对局',[['opp','按对手'],['time','按时间']],byOpponent?'opp':'time',choice=>{
+        byOpponent=choice==='opp';render()
+      })
+      toggle.classList.add('sp')
+      sheet.replaceChildren(wrap('div','rk-card-h',node('h2',label+'对局'),toggle))
+      if (!matches.length) {sheet.append(node('div','这个版本暂无关联场次。','empty'));return}
+      function chip(m,other) {
+        const target = go('match',m.id,'','rk-cell')
+        target.title = raceTitle(m.id,m.event)
+        target.append(node('b',m.car.place ? 'P'+m.car.place : m.car.status || '—'),
+          node('span','#'+m.id+' '+trackName(m.event.track)),node('small',other ?
+            'v'+(other.version ?? '—')+' · '+['胜','平','负'][comparison(m.car,other)] : finishLabel(m.car),'sp'))
+        return target
+      }
       if (!byOpponent) {
-        table(body,'参赛记录',[['名次'],['比赛'],['版本','detail'],['排位用时','optional'],['发车位','detail'],['最终成绩']],
-          matches.map(({id,event,car}) => [car.place,go('match',id,raceTitle(id,event)),
-            car.version,hasTime(car.qualifying) ? clock(car.qualifying) : null,car.grid,finishLabel(car)]))
+        sheet.append(wrap('div','rk-cells',...matches.map(m=>chip(m))))
         return
       }
       const groups = new Map()
+      if (selected===active) {
+        const scope = segments('对手版本',[['current','直接交手（计分）'],['past','对旧版本（不计分）']],
+          oldOpponents?'past':'current',choice=>{oldOpponents=choice==='past';render()})
+        sheet.append(wrap('div','rk-card-b',scope))
+      }
       for (const m of matches) for (const other of m.event.cars) {
         const key = carId(other)
-        if (key === id) continue
+        if (key===id || (selected===active && Boolean(isCurrent(ctx.teams.get(key)?.e,other)) === oldOpponents)) continue
         if (!groups.has(key)) groups.set(key,[])
         groups.get(key).push({m,other})
       }
+      if (!groups.size) sheet.append(node('div','暂无该范围的交手记录。','empty'))
       for (const [key,duels] of groups) {
-        const fold = node('details')
+        const fold = node('details',null,'rk-opp')
         const record = [0,0,0]
         for (const {m,other} of duels) record[comparison(m.car,other)]++
         const opponent = ctx.teams.get(key)
-        fold.append(node('summary',(opponent?.name || key)+'　'+record.join(' / ')+'　胜 / 平 / 负'))
+        const summary = node('summary',opponent?.name || key)
+        summary.append(node('span',record.join(' / ')+' 胜 / 平 / 负'))
+        fold.append(summary)
         if (opponent) fold.append(go('bot',key,'查看对手档案','text-link'))
-        const list = node('div')
-        fold.append(list)
-        table(list,'交手记录',[['名次'],['比赛'],['对手版本'],['对手名次']],duels.map(({m,other}) =>
-          [m.car.place,go('match',m.id,raceTitle(m.id,m.event)),other.version,other.place]))
-        body.append(fold)
+        fold.append(wrap('div','rk-cells',...duels.map(({m,other})=>chip(m,other))))
+        sheet.append(fold)
       }
     }
-    if (numbers.length) controls.append(node('h2','版本历史'))
-    for (const n of numbers) controls.append(button('v'+n+(n === active ? ' · 出战中' : ''),() => {selected = n; render()}))
     render()
   }
 
@@ -1037,7 +1666,7 @@
       }))
   }
 
-  function stage(parent, layout, replay, signal) {
+  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], replayUrl) {
     const {frames,names} = replay
     if (!layout || !Array.isArray(frames) || frames.length < 2 || !names?.length) return
     const {path,length} = layout
@@ -1079,7 +1708,9 @@
       legend.append(label)
       return dot
     })
-    const controls = node('div',null,'controls')
+    const controls = node('div',null,'controls rk-transport')
+    const track = node('div',null,'rk-tl')
+    const step = node('span',null,'rk-tlab')
     const slider = node('input')
     slider.type = 'range'
     slider.setAttribute('aria-label','回放进度')
@@ -1087,33 +1718,66 @@
     slider.max = duration
     slider.step = .01
     const time = node('time')
-    const speed = node('select')
-    speed.setAttribute('aria-label','回放倍速')
-    for (const rate of [1,2,4,8,16,32]) speed.add(new Option(rate+'×',rate))
-    const play = button('播放',() => {
+    let rate = 1
+    const speed = segments('倍速',[.5,1,2,4,8,16].map(n=>[n,n+'×']),1,n=>{rate=n})
+    const play = button('▶',() => {
       if (raf) return pause()
       if (now >= duration) seek(0)
       last = performance.now()
-      play.textContent = '暂停'
+      play.textContent = 'Ⅱ'
+      play.setAttribute('aria-label','暂停')
       raf = requestAnimationFrame(tick)
     })
-    controls.append(play,time,slider,speed)
-    box.append(map,legend,controls)
+    const jump = t => {pause();seek(Math.min(duration,Math.max(0,t)))}
+    const move = direction => {
+      const frame = direction > 0 ? frames.find(f=>f[0]>now+.00001) : frames.findLast(f=>f[0]<now-.00001)
+      jump(frame ? frame[0] : direction > 0 ? duration : 0)
+    }
+    const prev = button('◀Ⅰ',()=>move(-1)), next = button('Ⅰ▶',()=>move(1))
+    for (const [btn,label] of [[play,'播放'],[prev,'后退一步'],[next,'前进一步']]) {
+      btn.title = label
+      btn.setAttribute('aria-label',label)
+    }
+    track.append(slider)
+    for (const m of moments) {
+      const marker = node('i')
+      marker.style.left = (100*m.time/duration)+'%'
+      track.append(marker)
+    }
+    controls.append(play,prev,next,track,step,speed)
+    link(controls,'3D',replayUrl)
+    const surface = wrap('div','rk-stage',map,node('span',title,'rk-stage-tag'),time)
+    surface.onclick = () => play.click()
+    box.append(surface,controls,legend)
+    box.tabIndex = 0
+    window.addEventListener('keydown',ev=>{
+      if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || !box.getClientRects().length) return
+      const el = ev.composedPath()[0]
+      if (box.getRootNode().querySelector('dialog[open]') || el.isContentEditable) return
+      if (!box.contains(el) && el.matches?.('textarea,input,select,button,a,summary')) return
+      if (ev.code==='Space' && el.matches?.('button,a')) return
+      if (ev.code==='Space') play.click()
+      else if (ev.key==='ArrowRight' || ev.key==='ArrowLeft') move(ev.key==='ArrowRight'?1:-1)
+      else return
+      ev.preventDefault()
+    },{signal})
     parent.append(box)
     let now = 0, last = 0, raf = 0
     function pause() {
       cancelAnimationFrame(raf)
       raf = 0
-      play.textContent = '播放'
+      play.textContent = '▶'
+      play.setAttribute('aria-label','播放')
     }
     function tick(t) {
-      seek(Math.min(duration,now+Math.max(0,t-last)*.001*Number(speed.value)))
+      seek(Math.min(duration,now+Math.max(0,t-last)*.001*rate))
       last = t
       if (now >= duration) pause()
       else raf = requestAnimationFrame(tick)
     }
     function seek(t) {
       now = t
+      step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
       slider.value = t
       time.textContent = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
       let lo = 0, hi = frames.length-1
@@ -1135,19 +1799,120 @@
     slider.oninput = () => {pause();seek(Number(slider.value))}
     signal.addEventListener('abort',pause,{once:true})
     seek(0)
+    return {jump,pause}
   }
 
-  function showMatch(section,ctx,go,id,signal) {
+  function copyButton(label,value) {
+    const btn = button(label,async () => {
+      try { await navigator.clipboard.writeText(value);btn.textContent = '已复制' }
+      catch { window.prompt('请手动复制',value) }
+      setTimeout(()=>{btn.textContent=label},1500)
+    },'btn')
+    return btn
+  }
+
+  function download(name,blob) {
+    const a = node('a')
+    a.download = name
+    a.href = URL.createObjectURL(blob)
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  }
+
+  function report(section,id,event,cars) {
+    const dialog = node('dialog',null,'rk-report')
+    const canvas = node('canvas')
+    canvas.width = 1000
+    canvas.height = 300+cars.length*86
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#1d1c19'
+    g.fillRect(0,0,canvas.width,canvas.height)
+    function draw(text,x,y,color,size,width=850) {
+      g.fillStyle = color
+      g.font = 'bold '+size+'px system-ui'
+      g.fillText(text,x,y,width)
+    }
+    draw('AIF1   /   排位赛',58,80,'#f0915f',38)
+    draw(raceTitle(id,event),58,160,'#fffefa',50)
+    cars.forEach((car,i) => {
+      const y=248+i*86
+      draw(car.place?'P'+car.place:'—',58,y,'#f0915f',32)
+      draw(car.team,166,y,'#fffefa',34,490)
+      draw(finishLabel(car),690,y,'#ece9e1',34,260)
+    })
+    draw('AI 算法对抗大赛     ·     AIF1',58,canvas.height-42,'#aaa498',24)
+    dialog.append(node('h2','导出战报图'),canvas,wrap('div','flex',button('关闭',()=>dialog.close()),
+      button('下载 PNG',()=>canvas.toBlob(blob=>{if (blob) download('AIF1-'+id+'.png',blob)}),'primary')))
+    section.append(dialog)
+    dialog.onclose=()=>dialog.remove()
+    dialog.showModal()
+  }
+
+  function showMatch(section,ctx,go,id,signal,state) {
     const event = ctx.races.get(id)
     if (!event) throw Error('当前赛历中没有这场比赛。')
-    const head = node('div',null,'head')
-    head.append(node('h1',raceTitle(id,event)))
-    link(head,'打开 3D 回放',event.replayUrl,'action primary')
-    section.append(head)
-    if (event.playback) stage(section,ctx.data.layouts?.[event.track],event.playback,signal)
-    const body = node('div')
-    section.append(node('h2','正赛成绩'),body)
     const cars = [...event.cars].sort((a,b) => (a.place || Infinity)-(b.place || Infinity))
+    const actions = wrap('div','flex',copyButton('复制对局号',id),copyButton('复制链接',location.href),
+      button('导出战报图',()=>report(section,id,event,cars),'btn primary'))
+    section.append(wrap('div','rk-m-top',node('h1',raceTitle(id,event)),actions))
+    const left = node('div',null,'stagecol')
+    const side = node('aside',null,'rk-m-side')
+    section.append(wrap('div','rk-m',left,side))
+    const replay = event.playback
+    const layout = ctx.data.layouts?.[event.track]
+    const moments = [{time:0,label:'发车'},...(replay?.moments || [])]
+    const duration = replay?.frames.at(-1)?.[0] || 0
+    for (const c of cars) if (c.place === 1 && hasTime(c.finish)) {
+      moments.push({time:Math.min(duration,c.finish),label:c.team+' · 冠军冲线'})
+    }
+    const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,event.replayUrl)
+    if (!player) {
+      left.append(node('div','此场暂未提供轨迹回放。','rk-card empty'))
+      link(left,'打开 3D 回放',event.replayUrl,'action')
+    }
+    const summary = card(trackName(event.track)+' · '+cars.length+' 车',node('small','排位对局'))
+    const list = node('ul',null,'rk-list')
+    for (const c of cars) {
+      const team = ctx.teams.get(carId(c))
+      const driver = team ? go('bot',team.id,team.name) : node('span',c.team)
+      list.append(wrap('li','',node('b',c.place?'P'+c.place:'—','place'),driver,node('span',finishLabel(c),'sp')))
+    }
+    summary.append(node('div',[duration && clock(duration),event.laps && event.laps+' 圈',
+      replay?.seed != null && '种子 '+replay.seed].filter(Boolean).join(' · '),'rk-card-b muted'),list)
+    side.append(summary)
+    const timings = card('各席步时',node('small','单步上限 10 ms'))
+    const stats = replay?.timings || []
+    if (stats.length) {
+      const body = node('div')
+      const ms = v => Number.isFinite(v)? v.toFixed(2) : '—'
+      const grid = table(body,'各席步时',[['车手'],['平均'],['p99'],['最慢'],['故障']],
+        stats.map((b,i)=>[replay.names[i],ms(b.avg_ms),ms(b.p99_ms),ms(b.max_ms),b.faults_count]))
+      grid.className='rk-stepst'
+      timings.append(body)
+    } else timings.append(node('div','本场未记录单步耗时。','rk-card-b muted'))
+    side.append(timings)
+    if (player) {
+      const highlights = card('关键时刻',node('small','点一下跳过去'))
+      const items = node('ul',null,'rk-list moments')
+      for (const m of moments.sort((a,b)=>a.time-b.time)) {
+        const btn = button(m.label,()=>player.jump(m.time),'plain')
+        btn.append(node('span',clock(m.time),'sp'))
+        items.append(wrap('li','',btn))
+      }
+      highlights.append(items)
+      side.append(highlights)
+    }
+    const mine = myTeam(ctx.data,ctx.board)
+    if (cars.some(c=>carId(c)===mine)) {
+      const rematch = go('studio','','带到 Studio 重打','action')
+      if (rematch.href && !rematch.hash.includes('/studio'))
+        rematch.hash='rematch='+encodeURIComponent(id)
+      rematch.addEventListener('click',()=>{ state.rematch=id },{capture:true})
+      side.append(rematch)
+    }
+    side.append(node('small','对局号 '+id+' · AIF1/1'))
+    const body = node('div')
+    left.append(wrap('div','match-results',node('h2','正赛成绩'),body))
     const headers = [['名次'],['车队'],['发车位','detail'],['排位用时','optional']]
     const multi = cars.some(c => c.stops != null)
     if (multi) headers.push(['圈数','detail'],['进站'],['最快圈','optional'])
@@ -1191,7 +1956,7 @@
     }
     set data(value) {
       this.#request?.abort()
-      this.#state = {query:'',limit:50,sort:-1,desc:false}
+      this.#state = {query:'',limit:200,sort:-1,desc:false}
       this.#data = value
       if (this.isConnected) this.#render()
     }
@@ -1219,7 +1984,7 @@
         this.#root.querySelector('[role=status]').append(retry)
       }
     }
-    #state = {query:'',limit:50,sort:-1,desc:false}
+    #state = {query:'',limit:200,sort:-1,desc:false}
     #local
     #screen
     #hash = () => {
@@ -1318,24 +2083,36 @@
           const race = $('#race')
           $('article').insertBefore(race,status)
           race.className = 'rank-only'
-          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal)
+          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal,trackName(data.result.stats.track),data.featured.moments)
           showRace(race,data.result)
           return
         }
         const ctx = model(data)
+        if (this.services?.restore) {
+          const {signal} = this.#screen
+          ctx.restore = async (botId,versionId) => {
+            const snapshot = await this.services.restore({botId,versionId},{signal})
+            if (!snapshot || typeof snapshot!=='object') throw Error('未返回新的榜单数据')
+            if (!signal.aborted) this.data = snapshot
+          }
+        }
         panel.hidden = false
         panel.className = 'rank-only'
         if (view === 'rank') {
           panel.querySelector('h2').replaceWith(node('h1',data.boardLabel || 'AIF1 · 排位总榜'))
-          showBoard(panel,ctx,this.#state,this.#go,localHeader || hostHeader)
+          showBoard(panel,ctx,this.#state,this.#go,this.#screen.signal)
         } else {
           panel.replaceChildren()
           if (view === 'bot' && key === 'me') showMine(panel,ctx,this.#go)
           else if (view === 'bot') showTeam(panel,ctx,this.#go,key)
           else if (view === 'races') raceList(panel,ctx,this.#go)
-          else if (view === 'studio') showStudio(panel,data,this.#state,this.#go)
+          else if (view === 'studio') {
+            nav.hidden = true
+            $('article').classList.add('st-app')
+            showStudio(panel,ctx,this.#state,this.#go,this.#screen.signal,this.services || {})
+          }
           else if (view === 'guide') showGuide(panel,data,this.#go)
-          else if (view === 'match') showMatch(panel,ctx,this.#go,key,this.#screen.signal)
+          else if (view === 'match') showMatch(panel,ctx,this.#go,key,this.#screen.signal,this.#state)
           else throw Error('未知的赛事页面。')
         }
       } catch (e) {
