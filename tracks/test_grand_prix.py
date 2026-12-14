@@ -70,7 +70,7 @@ class GrandPrixTests(unittest.TestCase):
         g.step({0:dict(v=70,pit=3)})
         self.assertEqual(g.pits[0]["request"],0)
         a,b=g.cars
-        a.update(lane="OUT",s=g.length+g.exit-1,completed=1,v=g.cap)
+        a.update(lane="OUT",s=g.length+g.exit-1,completed=1,v=g.cap,left=0.)
         g.pits[0]["line"]=g.length
         b.update(s=g.exit-2,v=60.)
         g.pit_step(0,False)
@@ -195,7 +195,12 @@ class GrandPrixTests(unittest.TestCase):
             service=[0]*22
             passed_service=False
             for _ in range(900):
+                exiting = [c for c in g.cars if c["lane"]=="OUT"]
                 g.step({i:dict(v=18,left=0) for i in range(22)})
+                for car in exiting:
+                    if car["lane"]=="TRACK":
+                        self.assertLess(car["s"]-g.length,g.checkpoints[0]["s"])
+                        self.assertFalse(car.get("ghost"))
                 a,b=g.cars[:2]
                 passed_service |= a["lane"]=="SERVICE" and b["s"]>a["s"]
                 for i,c in enumerate(g.cars):

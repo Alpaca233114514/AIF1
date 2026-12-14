@@ -1,10 +1,14 @@
-"""Regression checks for grip-9 handoffs, timing, ghost state and energy."""
+"""Regression checks for handoffs, timing, ghost state and energy."""
 import unittest
+from math import atan
 
 from arena import core
+from drivers.vector import sample
 from game import Game, PLAY_TRACKS
 from grand_prix import GrandPrix
+from guide import guide
 from pit import offset
+from race import keyboard
 from verify import verify
 from workshop import PRESETS
 
@@ -52,6 +56,73 @@ class PitTests(unittest.TestCase):
             self.assertEqual((service,c["stops"],c["lane"]),(25,1,"TRACK"))
             self.assertGreater(min(turning.values()),8)
             self.assertGreater(min(regen,drive),3)
+
+    def test_handoff_follows_visible_guide_without_countersteering(self):
+        for track in PLAY_TRACKS:
+            with self.subTest(track=track):
+                g = self.approach(track)
+                line = [point[0] for point in guide(track)]
+                c = g.cars[0]
+                for _ in range(500):
+                    self.assertTrue(c["ghost"])
+                    g.step({})
+                    if c["lane"]=="TRACK":
+                        break
+                self.assertEqual(c["lane"],"TRACK")
+                self.assertFalse(c.get("ghost"))
+                self.assertLess(c["s"]-g.length,g.checkpoints[0]["s"])
+                s = c["s"]
+                slope = (sample(line,(s+5)/g.ds)-sample(line,(s-5)/g.ds))/10
+                self.assertAlmostEqual(c["left"],sample(line,s/g.ds),delta=.12)
+                self.assertAlmostEqual(c["yaw"],atan(slope),delta=.02)
+                self.assertAlmostEqual(c["lateral_v"],slope*c["v"],delta=.32)
+                self.assertLess(abs(c["steer"]),.025)
+                keys = dict(gas=1.,brake=0.,left=0.,right=0.,boost=False)
+                for _ in range(4):
+                    g.step({0:keyboard(c,keys)})
+                    self.assertAlmostEqual(c["left"],sample(line,c["s"]/g.ds),delta=.4)
+
+    def test_crossing_exit_on_line_while_turning_stays_ghost(self):
+        for field,value in (("yaw",.05),("steer",.18),("yaw_rate",.9),("lateral_v",2.)):
+            with self.subTest(field=field):
+                g = GrandPrix(1,0,track="shanghai")
+                g.turn = 500
+                c = g.cars[0]
+                c.update(lane="OUT",ghost=True,s=g.length+g.exit-.3,completed=1,v=g.cap,left=0.)
+                c[field] = value
+                g.pits[0]["line"] = g.length
+                frame = g.step({})
+                self.assertGreater(c["s"],g.length+g.exit)
+                self.assertEqual(c["lane"],"OUT")
+                self.assertTrue(frame["cars"][0]["ghost"])
+                for _ in range(20):
+                    g.step({})
+                    if c["lane"]=="TRACK":
+                        break
+                self.assertEqual(c["lane"],"TRACK")
+                self.assertFalse(c.get("ghost"))
+
+    def test_release_rechecks_actual_closing_speed(self):
+        g = GrandPrix(2,0,track="shanghai")
+        a,b = g.cars
+        a.update(lane="OUT",ghost=True,s=g.length+g.exit-.2,completed=1,v=5.,left=0.)
+        g.pits[0]["line"] = g.length
+        b.update(s=g.exit-20.,v=42.,left=0.)
+        g.pit_step(0,False)
+        self.assertEqual((a["lane"],a["ghost"]),("OUT",True))
+        b["s"] += 75.
+        g.pit_step(0,False)
+        self.assertEqual(a["lane"],"TRACK")
+        self.assertFalse(a.get("ghost"))
+
+    def test_grip10_keeps_pit_side_handoff(self):
+        g = self.approach("shanghai","grip-10")
+        for _ in range(500):
+            g.step({})
+            if g.cars[0]["lane"]=="TRACK":
+                break
+        self.assertEqual(g.cars[0]["lane"],"TRACK")
+        self.assertAlmostEqual(g.cars[0]["left"],-2.568,delta=.01)
 
     def test_old_replay_keeps_its_pit_algorithm(self):
         g = self.approach("shanghai","grip-8")
@@ -138,7 +209,16 @@ class PitTests(unittest.TestCase):
         self.assertEqual(c["stops"],1)
         c.update(s=g.length+g.exit-1.,v=30.,left=-3.)
         g.step({})
+        self.assertEqual((c["penalty_s"],c["lane"],c["ghost"]),(5,"OUT",True))
+        for _ in range(40):
+            g.step({})
+            if c["lane"]=="TRACK":
+                break
+            self.assertTrue(c["ghost"])
         self.assertEqual((c["penalty_s"],c["lane"]),(5,"TRACK"))
+        self.assertLess(abs(c["left"]),.12)
+        self.assertLess(abs(c["yaw"]),.015)
+        self.assertFalse(c.get("ghost"))
         self.assertEqual([p["reason"] for p in g.control.penalties],["pit_speed"]*3)
 
     def test_spent_tyre_release_and_parking_stay_inside_walls(self):

@@ -337,6 +337,7 @@ class PhysicsEngine:
             # 在维修区冲线的赛车留在隔离带内。 Finish in the pit lane without crossing the divider.
             route = pit.Route(g,i)
             route.start = route.end = pit.offset(g)
+            route.tangent = None
             target = command["v"] = 0.
         motion,work = integrate(g,i,c,command,0.,False,dt,trace,route)
         speed = motion.speed
@@ -367,6 +368,9 @@ class PhysicsEngine:
         c.update(v=speed,left=motion.left)
         if motion.slide:
             c["slides"] += 1
+        if g.guided_exit and c["lane"]=="OUT" and c["s"]>=g.pits[i]["line"]+g.exit:
+            # 放行延迟时仍按实际里程过门。 Count gates even during a delayed handoff.
+            c["passed"] = g._crossings(old,motion.distance,c["left"])
         self.publish(i,old,c,motion,work,motion.distance,trace,dt)
         g.advance(i,motion.distance)
         return route.peak

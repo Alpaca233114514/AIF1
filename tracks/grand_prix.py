@@ -242,6 +242,8 @@ class GrandPrix(Game):
         if (p["request"] and c["completed"]+1<self.laps and (self.sporting or i not in self.control.incidents)
                 and c["s"]<line+self.entry<=c["s"]+ds):
             c["lane"] = "IN"
+            if self.guided_exit:
+                c["ghost"] = True
             if self.current_physics:
                 fraction = (line+self.entry-c["s"])/ds
                 at_line = initial+(c["v"]-initial)*fraction
@@ -289,11 +291,14 @@ class GrandPrix(Game):
                 p["missed"] = True
         elif x>=self.exit and not p["release"]:
             j = self.index(c["s"])
-            if not -self.right_walls[j]<=c["left"]<=self.walls[j]:
+            if (not -self.right_walls[j]<=c["left"]<=self.walls[j]
+                    or (self.guided_exit and (not pit.aligned(self,c,p) or pit.occupied(self,i,0.)))):
                 p["release"] = True
                 return
             p["speeding"] = False
             c["lane"] = "TRACK"
+            if self.guided_exit:
+                c.pop("ghost",None)
             if c["compound"] not in c["used"]:
                 c["used"] = c["used"]+[c["compound"]]
 
