@@ -1,8 +1,10 @@
-import {teams} from './liveries.js'
+import {teams,personal} from './liveries.js'
 import {art} from './art.js'
 import {addAero} from './arena-aero.js'
 
 const keys = Object.keys(teams).sort((a,b)=>teams[a].no-teams[b].no)
+const custom = Object.keys(personal).filter(key=>art[key])
+const catalog = {...teams,...Object.fromEntries(custom.map(key=>[key,personal[key]]))}
 const choices = new Map()
 const storage = id => 'aif1.livery.'+id
 
@@ -12,14 +14,14 @@ export function livery(id,key,mine) {
     try { saved = localStorage.getItem(storage(id)) ?? saved } catch {}
     key = saved ?? key
   }
-  if (!Object.hasOwn(teams,key)) {
+  if (!Object.hasOwn(catalog,key)) {
     const name = String(id).toLowerCase()
     // 按车队分配默认车衣，发车位变化不换色。 Keep the same fallback across grids.
     const index = Array.from(name).reduce((n,c)=>(n*31+c.codePointAt(0))%keys.length,0)
     key = Object.hasOwn(teams,name) ? name : keys[index]
   }
   const src = art[key]
-  return {...teams[key],key,src:src && new URL(src,import.meta.url).href}
+  return {...catalog[key],key,src:src && new URL(src,import.meta.url).href}
 }
 
 function wheel(x) {
@@ -46,8 +48,14 @@ function wheel(x) {
 }
 
 function car(t) {
+  const blended = t.src && t.blend
   const shell = 'M42 294Q55 280 112 266L287 219Q369 197 443 197L500 198L539 170L561 126Q568 114 592 121L753 193L862 226L936 237L947 282L828 307L799 319H392L354 286L333 266L290 254L137 287L62 305Z'
   return `<defs>
+    ${blended?`<radialGradient id="portrait" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(673 253) scale(${151} 64)">
+      <stop offset=".56" stop-color="white"/><stop offset=".76" stop-color="white" stop-opacity=".78"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="portrait-mask"><rect x="522" y="183" width="302" height="151" fill="url(#portrait)"/></mask>`:''}
     <linearGradient id="alloy" x2="1" y2=".25"><stop stop-color="#1a2022"/><stop offset=".3" stop-color="#656765"/><stop offset=".55" stop-color="#343939"/><stop offset="1" stop-color="#131617"/></linearGradient>
     <radialGradient id="tyre"><stop offset=".63" stop-color="#101413"/><stop offset=".75" stop-color="#303334"/><stop offset=".92" stop-color="#232526"/><stop offset="1" stop-color="#484a47"/></radialGradient>
     <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".25"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".52"/></linearGradient>
@@ -86,13 +94,17 @@ function car(t) {
       <path d="M581 197L715 181L818 212L752 203Z" fill="var(--line)"/>
       <path d="M325 216L406 202L513 200L484 207Z" fill="#fff" opacity=".75"/>
       <path d="M341 291L501 312L542 326H346ZM719 190L860 212L861 260Z" fill="url(#hatch)" opacity=".75"/>
+      ${blended?`<path d="M503 205Q619 169 837 226L821 315H611Q539 284 510 268Z" fill="var(--base)"/>
+      <image x="522" y="183" width="302" height="151" mask="url(#portrait-mask)"/>
+      <path d="M393 275Q635 344 848 267Q692 343 393 275ZM508 210Q643 168 822 222Q632 179 508 210Z" fill="var(--flash)"/>
+      <path d="M465 289Q679 337 833 278M530 202Q655 170 804 216" stroke="var(--line)" stroke-width="1.6" fill="none"/>`:`
       <g clip-path="url(#pod)">
         <path d="M511 193H841V321H511Z" fill="var(--base)"/>
         <path d="M507 315L815 185H845V318Z" fill="var(--dark)"/>
         <path d="M521 320L786 190L807 190L556 320Z" fill="var(--flash)"/>
         ${t.src?'<image x="522" y="183" width="302" height="151" preserveAspectRatio="xMidYMid slice"/>':
           `<text x="660" y="277" fill="var(--ink)" stroke="var(--base)" stroke-width="2" paint-order="stroke" font-size="82" font-style="italic" font-weight="900">${t.no}</text>`}
-      </g>
+      </g>`}
       <path d="M52 287L381 227L443 216L506 216Q712 169 893 250L947 331H62Z" fill="url(#shade)" opacity=".7"/>
       <path d="M279 241L384 236L414 306L371 295Z" fill="url(#hatch)"/>
     </g>
@@ -179,6 +191,8 @@ const style = `
 .rk-garage .blueprint svg{display:block;width:100%;height:auto;fill:currentColor;font-family:inherit}
 .rk-garage .compact,.rk-garage .part-list{display:none}
 .rk-garage .garage-tools{gap:8px 12px}
+.rk-garage .livery-picker{display:grid;gap:4px;min-width:0}
+.rk-garage .livery-picker small{padding-left:10px;font-size:13px}
 .rk-garage .garage-tools select{font-size:14px;font-family:inherit;font-weight:600;background:var(--paper);color:inherit;
   border:1px solid var(--line);border-radius:8px;min-height:37px;min-width:160px;padding:5px 9px}
 .rk-garage .garage-tools strong{font-size:14px}
@@ -202,7 +216,7 @@ const style = `
   .rk-garage .part-list b{display:block;font:700 16px var(--mono)}
   .rk-garage .part-list span{font-size:12px;color:var(--secondary)}
   .rk-garage .garage-head,.rk-garage .garage-tools{padding:12px 14px;gap:8px}
-  .rk-garage .garage-tools select{flex:1}
+  .rk-garage .livery-picker{flex:1}
 }
 @container garage (max-width:630px){
   .rk-garage .swatches{display:grid;grid-template-columns:repeat(13,1fr);gap:9px 5px}
@@ -223,13 +237,15 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
       </svg>
       <div class="part-list"></div>
     </div>
-    <div class="garage-tools"><strong>官方车衣</strong><select aria-label="选择官方车衣"></select>
+    <div class="garage-tools"><strong>官方车衣</strong>
+      <div class="livery-picker"><select aria-label="选择车衣"></select><small hidden></small></div>
       <div class="swatches" role="group" aria-label="车衣配色"></div></div>`
   const header = slot.querySelector('.garage-head')
   header.querySelector('b').textContent = design?.car_name || (design ? 'FM' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
   if (link) header.append(link)
   const select = slot.querySelector('select')
+  const byline = slot.querySelector('.livery-picker small')
   const swatches = slot.querySelector('.swatches')
   const body = slot.querySelector('.car-body')
   function specs(car) {
@@ -246,6 +262,10 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   function choose(next) {
     const t = livery(id,next,false)
     select.value = t.key
+    const own = custom.includes(t.key)
+    slot.querySelector('.garage-tools strong').textContent = own?'个人车衣':'官方车衣'
+    byline.textContent = own?t.credit:''
+    byline.hidden = !own
     colors(body,t)
     body.innerHTML = car(t)
     if (t.src) body.querySelector('image').setAttribute('href',t.src)
@@ -256,10 +276,16 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     try {localStorage.setItem(storage(id),next)} catch {}
     choose(next)
   }
-  for (const name of keys) {
-    const t = teams[name]
+  const official = document.createElement('optgroup')
+  official.label = '官方车衣'
+  const privateGroup = document.createElement('optgroup')
+  privateGroup.label = '个人车衣'
+  select.append(official)
+  if (custom.length) select.append(privateGroup)
+  for (const name of [...keys,...custom]) {
+    const t = catalog[name]
     const label = t.no+' · '+t.name
-    select.add(new Option(label,name))
+    ;(custom.includes(name)?privateGroup:official).append(new Option(label,name))
     const swatch = document.createElement('button')
     swatch.type = 'button'
     swatch.dataset.key = name
