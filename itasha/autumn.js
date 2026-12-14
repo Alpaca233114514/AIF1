@@ -35,10 +35,14 @@ export const autumn={
 
 export const credit='安達としまむら  ©Moke Yuzuhara/Hitoma Iruma 2020'
 export const edition='adachi-autumn'
-export function drawWrap(image){
+// The garage uses a portrait. Meow loads only the 2:1 side panel exported by
+// the garage, so other liveries keep their regular WebP asset contract.
+export const panelRect=[1420,376,1420,710]
+export function drawWrap(image,{scale=1,panel=false}={}){
   const c=document.createElement('canvas')
-  c.width=autumn.width;c.height=autumn.height
+  c.width=autumn.width*scale;c.height=autumn.height*scale
   const ctx=c.getContext('2d')
+  ctx.scale(scale,scale)
   ctx.imageSmoothingQuality='high'
   const navy='#181932',ink='#22243f',blue='#383c62',gold='#ffc56c',red='#ee4559',rose='#ff8291',milk='#fff5da'
   const grad=(x,y,u,v,...colors)=>{
@@ -98,7 +102,7 @@ export function drawWrap(image){
       ctx.beginPath();ctx.ellipse(a,b,r*.72,r,1.1,0,Math.PI*2);ctx.fill()
     }
   }
-  rect(navy,0,0,c.width,c.height)
+  rect(navy,0,0,autumn.width,autumn.height)
   tile(0,0,3072,1220,()=>{
     rect(grad(0,260,360,1150,ink,blue,navy),0,0,3072,1220)
     shape(milk,'M0 295L1155 375Q1825 338 2460 20H3072V422L1570 524L0 525Z')
@@ -110,12 +114,22 @@ export function drawWrap(image){
     shape('#b72d52','M0 1100L1285 985L1910 679L2165 397L3072 332L3072 1220L0 1220Z')
     // Preserve the supplied portrait's aspect ratio. A small rotation aligns the
     // eyes with the shoulder of the sidepod. No regenerated or stretched faces.
-    ctx.save()
-    ctx.translate(2050,695)
-    ctx.rotate(.155)
-    ctx.scale(1.235,1.235)
-    ctx.drawImage(image,-388,-382,750,1334)
-    ctx.restore()
+    if(image&&!panel){
+      ctx.save()
+      ctx.translate(2050,695)
+      ctx.rotate(.155)
+      const size=750*1.235/(image.naturalWidth||image.width)
+      ctx.scale(size,size)
+      ctx.drawImage(image,-(image.naturalWidth||image.width)*388/750,-(image.naturalHeight||image.height)*382/1334)
+      ctx.restore()
+    }else{
+      rect(ink,1480,401,1140,624)
+      flecks(1540,457,950,500,152)
+      label('00',2050,695,455,287,milk)
+      label('安達としまむら',2050,904,430,55,gold,jp)
+      leaf(1783,573,161,-.6,red)
+      leaf(2290,817,96,.68,gold,true)
+    }
     shape(grad(0,430,0,1070,ink,navy),'M1450 0H3072V310L2550 440Q2360 390 2130 402L1832 319Q1520 425 1481 578L1620 430L1452 909L1360 920Z')
     shape(red,'M1210 971Q1410 849 1594 475Q1534 725 1413 894L1607 812L1389 1031Z')
     shape(gold,'M973 1024Q1346 991 1575 573Q1420 1012 973 1024')
@@ -131,6 +145,7 @@ export function drawWrap(image){
     shape(navy,'M0 1060L1045 1001L1650 1087L1910 1074L2240 1093L3072 974V1220H0Z')
     rect(navy,0,0,3072,464)
     line(gold,8,'M0 480H1300L1540 462H2600L2940 511H3072')
+    if(panel&&image)ctx.drawImage(image,...panelRect)
   })
   // Shoulder wordmark.
   tile(3072,0,1024,1220,()=>{

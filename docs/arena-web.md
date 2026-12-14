@@ -193,6 +193,8 @@ python -X utf8 tracks/arena_local.py --review --open
 
 「我的 Bot」按贴图是否存在显示社区车衣。71 我心里危险的东西（`bokuyaba.webp`）、72 终将成为你（`bloom-into-you.webp`）、73 上伊那牡丹（`botan.webp`）、74 绫濑沙季（`saki.webp`）在名称下署名 Alpaca233114514。社区车衣不参与车队默认分配。四款均参照用户提供的图片重绘，素材仅保留在本机。
 
+00 安达与岛村（`adachi.webp`）署名 soyo174。用 [adachi 秋日车库](garage.md#adachi-00-秋日车库) 导出侧箱图，加入 `--livery-art` 指定的目录。仅此车衣使用单独的车身贴图布局，其他赛车仍共享原有布局。
+
 Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立九站 FUHD 观赛器中显示。
 
 本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。重导出时会从回放头按造车字段白名单取出车名与最多 20 项参数。旧版设计如 [Apex 样例](../tracks/designs/apex.json) 缺少的四项调校使用 [grip-13 默认值](../tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。

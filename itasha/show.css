@@ -32,7 +32,9 @@ nav button{white-space:nowrap;padding:10px 20px;border-radius:32px}
 footer{border-top:1px solid var(--rule);font-size:13px;color:#6b6262;min-width:0}
 #art{display:flex;align-items:center;gap:13px;padding:0;color:var(--ink)}
 #art:hover{color:var(--red)}
-#thumb{display:block;width:80px;height:48px;object-fit:cover;object-position:center 20%;border-radius:6px}
+#thumb{width:80px;height:48px;object-fit:cover;object-position:center 20%;border-radius:6px}
+#panel,#change{white-space:nowrap;padding:0}
+#status:not([hidden]){z-index:2;padding:10px 16px;background:var(--paper);border-radius:8px}
 .controls{border-left:1px solid var(--rule);padding-left:20px}
 small{margin-left:auto;letter-spacing:.015em;font-size:12px}
 dialog{position:relative;padding:0;border:0;border-radius:10px;box-shadow:0 6px 80px #0f0e1e55}
@@ -47,7 +49,9 @@ a,button{font-size:13px}
 h1{font-size:clamp(24px,7.4vw,38px);margin-block:.3em}
 .tag,p{font-size:8px}.number{font-size:14vw;top:7%}
 nav{bottom:7%}nav button{font-size:12px;padding:10px 2.8vw}
-#thumb{width:61px;height:42px}#art{gap:9px}
+#thumb{width:50px;height:36px}#art{gap:7px;white-space:nowrap}
+footer{flex-wrap:wrap;align-content:center;justify-content:space-between;row-gap:5px}
+footer small{flex-basis:100%;max-width:100%;text-align:center}
 small{font-size:10px;max-width:40%;line-height:1.4;text-align:right}
 }
 @media(max-height:630px) and (min-width:701px){
@@ -55,3 +59,4 @@ body{grid-template-rows:48px minmax(296px,1fr) 50px}
 #download{padding:7px 14px}h1{font-size:24px}nav{bottom:2%}nav button{padding:7px 14px}
 .tag,p{font-size:8px}#thumb{width:52px;height:35px}.number{font-size:60px}
 }
+@media(max-width:950px){.controls{display:none}}

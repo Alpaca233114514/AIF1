@@ -3,8 +3,7 @@ import { teams, meow } from './liveries.js'
 
 const read=path=>readFile(path,'utf8')
 const autumn=process.argv[3]==='--autumn'
-const cover=autumn && process.argv[4]
-if(autumn&&!cover)throw Error('Usage: node pack-show.mjs output.html --autumn cover.png')
+const cover=autumn&&process.argv[4]!=='--race'?process.argv[4]:undefined
 const modules={
   './three.core.min.js':'node_modules/three/build/three.core.min.js',
   'three':'node_modules/three/build/three.module.min.js',
@@ -40,17 +39,19 @@ for(const [name,file] of Object.entries(modules)){
   if(/<\/script/i.test(code))throw Error('Cannot embed '+file)
   parts.push('<script type="text/plain" data-module="'+name+'">'+code+'</script>')
 }
-for(const key of ['chassis',...(autumn?['cover']:Object.keys(teams))]){
+const artwork=autumn?(cover?['cover']:[]):Object.keys(teams)
+for(const key of ['chassis',...artwork]){
   const model=key==='chassis'
   const bytes=await readFile(key==='cover'?cover:'assets/'+key+(model?'.glb':'.png'))
-  if(key==='cover' && bytes.toString('ascii',1,4)!=='PNG')throw Error('Expected a PNG cover')
+  if(key==='cover' && bytes.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Expected a PNG cover')
   parts.push('<script type="application/octet-stream" id="asset-'+key+'" data-mime="'+
     (model?'model/gltf-binary':'image/png')+'">'+bytes.toString('base64')+'</script>')
 }
-const credits=[...(autumn?['安達としまむら ©Moke Yuzuhara/Hitoma Iruma 2020']:
+const credits=[...(autumn?['adachi 00 · Autumn Edition']:
   [meow,await read('docs/meow-LICENSE.txt'),...new Set(Object.values(teams).map(t=>t.credit))]),
   'Three.js r180',await read('node_modules/three/LICENSE')].join('\n')
 const html=(await read(autumn?'itasha/show.html':'index.html'))
+  .replace('<body>',autumn&&process.argv.includes('--race')?'<body data-race>':'<body>')
   .replace('<link rel="stylesheet" href="garage.css">','<style>'+await read(autumn?'itasha/show.css':'garage.css')+'</style>')
   .replace(/<script type="importmap">.*?<\/script>/,'')
   .replace('<script type="module" src="viewer.js"></script>',()=>

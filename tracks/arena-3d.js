@@ -10,10 +10,11 @@ import {detail,skyDome} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
-import {pose,chaseView,followRig,freeOffset,markDriver} from './camera.js'
+import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
 import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
+import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -229,19 +230,37 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
     const maps=new Map()
+    let autumnCar
     if(liveries.length) {
       const unique=new Map(liveries.map(t=>[t.key,t]))
       const images=await Promise.all([...unique.values()].map(t=>sidePanel(t.src,signal)))
       try {
         signal.throwIfAborted()
         base.updateMatrixWorld(true)
+        if(liveries.some(t=>t.layout==='autumn')){
+          // Only split seams on the optional car. Stock meshes stay shared.
+          autumnCar=base.clone()
+          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o,autumn)})
+        }
         base.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o)})
         let i=0
-        for(const t of unique.values())maps.set(t.key,paintAtlas(t,images[i++],.5))
+        for(const t of unique.values()){
+          const img=images[i++]
+          if(t.layout!=='autumn'){maps.set(t.key,paintAtlas(t,img,.5));continue}
+          const map=new T.CanvasTexture(drawWrap(img,{panel:true,scale:.5}))
+          map.colorSpace=T.SRGBColorSpace
+          map.flipY=false
+          map.anisotropy=8
+          maps.set(t.key,map)
+        }
       } finally {for(const image of images)image?.close()}
     }
     const contact=lighting.contact(base)
-    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null,contact))
+    cars=replay.names.map((name,i)=>{
+      const t=liveries[i]
+      const chassis=t?.layout==='autumn'?autumnCar:base
+      return makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact)
+    })
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
@@ -275,12 +294,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
-      const near=film&&mode==='chase'?.45:.08
+      const near=mode==='orbit'?orbitNear(pivot.position):film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
       const scale=film?budget.ratio(w,h,devicePixelRatio):Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
       const width=Math.round(w*scale),height=Math.round(h*scale)
       if(canvas.width!==width||canvas.height!==height||cam.near!==near) {
-        web.setSize(width,height,false)
+        if(canvas.width!==width||canvas.height!==height)web.setSize(width,height,false)
         cam.near=near
         cam.aspect=w/h
         cam.fov=cam.aspect<1.2?69:55

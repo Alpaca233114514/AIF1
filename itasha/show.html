@@ -31,11 +31,14 @@
   </nav>
 </main>
 <footer>
-  <button id="art"><img alt="" id="thumb"><span>查看原画</span></button>
+  <input type="file" accept="image/png" id="local" hidden>
+  <button id="art" disabled><img alt="" id="thumb" hidden><span>选择原画</span></button>
+  <button id="change" hidden>换图</button>
+  <button id="panel" disabled>导出车衣 WebP ↓</button>
   <span class="controls">拖动旋转　/　滚轮缩放</span>
-  <small>©Moke Yuzuhara/Hitoma Iruma 2020</small>
+  <small></small>
 </footer>
-<dialog><form method="dialog"><button aria-label="关闭">×</button></form><img alt="安达与岛村的秋日插画" id="original"></dialog>
+<dialog aria-label="原画预览"><form method="dialog"><button aria-label="关闭">×</button></form><img alt="车衣原画" id="original"></dialog>
 <script type="module" src="viewer.js"></script>
 </body>
 </html>

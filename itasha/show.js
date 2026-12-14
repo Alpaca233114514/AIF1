@@ -4,28 +4,57 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {createCar} from './car.js'
 import {assetURL} from './show-car.js'
-import {autumn,drawWrap,credit,edition} from './autumn.js'
+import {autumn,drawWrap,credit,edition,panelRect} from './autumn.js'
 
 const $=s=>document.querySelector(s)
+function save(blob,name){
+  const link=document.createElement('a')
+  link.download=name
+  link.href=URL.createObjectURL(blob)
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
 async function show(){
   const stage=$('#studio'),art=$('#original'),dialog=$('dialog')
-  $('#thumb').src=art.src=assetURL('cover')
-  $('#art').onclick=()=>dialog.showModal()
   dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()})
-  if(location.protocol==='http:'&&location.hostname==='127.0.0.1'){
-    $('#race').href='./race?driver=adachi&view=orbit&angle=side'
+  if(document.body.hasAttribute('data-race')){
+    const path=location.protocol==='file:'?'./adachi-race.html':'./race'
+    $('#race').href=path+'?driver=adachi&view=orbit&angle=side'
     $('#race').hidden=false
   }
-  const [{car,paint}]=await Promise.all([createCar(autumn),art.decode(),document.fonts.ready])
-  paint.map=new T.CanvasTexture(drawWrap(art))
-  paint.map.colorSpace=T.SRGBColorSpace
-  paint.map.flipY=false
-  paint.map.anisotropy=8
+  const [{car,paint}]=await Promise.all([createCar(autumn),document.fonts.ready])
+  const chassisCredit=car.userData.credits+' adachi 00'
+  let priorURL
+  async function dress(src,byline=''){
+    const image=src?new Image():null
+    if(src){
+      image.src=src
+      await image.decode()
+    }
+    const map=new T.CanvasTexture(drawWrap(image))
+    if(src){
+      if(priorURL)URL.revokeObjectURL(priorURL)
+      priorURL=src
+      art.src=src
+      $('#thumb').src=src
+      $('#thumb').hidden=false
+      $('#art span').textContent='查看原画'
+      $('#change').hidden=false
+      $('small').textContent=byline||'本地原画'
+    }
+    map.colorSpace=T.SRGBColorSpace
+    map.flipY=false
+    map.anisotropy=8
+    paint.map?.dispose()
+    paint.map=map
+    car.userData.credits=byline?chassisCredit+' · '+byline:chassisCredit
+  }
+  if($('#asset-cover'))await dress(assetURL('cover'),credit)
+  else await dress(null)
   paint.color.set(0xffffff)
   paint.roughness=.42
   paint.metalness=.12
   car.userData.livery=edition
-  car.userData.credits+=' adachi 00 · '+credit
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(devicePixelRatio,2))
   renderer.toneMapping=T.ACESFilmicToneMapping
@@ -96,30 +125,59 @@ async function show(){
   for(const b of buttons)b.onclick=()=>view(b.dataset.view)
   controls.addEventListener('start',()=>{for(const b of buttons)b.setAttribute('aria-pressed','false')})
   const output=$('#download')
+  const busy=value=>{output.disabled=$('#change').disabled=$('#art').disabled=$('#panel').disabled=value}
+  $('#art').onclick=()=>$('#thumb').hidden?$('#local').click():dialog.showModal()
+  $('#change').onclick=()=>$('#local').click()
+  $('#local').onchange=async e=>{
+    const file=e.target.files[0]
+    if(!file)return
+    const url=URL.createObjectURL(file)
+    busy(true)
+    try{
+      await dress(url)
+      $('#status').hidden=true
+      render()
+    }catch{
+      URL.revokeObjectURL(url)
+      $('#status').textContent='无法解码原画，请重新选择 PNG 文件。'
+      $('#status').hidden=false
+    }finally{
+      e.target.value=''
+      busy(false)
+    }
+  }
+  $('#panel').onclick=()=>{
+    const panel=document.createElement('canvas')
+    panel.width=panelRect[2];panel.height=panelRect[3]
+    panel.getContext('2d').drawImage(paint.map.image,...panelRect,0,0,panel.width,panel.height)
+    panel.toBlob(blob=>{
+      if(blob?.type==='image/webp')save(blob,'adachi.webp')
+      else{
+        $('#status').textContent='当前浏览器无法导出 WebP，请使用 Chrome 或 Edge。'
+        $('#status').hidden=false
+      }
+    },'image/webp',.97)
+  }
   output.onclick=async()=>{
-    output.disabled=true
+    busy(true)
     output.textContent='正在导出…'
     try{
       const data=await new GLTFExporter().parseAsync(car,{binary:true})
-      const link=document.createElement('a')
-      link.download='00-'+edition+'.glb'
-      link.href=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}))
-      link.click()
-      setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+      save(new Blob([data],{type:'model/gltf-binary'}),'00-'+edition+'.glb')
     }catch(err){
       $('#status').textContent='导出失败，请重试。'
       $('#status').hidden=false
       console.error(err)
     }finally{
       output.textContent='下载 GLB ↓'
-      output.disabled=false
+      busy(false)
     }
   }
   stage.append(renderer.domElement)
   const request=new URLSearchParams(location.search).get('view')
   view(Object.hasOwn(views,request)?request:'hero')
   $('#status').hidden=true
-  output.disabled=false
+  busy(false)
   window.addEventListener('resize',()=>view(mode))
 }
 show().catch(err=>{$('#status').textContent='加载失败，请使用支持 WebGL 2 的新版浏览器。';console.error(err)})
