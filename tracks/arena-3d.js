@@ -1,0 +1,282 @@
+import * as T from 'three'
+import {GLTFLoader} from 'loader'
+import {MeshoptDecoder} from 'meshopt'
+import {OrbitControls} from 'orbit'
+import {RoomEnvironment} from 'room'
+import {makeModel} from './model.mjs'
+import {makeModel as circuitModel} from './circuit.mjs'
+import {surface} from './surfaces.mjs'
+import {detail,skyDome} from './detail.js'
+import {shadowAtlas} from './shadows.js'
+import {pose,chaseView} from './camera.js'
+import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
+
+async function asset(file,signal) {
+  const res=await fetch(new URL(file,import.meta.url),{signal})
+  if(!res.ok)throw Error('无法加载 '+file)
+  return res.arrayBuffer()
+}
+
+function scenery(batches,palette,appearance) {
+  const group=new T.Group()
+  const maps=new Map(),materials=new Map()
+  function material(name) {
+    if(materials.has(name))return materials.get(name)
+    const m=new T.MeshStandardMaterial({name,color:palette[name],side:T.DoubleSide,roughness:.88})
+    if(name==='Lamp')m.emissive.setRGB(1,.94,.72)
+    if(appearance) {
+      const {key,mat}=appearance(name)
+      m.roughness=mat.pbrMetallicRoughness.roughnessFactor
+      m.metalness=mat.pbrMetallicRoughness.metallicFactor
+      m.transparent=mat.alphaMode==='BLEND'
+      m.alphaTest=mat.alphaCutoff||0
+      if(mat.emissiveFactor)m.emissive.fromArray(mat.emissiveFactor)
+      if(key&&!maps.has(key)) {
+        const {data,width,height}=surface(key)
+        const map=new T.DataTexture(data,width,height)
+        map.colorSpace=T.SRGBColorSpace
+        map.wrapS=map.wrapT=T.RepeatWrapping
+        map.generateMipmaps=true
+        map.magFilter=T.LinearFilter
+        map.minFilter=T.LinearMipMapLinearFilter
+        map.needsUpdate=true
+        maps.set(key,map)
+      }
+      m.map=maps.get(key)||null
+    }
+    materials.set(name,m)
+    return m
+  }
+  for(const [cell,b] of batches) {
+    const name=b.key||cell
+    if(name==='Checkpoint')continue
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(b.xyz,3))
+    geo.setAttribute('normal',new T.Float32BufferAttribute(b.normals,3))
+    if(b.uv?.length)geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2))
+    if(b.min)geo.boundingBox=new T.Box3(b.min,b.max)
+    geo.setIndex(b.indices)
+    const mesh=new T.Mesh(geo,material(name))
+    mesh.receiveShadow=!mesh.material.transparent
+    mesh.castShadow=mesh.receiveShadow&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience','Rubber'].includes(name)
+    group.add(mesh)
+  }
+  return group
+}
+
+function makeCar(base,color,design,atlas) {
+  const car=base.clone()
+  const paint=new T.MeshStandardMaterial({color,metalness:.19,roughness:.32})
+  car.traverse(o=>{
+    if(!o.isMesh)return
+    o.castShadow=o.receiveShadow=true
+    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT')o.material=paint
+    else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
+    else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
+    else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
+    atlas.receive(o.material)
+  })
+  rig(car,design)
+  const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0,opacity:.36,transparent:true,depthWrite:false}))
+  shade.name='GroundShadow'
+  shade.scale.set(1.06,2.58,1)
+  shade.rotation.x=-Math.PI/2
+  shade.position.y=.02
+  car.add(shade)
+  return car
+}
+
+function disposeScene(scene) {
+  const resources=new Set()
+  scene.traverse(o=>{
+    if(!o.isMesh)return
+    resources.add(o.geometry)
+    resources.add(o.material)
+    for(const value of Object.values(o.material))if(value?.isTexture)resources.add(value)
+  })
+  for(const resource of resources) {
+    resource.image?.close?.()
+    resource.dispose()
+  }
+}
+
+export async function createViewer({host,trackId,replay,colors,signal,onError,guide},read=asset) {
+  if(!/^[a-z0-9_-]+$/.test(trackId))throw Error('未知赛道')
+  const [json,glb]=await Promise.all([read(trackId+'.json',signal),read('chassis.glb',signal)])
+  signal.throwIfAborted()
+  const track=JSON.parse(new TextDecoder().decode(json))
+  if(track.id!==trackId)throw Error('赛道不匹配')
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  const base=(await loader.parseAsync(glb,'')).scene
+  const scene=new T.Scene()
+  let web,envMap,orbit,observer,sun,atlas,disposed=false,cars=[]
+  function dispose() {
+    if(disposed)return
+    disposed=true
+    observer?.disconnect()
+    orbit?.dispose()
+    atlas?.dispose()
+    for(const car of cars)releaseCar(car)
+    disposeScene(scene)
+    disposeScene(base)
+    sun?.shadow.dispose()
+    envMap?.dispose()
+    if(web) {
+      web.domElement.remove()
+      web.dispose()
+      web.forceContextLoss()
+    }
+  }
+  try {
+    signal.throwIfAborted()
+    signal.addEventListener('abort',dispose,{once:true})
+    const canvas=document.createElement('canvas')
+    canvas.setAttribute('aria-label','AIF1 三维赛道')
+    const context=canvas.getContext('webgl2',{antialias:true,alpha:false})
+    if(!context)throw Error('WebGL 2 不可用')
+    web=new T.WebGLRenderer({canvas,context,antialias:true})
+    canvas.addEventListener('webglcontextlost',()=>{if(!disposed)onError()},{signal})
+    web.shadowMap.enabled=true
+    web.shadowMap.type=T.PCFShadowMap
+    scene.background=new T.Color('#b4d5ee')
+    scene.fog=new T.FogExp2('#c2d7e6',.0029)
+    const pmrem=new T.PMREMGenerator(web),room=new RoomEnvironment()
+    envMap=pmrem.fromScene(room,.03)
+    scene.environment=envMap.texture
+    scene.environmentIntensity=.55
+    room.dispose()
+    pmrem.dispose()
+    sun=new T.DirectionalLight(0xfff5dc,2.15)
+    sun.castShadow=true
+    scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
+    web.toneMapping=T.ACESFilmicToneMapping
+    const sky=skyDome(T)
+    const lighting=detail(T,web,scene,sun,sky)
+    lighting.sunlight(pose(track,0))
+    // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
+    const span=96,lead=12
+    atlas=shadowAtlas(web,{filter:lighting.shadow.filter,nearEnd:68,farStart:82})
+    sun.shadow.mapSize.set(2048,2048)
+    sun.shadow.normalBias=.036
+    sun.shadow.bias=-.00012
+    Object.assign(sun.shadow.camera,{near:.5,far:500,left:-span,right:span,top:span,bottom:-span})
+    sun.shadow.camera.updateProjectionMatrix()
+    sky.material.uniforms.haze.value.copy(scene.fog.color)
+    scene.add(sky)
+    let quality,circuit={t:track,root:scene}
+    function setQuality(level) {
+      if(quality===level)return
+      const uhd=level==='uhd'
+      const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
+        circuitModel(track,replay.pitLane,true,uhd,scenery)
+      if(uhd)lighting.scenery(next)
+      next.traverse(o=>{
+        const m=o.material
+        if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
+        if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
+      })
+      const previous=circuit.model
+      circuit={...circuit,model:next}
+      atlas.reset(circuit)
+      if(previous){scene.remove(previous);disposeScene(previous)}
+      scene.add(next)
+      quality=canvas.dataset.quality=level
+      sky.visible=level!=='standard'
+      canvas.dataset.batches=next.children.length
+    }
+    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas))
+    scene.add(...cars)
+    const cam=new T.PerspectiveCamera(55,1,.08,8000)
+    const pivot=cam.clone()
+    pivot.position.set(0,3,-10)
+    orbit=new OrbitControls(pivot,canvas)
+    orbit.enablePan=false
+    orbit.minDistance=4
+    orbit.maxDistance=54
+    orbit.maxPolarAngle=1.5
+    orbit.rotateSpeed=.6
+    orbit.enabled=false
+    let frame,focus=0,mode='chase',visible=false
+    const direction=sky.material.uniforms.light.value
+    const center=new T.Vector3()
+    // 里程和姿态共用父播放器的两个采样帧。 Share the parent player's interpolation interval.
+    function stateAt(index,i,v) {
+      const row=replay.frames[index]
+      const data=replay.poses?.[index]?.[i]
+      const state={s:row[i+1],v,left:0}
+      if(data)for(const [j,key] of replay.poseKeys.entries())if(data[j]!=null)state[key]=data[j]
+      // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
+      state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
+      return state
+    }
+    function resize() {
+      const w=host.clientWidth,h=host.clientHeight
+      if(!w||!h)return false
+      const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
+      const scale=Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
+      const width=Math.round(w*scale),height=Math.round(h*scale)
+      if(canvas.width!==width||canvas.height!==height) {
+        web.setSize(width,height,false)
+        cam.aspect=w/h
+        cam.fov=cam.aspect<1.2?69:55
+        cam.updateProjectionMatrix()
+      }
+      return true
+    }
+    function draw() {
+      if(disposed||!visible||!frame||!resize())return
+      const {lo,hi,f}=frame
+      const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
+      let target,state
+      for(const [i,car] of cars.entries()) {
+        const v=(b[i+1]-a[i+1])/seconds
+        const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
+        const snap=f>=1?end:start
+        const s=motion(start,end,seconds,f)
+        const point=pose(track,s.s,s.left)
+        car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
+        pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
+        place(car,point,s)
+        if(i===focus){target=point;state=s}
+      }
+      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
+      if(mode==='air') {
+        eye.copy(target.p).addScaledVector(target.forward,-40).addScaledVector(target.left,23)
+        eye.y+=48
+        look.copy(target.p).addScaledVector(target.forward,14)
+      }
+      cam.position.copy(eye)
+      cam.lookAt(look)
+      sky.position.copy(eye)
+      if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
+      atlas.prepare(circuit,state.s,direction,false)
+      cam.getWorldDirection(center).multiplyScalar(lead).add(eye)
+      lighting.align(center,span)
+      sun.position.copy(center).addScaledVector(direction,240)
+      sun.target.position.copy(center)
+      web.render(scene,cam)
+    }
+    orbit.addEventListener('change',draw)
+    canvas.ondblclick=()=>{if(mode==='orbit'){pivot.position.set(0,3,-10);orbit.update()}}
+    observer=new ResizeObserver(()=>{if(!disposed)draw()})
+    observer.observe(host)
+    host.append(canvas)
+    return {
+      render(next,seat,camera,level='uhd',line=true) {
+        setQuality(level)
+        showGuide(circuit,pose,guide,line)
+        frame=next
+        focus=seat
+        mode=camera
+        visible=true
+        orbit.enabled=camera==='orbit'
+        draw()
+      },
+      hide(){visible=false;orbit.enabled=false},
+      dispose
+    }
+  } catch(error) {
+    dispose()
+    throw error
+  }
+}

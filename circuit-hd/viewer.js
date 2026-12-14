@@ -1,5 +1,5 @@
 import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
-import {cameras,chaseView,following} from 'camera'
+import {cameras,chaseView,following,pose} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
@@ -7,7 +7,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
-import {detail} from 'detail'
+import {detail,skyDome} from 'detail'
 
 const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
@@ -32,35 +32,7 @@ sun.shadow.bias=-.00018
 sun.shadow.normalBias=.042
 sun.shadow.radius=2
 scene.add(sun,sun.target,new T.HemisphereLight(0xebf3ff,0x999586,1.02))
-const sky=new T.Mesh(new T.SphereGeometry(6500,40,20),new T.ShaderMaterial({
-  side:T.BackSide,depthWrite:false,uniforms:{light:{value:new V()},haze:{value:new T.Color()}},
-  vertexShader:`varying vec3 ray;
-    void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec3 ray;
-  uniform vec3 light,haze;
-  float hash(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
-  }
-  float noise(vec2 p){
-    vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
-  }
-  void main(){
-    vec3 r=normalize(ray);
-    float y=max(r.y,0.);
-    vec3 col=mix(haze,vec3(.055,.29,.67),1.-exp(-y*4.8));
-    vec2 p=3.1*r.xz/(y+.09);
-    float cloud=.5*noise(p)+.28*noise(p*2.05)+.15*noise(p*4.1)+.07*noise(p*8.3);
-    col=mix(col,vec3(.99,.97,.95),smoothstep(.48,.76,cloud)*smoothstep(.008,.16,y)*.84);
-    float glow=max(dot(r,light),0.);
-    col+=vec3(1.,.8,.47)*(.52*pow(glow,12.)+1.4*pow(glow,480.));
-    gl_FragColor=vec4(col,1.);
-    #include <colorspace_fragment>
-  }`
-}))
-sky.renderOrder=-100
+const sky=skyDome(T)
 scene.add(sky)
 const uhd=document.body.dataset.quality==='uhd'?detail(T,web,scene,sun,sky):null
 function lightView(s){
@@ -217,17 +189,6 @@ let toMap,carColors
 function section(t,s){
   return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
 }
-function pose(t,s,offset=0){
-  const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
-  const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
-  const k=j=>T.MathUtils.lerp(a[j],b[j],u-i)
-  const forward=new V(k(4),k(5),k(6)).normalize()
-  const left=up.clone().cross(forward).normalize()
-  const f=u-i,trackStep=t.length/n
-  const chord=f*(1-f),h=trackStep*chord
-  const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
-  return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
-}
 async function load(id){
   const [data,glb,demo]=await Promise.all([unpack(id+'.json'),unpack(id),
     unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
@@ -338,7 +299,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
@@ -505,7 +466,8 @@ function flags(idx,focus){
   signal.hidden=penalty.hidden=true
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
-  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty)
+  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty,
+    replay.frames.slice(Math.max(0,idx-19),idx+1))
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -566,6 +528,7 @@ function render(take){
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
+    dot.material.opacity=car.ghost?.active ? .45 : 1
     selectDot(dot,chosen,ctrl.getDistance(),car,cam)
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))

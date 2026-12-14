@@ -1,0 +1,205 @@
+# Arena 网页关系与 AIF1 接入位置
+
+2026-12-14 依据公开 HTML、页面直接引用的 JS 和[项目列表](https://arena.meowllm.top/api/rank/games)核对。下面的路径均相对于 `https://arena.meowllm.top`。图中实线表示页面跳转，虚线表示脚本复用，框内列出的功能留在本页。
+
+## 1. 页面之间怎么走
+
+```mermaid
+flowchart TD
+  Home["节目首页 /"] --> E8
+  Home --> E13
+  Home --> Hall
+  subgraph Episodes["节目区"]
+    E8["/ep8/ · 成绩、选手、精选回放"] --> Play["play.html · 人机"]
+    E8 --> Watch["watch.html · Bot 对战"]
+    E8 --> Replay["replay.html · 节目回放"]
+    E8 --> Source["source.html · 选手源码"]
+    Source --> Play
+    Play -.-> Arena["arena-page · 节目播放器"]
+    Watch -.-> Arena
+    Replay -.-> Arena
+    E13["/ep13/ · 训练专题"]
+  end
+  E8 --> Board
+  E13 --> Board
+  subgraph Ranking["排位区"]
+    Hall["/rank/ · 项目大厅"] --> Board["/rank/soccer/ · 总榜"]
+    Hall --> Studio["studio.html · 写 Bot"]
+    Hall --> Guide["guide.html · 指引"]
+    Hall --> Other["/rank/boomerang/ · 另一项目"]
+    Board -->|"选手行或实力尺"| Bot["bot.html · 选手档案"]
+    Board -->|"对局号回车"| Match["m.html · 单局复盘"]
+    Bot -->|"对局记录"| Match
+    Match -->|"重打入口"| Studio
+    Match -.-> Stage["stage · 排位播放器"]
+    Studio -.-> Stage
+    Board -->|"公共导航"| Forum["/rank/forum/ · 跨项目讨论"]
+  end
+```
+
+[第 8 期](https://arena.meowllm.top/ep8/)与[第 13 期](https://arena.meowllm.top/ep13/)各自保留节目成绩，都指向[足球排位总榜](https://arena.meowllm.top/rank/soccer/)。项目列表中的足球 ID 为 `soccer_2v2`，当前 `play_page` 指向 `/ep13/play.html`。节目期号、排位路径名和后端项目 ID 要分别配置。
+
+### 同页嵌套与独立地址
+
+| 所在页 | 页内区域及切换 | 点击后离开本页的目标 |
+| --- | --- | --- |
+| 第 8 期 | 成绩区切换团队榜、个人榜，选手区切换程序组，精选区筛选场次。三组标签互相独立 | `play.html#me=…&bots=…`、`watch.html#bots=…`、`source.html#选手ID`、`replay.html#f=场次ID` |
+| 排位大厅 | 多个项目卡片，各自展示榜单摘要和入口 | 同级项目的总榜、编辑器、指引及选手档案 |
+| 足球总榜 | 评测状态、个人排名、全景实力尺、可折叠的前十交手矩阵、搜索、可排序表格、加载更多 | `bot.html#选手ID` 或 `m.html#对局ID` |
+| 选手档案 | 实力曲线、版本、邻近选手交手矩阵、对局记录。`#me` 与其他选手共用模板 | 对局记录进入 `m.html#对局ID` |
+| 单局复盘 | 回放、技术统计、关键时刻 | 可用时通过 `studio.html#rematch=对局ID` 带回编辑器 |
+| 编辑器 | 源码、试跑、试跑回放、提交入口 | 共用项目导航可去总榜、我的 Bot、讨论和指引 |
+
+排位导航按当前项目生成。切换项目时，编辑器和指引保留页面类型，`bot.html#me` 保留自己的档案入口，其他选手档案及单局页回到目标项目总榜。讨论区使用公共路径 `/rank/forum/`。
+
+## 2. 从页面定位 JS
+
+先看对应 HTML 的 `script[src]`，再顺着模块的 `import` 查共享代码。下列链接是本次取到的构建版本，部署更新后应从 HTML 重新找文件名。表中搜索词用于定位压缩代码，不依赖压缩后的函数名。
+
+| 入口或模块 | 可直接搜索的词 | 负责的逻辑 |
+| --- | --- | --- |
+| [ep8_index](https://arena.meowllm.top/assets/ep8_index-53RyOnmO.js) | `boardtable`、`dataset.b`、`dataset.g`、`dataset.t` | 更新成绩表、选手卡与精选回放三个区域，生成跨页链接 |
+| [play](https://arena.meowllm.top/assets/ep8_play-CcH2r0Sd.js) / [watch](https://arena.meowllm.top/assets/ep8_watch-DxQcJ6p_.js) / [replay](https://arena.meowllm.top/assets/ep8_replay-DFLKtqx7.js) → [arena-page](https://arena.meowllm.top/assets/arena-page-B-u-tAP_.js) | `location.hash`、`replay.html#r=`、`watch.html#bots=` | 三个入口传不同模式，共用参数读取和比赛界面。精选回放 ID 与分享回放码分开处理 |
+| [ep8_source](https://arena.meowllm.top/assets/ep8_source-DfHWkfEo.js) → [source-viewer](https://arena.meowllm.top/assets/source-viewer-DmoH6Qa3.js) | `hashchange`、`defaultId` | 切换选手源码，保留可分享地址 |
+| [rank_index](https://arena.meowllm.top/assets/rank_index-Dtt5rJIB.js) → [排位 kit](https://arena.meowllm.top/assets/kit-C2WrcgLE.js) | `routes.board`、`soccer_2v2`、`botHref`、`matchHref`、`parseReplay` | 大厅生成卡片，kit 提供项目配置、路由、导航、请求和回放解析。另一个同名 kit 属于站点通用界面 |
+| [board](https://arena.meowllm.top/assets/board-DQkD4C1a.js) | `pano`、`top-mx`、`dataset.sort`、`page_size`、`intervalMs` | 首批 200 条，支持翻页追加和服务端搜索。交手矩阵首次展开请求前十。榜单首批与评测状态分别配置 60 秒和 45 秒刷新间隔 |
+| [bot](https://arena.meowllm.top/assets/bot-ByV3-rKe.js) | `nearby_matrix`、`version_id`、`match_id` | 选手档案、邻近交手、版本与比赛链接 |
+| [match](https://arena.meowllm.top/assets/match-B1SBiRea.js) / [studio](https://arena.meowllm.top/assets/studio-CDv9rFXi.js) → [stage](https://arena.meowllm.top/assets/stage-DVKqOhg-.js) | `matchReplay`、`rematch`、`loadView3D`、`mode2d` | 单局页分别加载成绩和回放，编辑器加载规格与对手。两处复用排位播放界面 |
+| [soccer-stats](https://arena.meowllm.top/assets/soccer-stats-B2gOOxPb.js) | `goal_diff_pg`、`possession_pct` | 足球专用统计，供总榜、档案与单局页使用 |
+| [guide](https://arena.meowllm.top/assets/guide-CL8tsq-F.js) / [forum](https://arena.meowllm.top/assets/rank_forum_index-CUvvsY2b.js) | `template`、`limits` / `games`、`cats` | 项目指引与跨项目讨论各有入口 |
+
+## 3. 在 AIF1 中接入
+
+### Meow 站内接入
+
+[组件](../tracks/aif1-arena.js)使用普通外部脚本。将 `aif1-arena.js` 与 `aif1-3d/` 目录并排部署，后者包含项目现有 Three.js 运行库、赛车底盘和八站赛道数据。服务器应将 `.js` 和 `.mjs` 作为 JavaScript 模块返回。下面的 `/rank/aif1/` 和 `/ep-aif1/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
+
+**公共入口**放在站方公共模板中，每页引入一次。已有项目页无需增设 AIF1 内容容器。
+
+```html
+<script defer src="/assets/aif1-arena.js" data-rank-base="/rank/aif1/" data-episode-url="/ep-aif1/"></script>
+```
+
+- 在 `#rk-hdr .rk-gsw` 追加与足球、回旋镖同级的 AIF1。一旦顶栏重建，再检查入口是否缺失。站方已有相同 `data-game="aif1"` 时复用该节点。
+- 在 AIF1 排位路径下，项目与主导航按地址标记选中，保留公共讨论、节目网站、主题按钮、账号菜单和事件处理。其他项目切换到 AIF1 时，写 Bot、新手指引和我的 Bot 保留对应位置，其他档案及对局回到总榜。
+- 在节目区的 `.mw-header .mw-nav` 中加入节目链接。没有确定期号时可省去 `data-episode-url`，原有导航仍由站方负责。
+
+**AIF1 内容**放进站方页面的 `main#page`。每页只放一个对应视图，避免同时加载足球榜单等也会重写该容器的页面脚本。
+
+| 站方 URL 示例 | 内容容器 |
+| --- | --- |
+| `/rank/aif1/` | `<aif1-arena view="rank" src="/season.json"></aif1-arena>` |
+| `/rank/aif1/bot.html#me` 或 `#车队ID` | `<aif1-arena view="bot" src="/season.json"></aif1-arena>` |
+| `/rank/aif1/m.html#场次ID` | `<aif1-arena view="match" src="/season.json"></aif1-arena>` |
+| `/rank/aif1/studio.html` | `<aif1-arena view="studio" src="/season.json"></aif1-arena>`，由站方接入试跑和提交 |
+| `/rank/aif1/guide.html` | `<aif1-arena view="guide"></aif1-arena>` |
+| `/ep-aif1/` | `<aif1-arena view="episode" src="/season.json"></aif1-arena>` |
+
+站方仍需提供这些路由、注册项目并接入真实数据。公共入口脚本只处理导航，不会创建后端项目、替换登录会话或发起提交。原生顶栏适配依赖本次核对的 DOM 结构，站方改版后需要重新验证选择器。
+
+### 本地预览
+
+只有在没有 Meow 顶栏的预览页才使用 `data-shell="meow"`。预览沿用同一组导航，头像显示示例队名首字母。写 Bot 可编辑、打开和下载 Python 草稿，提供 `templates.cpp` 后可切换 C++。点击节目网站回到本地节目页，足球、回旋镖和讨论指向公开站点。
+
+```html
+<script src="/aif1-arena.js" data-view="rank" data-shell="meow" data-router="aif1" data-src="/season.json"></script>
+```
+
+单页入口的地址片段为 `#aif1/episode`、`#aif1/featured`、`#aif1/rank`、`#aif1/bot/me`、`#aif1/bot/车队ID`、`#aif1/races` 和 `#aif1/match/场次ID`。同一份数据传给节目页和总榜，两页分别显示。浏览器前进、后退和刷新均可保留页面位置。每个网页只给一个实例分配该路由前缀。
+
+**自定义路由**时移除 `data-router`，通过 `links` 覆盖目标。档案和单局读取 `#me`、`#车队ID` 或 `#场次ID`，亦可通过 `item` 明确指定。已用自定义元素的页面可直接给 `panel.data` 赋值。未配置路由和目标链接时，按钮在当前组件内切换，不改宿主 URL。
+
+```js
+const panel = document.querySelector('aif1-arena')
+panel.data = {
+  ...snapshot,
+  links: {
+    episode: '/ep-aif1/', rank: '/rank/aif1/', bot: '/rank/aif1/bot.html',
+    match: '/rank/aif1/m.html', studio: '/rank/aif1/studio.html',
+    guide: '/rank/aif1/guide.html', forum: '/rank/forum/'
+  }
+}
+```
+
+| 公开字段 | 页面行为 |
+| --- | --- |
+| `result`、`featured`、`layouts` | 节目赛果与内嵌的 2D / 3D 回放。提供 `featured` 时直接播放这场记录 |
+| `board.standings` 或 `entries` | 车队名、版本、名次和实力分。稳定 ID 优先取 `bot_id`，本地账本使用队名。可排序、搜索，每批展示 200 行 |
+| `board.poles`、`reliability`、`peak_kmh` | 现役版本杆位数、完赛率与极速，直接使用天梯统计 |
+| `events[].id / track / cars` | 赛历、档案、单局成绩与交手矩阵。矩阵只比较双方现役版本，按对手查看的历史记录保留对手版本。按车队 ID 关联，按场次 ID 回车直达复盘 |
+| `events[].playback` | 该场的共享时间轴与赛车姿态数据。没有回放时只显示裁判成绩 |
+| `links.play / battle / submit / rules` | 可选的人机、Bot 对战、提交和规则入口，未配置则隐藏 |
+
+### 四个页面的布局和交互
+
+页面布局依据 [Meow 排位样式](https://arena.meowllm.top/assets/kit-UpCQFftX.css)、[Studio 样式](https://arena.meowllm.top/assets/studio-yfeb0DhT.css)和[播放器样式](https://arena.meowllm.top/assets/stage-DRPsQNXG.css)核对。上面的 JS 索引列出对应行为。组件在 Shadow DOM 中实现，继承站方主题变量，不依赖线上构建文件名。
+
+- **排位总榜**按标题、状态、个人排位与编辑入口、实力尺、交手矩阵、搜索和榜单排列。可整行点击或按 Enter 打开档案。站方提供 `p99_step_ms` 时显示该指标。本地赛历只保留单场汇总，因此单独标明最高单场 p99。
+- **写 Bot**左侧代码区支持语言切换、行号、着色、模板恢复、文件读写和浏览器本机草稿。右侧显示赛道舞台与诊断。桌面可拖动中间分隔条，手机切换代码、舞台、诊断。Ctrl + S 下载，Ctrl + Enter 试跑，Ctrl + Shift + Enter 请求确认提交。无服务时只展示存档与本地命令。
+- **我的 Bot**把技术统计、交手明细放在版本历史之前。按时间和按对手可切换，现役对手与旧版记录分开。曲线和版本列表在宽屏并列。悬停曲线显示对应场次及分数。
+- **对局复盘**左侧是 16:9 舞台和进度控制，右侧是名次、步时、关键时刻和重打入口。空格播放或暂停，左右箭头切换采样帧。支持复制对局号、分享链接和导出 PNG 战报。重打会把对手、赛道、种子带入 Studio，需主动试跑。
+
+### 内嵌 3D 与剧场模式
+
+试跑、对局复盘和精选回放共用同一个播放器。画面按钮切换 2D 俯视与 WebGL 2 渲染。新快照默认尝试 3D，浏览器用 `rk_aif1_view` 记录上次选择。资源加载失败时保留可操作的 2D 画面，可以点击 3D 重试。
+
+点击车手名切换焦点，3D 支持跟车、环绕、航拍。环绕视角可拖动旋转、滚轮缩放、双击复位。点击剧场放大原舞台，按 Esc 或点击收起还原，不打开新页。画面切换、剧场和关键时刻共用相同的进度、倍速与播放状态。
+
+3D 首次使用 UHD，可切换 HD 和标准。高清两档共用高清赛道的建模与纹理生成代码，UHD 增加分区细节、高清路面、远景剔除及材质处理。按容器大小与设备像素比渲染，UHD 像素预算上限为 3840 × 2160。浏览器记住画质和赛车线选择。
+
+绿色、黄色和红色赛车线对应 Vector 单车示范圈的加速、收油和制动。跟车时显示速度、名次、圈数、旗语和未执行的罚时。遥测面板展示实际踏板、制动力、能量、走线、转向、轮胎、四轮载荷及圈速。裁判列表按时间列出旗语、判罚和进站执行罚时的记录。点击带有车手的判罚会定位并跟车，最终成绩使用裁判结算后的时间。
+
+站方试跑回调需返回对应场次的 `event.playback` 与 `layout`。字段由 `arena_export.project` 产生，`track` 使用天梯目录中的赛道 ID，`frames` 每行为秒数与按发车顺序排列的累计里程。`poses[帧][车手]` 按 `poseKeys` 提供横向位置、速度、转向、进站状态等。`pitLane` 和 `designs` 为可选渲染参数。旧数据缺少姿态时仅能根据里程估算中心线上的运动。三维赛车按席位着色，不依赖私有角色贴图。
+
+### 本机试跑
+
+在完整演示包中运行 `AIF1-Arena.cmd`，或在仓库根目录执行以下命令。需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++，内置对手也有 C++ 车手。双击离线 HTML 只播放存档。
+
+```powershell
+python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
+```
+
+本地服务仅绑定 127.0.0.1，默认端口 8766。试跑为演示车队 apex-reserve 新建临时账本，执行准入、单车排位、按排位结果发车、12 圈比赛及动作复算。种子控制对手抽取，赛道决定原裁判使用的赛道编号。试跑不计入已导出的排行榜。Ctrl+C 停止。
+
+此服务**没有不可信程序沙箱**，只用于自己的电脑。默认仅运行内置车手和启动时 `--trust 路径` 指定的源码快照。启动器开启 `--review`，修改后的草稿须在本机终端按提示检查临时文件并输入 `RUN` 才会执行。不要运行陌生代码，不要将服务公开部署。站方使用自己的隔离执行环境与下方服务接口。
+
+### 站方服务
+
+在赋值 `panel.data` 之前将异步函数绑定到 `panel.services`。由宿主接入已经鉴权的服务，页面不接收密钥或直接执行源码。
+
+| 方法 | 入参 | 返回内容 |
+| --- | --- | --- |
+| `run(payload, {signal})` | `source, language, opponent, track, seed, name, note`，同局重打另带 `rematch` | `{message, stderr, event, layout}`，event 和 layout 对应公开快照中的单个场次与赛道。stderr 只供当前会话显示 |
+| `submit(payload, {signal})` | 用户确认后的代码和表单值 | `{message}`，服务端返回本次提交的状态 |
+| `restore({botId, versionId}, {signal})` | 本人确认要换回的历史版本 | 含新出战版本的完整页面快照。未提供方法时隐藏换回操作 |
+
+切页时组件中止本页等待。回调失败可抛出供用户查看的错误。草稿保存在当前浏览器的 localStorage，按用户 ID 或车队 ID 区分。API Token 管理由宿主提供 `links.tokens`，组件不保存令牌。
+
+### 我的 Bot
+
+参考[官网档案入口](https://arena.meowllm.top/rank/soccer/bot.html#me)与[公开脚本](https://arena.meowllm.top/assets/bot-ByV3-rKe.js)。`#me` 是当前用户的别名。由宿主在获得会话结果后为**当前实例**设置 `panel.data`。不要把私人信息、源码、凭证或用户身份写入共用快照。
+
+- `me: null` 表示未登录，按需提供 `links.login`。已登录未提交用 `me: {bot:null}`，入口为 `links.studio`。
+- 已有 Bot 用 `me: {bot:{id:'…'}}`，对应车队须在载入的榜单中。本地演示可用 `myId`。没有身份数据时隐藏个人入口。
+- 当前版本取行内的 `version` 或 `version_no`。可选的 `versions[]` 提供 `version_no`、`version_id`、`state`、`queue_ahead`、`eta_sec`。最新提交尚未出战时独立展示，旧版战绩仍可查看。
+- 在车队行提供 `rating_snapshots[]`，每项带 `version_id`、`games_played` 和 `rating`。同一版本至少两个采样点才画曲线。版本切换同步更新技术统计与参赛记录。页面顶部展示现役版本总览。
+- 登录、提交、排队进度更新、版本换回和源码权限由站方服务处理。组件仅展示已提供的数据，未访问个人后台。站方可重新赋值或调用 `panel.reload()` 刷新数据地址。筛选、分页和交手统计均只覆盖已载入的记录。
+
+### 导出与本地验证
+
+在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。
+
+```powershell
+./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
+./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
+python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --site dist/meow-judge11 --preview AIF1-Arena-local.html
+python -X utf8 tracks/test_arena_export.py
+python -X utf8 tracks/test_arena_local.py
+node tracks/test-arena.mjs
+```
+
+[导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
+
+`--site` 生成网页、组件、三维资源和独立的 `race-N.gz`，只在打开对应的比赛时读取帧。请将压缩文件作为二进制文件原样提供，不要再添加 Content-Encoding。示例站点按页面同目录解析归档名。使用 `--out season.json` 可得到包含全部压缩帧的单个数据文件，适合嵌入其他路径的页面。部署与离线打包需要仓库已锁定的 Three.js 依赖。
+
+离线 HTML 内嵌模块和模型，打开时无需联网。2D 按累计里程和横向偏移插值，3D 使用原观赛器的赛道几何、姿态与镜头算法。仅含动作的 12 圈记录和稀疏采样的大奖赛通过 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。[f1-circuits](https://github.com/bacinger/f1-circuits)、赛车底盘及渲染依赖的许可见资源目录的 `CREDITS.txt` 和离线 HTML 内嵌署名。

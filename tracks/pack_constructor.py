@@ -9,7 +9,7 @@ files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/a
 files += ["tracks/"+name for name in (
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","dynamics.py","physics.py","pit.py","test_pit.py","bench.py","legacy_physics.py","contacts.py","test_physics.py","steering.py","suspension.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
-    "league.py","verify.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
+    "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",

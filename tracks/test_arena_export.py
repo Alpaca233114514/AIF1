@@ -1,0 +1,114 @@
+import base64
+import gzip
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena_export import export, preview, project
+
+
+class ArenaExportTests(unittest.TestCase):
+    def setUp(self):
+        self.name = "A</script><script>alert(1)</script>"
+        self.car = dict(grid=1, team=self.name, place=1, finish=105, ticket="private",
+                        q_file="private", version=1, status="OK")
+        self.event = dict(id=8, track="shanghai", cars=[self.car], file="/private/race.json.gz")
+        self.history = dict(events=[self.event])
+        self.board = dict(standings=[dict(team=self.name, rank=1, rating=1500, files="private")])
+        self.result = dict(names=[self.name], score=[2], stats=dict(track="shanghai", cars=[self.car]),
+                           bots=["private"])
+
+    def test_public_fields_and_embedded_json(self):
+        data = export(self.board, self.history, self.result)
+        self.assertNotIn("private", json.dumps(data))
+        self.assertNotIn(self.name, preview(data))
+        self.assertNotIn("playback", data["events"][0])
+        self.assertEqual(data["events"][0]["cars"][0]["team"], self.name)
+
+    def test_track_and_order(self):
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=[self.name],
+                   frames=[dict(turn=i, cars=[dict(s=i*6)]) for i in range(8)], result=self.result)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "race.json.gz"
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            data = export(self.board, self.history, replays=path.parent, featured=path)
+            self.assertEqual(data["featured"], data["events"][0]["playback"])
+            self.assertEqual(data["featured"]["frames"], [[i / 10, i * 6] for i in range(8)])
+            self.assertEqual(data["featured"]["moments"], [])
+            self.assertEqual(len(data["layouts"]["shanghai"]["path"]), 360)
+            self.assertNotIn("private", json.dumps(data))
+            self.event["track"] = "monaco"
+            with self.assertRaises(ValueError):
+                export(self.board, self.history, replays=path.parent)
+            self.event["track"] = "shanghai"
+            self.car["team"] = "Other"
+            with self.assertRaises(ValueError):
+                export(self.board, self.history, replays=path.parent)
+
+    def test_public_diagnostics(self):
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11",
+                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, secret="private")),
+                   names=[self.name],
+                   frames=[dict(turn=i, cars=[dict(s=i*6, stops=i, left=1.2, steer=.02, v=60,
+                                                  ghost=bool(i), lane="IN", secret="private")]) for i in range(2)],
+                   result=dict(self.result, bots=[dict(avg_ms=.2, p99_ms=.5, max_ms=2,
+                                                      faults=["private"], stderr="private")]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "race.json.gz"
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            data = export(self.board, self.history, featured=path)
+            self.assertNotIn("private", json.dumps(data))
+            self.assertEqual(data["featured"]["timings"][0]["faults_count"], 1)
+            self.assertEqual(data["featured"]["moments"][0]["time"], .1)
+            race = data["featured"]
+            self.assertEqual(data["layouts"]["shanghai"]["id"], "shanghai")
+            self.assertEqual(race["pitLane"]["boxes"], [-5])
+            self.assertEqual(race["track"], "shanghai")
+            self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
+                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1))
+
+    def test_late_ghost_and_single_contact_verdict(self):
+        names=["A","B"]
+        frames=[dict(turn=0,cars=[dict(s=0,finish=None),dict(s=-8,finish=None)]),
+                dict(turn=1,cars=[dict(s=2,finish=.1,ghost=True),dict(s=-7,finish=None)])]
+        reviews=[dict(turn=1,seat=1,other=0,reason="rear_end",decision="penalty",intent="suspected"),
+                 dict(turn=0,seat=0,other=1,reason="contact",decision="racing_incident")]
+        penalties=[dict(turn=1,seat=1,reason="rear_end",seconds=10)]
+        doc=dict(header=dict(format="AIF1/1",track="shanghai",dt=.1,physics="grip-12"),
+                 names=names,frames=frames,result=dict(stats=dict(reviews=reviews,penalties=penalties)))
+        race=project(doc,"shanghai",names,{})
+        key=race["poseKeys"].index("ghost")
+        self.assertEqual([[c[key] for c in row] for row in race["poses"]],[[None,None],[True,None]])
+        self.assertEqual([e["kind"] for e in race["moments"]],["review","penalty"])
+        self.assertIn("不处罚",race["moments"][0]["label"])
+        self.assertIn("疑似主动撞击",race["moments"][1]["label"])
+        self.assertEqual(race["flags"],["GREEN","GREEN"])
+
+    def test_full_race_signals(self):
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),
+                   names=[self.name], frames=[dict(turn=i, cars=[dict(s=i*6, lap=1, v=60, penalty_s=p,
+                   tyres=dict(life=[.92]*4, temperature=[80]*4), wheel_load=[2000]*4)],
+                   control=dict(flag="YELLOW" if i==1 else "GREEN"), actions=[dict(secret="private")],
+                   telemetry=[dict(throttle=.75, brake=0, secret="private")]) for i,p in enumerate([0,5,0])],
+                   result=dict(self.result, stats=dict(self.result["stats"],
+                               penalties=[dict(turn=1, seat=0, reason="yellow_speed", seconds=5)])))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "race.json.gz"
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            data = export(self.board, self.history, featured=path, packed=True)
+            race = data["featured"]
+            self.assertEqual(race["laps"], 12)
+            self.assertGreater(len(data["layouts"]["shanghai"]["guide"]), 1000)
+            self.assertEqual([m["kind"] for m in race["moments"]], ["control","penalty","control","control"])
+            rows = json.loads(gzip.decompress(base64.b64decode(race["packed"])))
+            self.assertNotIn("private", json.dumps(rows))
+            self.assertEqual(rows["flags"], ["GREEN","YELLOW","GREEN"])
+            self.assertEqual(rows["telemetry"][1][0][:6], [.75,0,None,[2000]*4,[92]*4,[80]*4])
+
+
+if __name__ == "__main__":
+    unittest.main()

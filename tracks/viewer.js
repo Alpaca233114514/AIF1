@@ -1,5 +1,5 @@
 import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
-import {cameras,chaseView,following} from 'camera'
+import {cameras,chaseView,following,pose} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
@@ -177,17 +177,6 @@ let toMap,carColors
 function section(t,s){
   return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
 }
-function pose(t,s,offset=0){
-  const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
-  const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
-  const k=j=>T.MathUtils.lerp(a[j],b[j],u-i)
-  const forward=new V(k(4),k(5),k(6)).normalize()
-  const left=up.clone().cross(forward).normalize()
-  const f=u-i,trackStep=t.length/n
-  const chord=f*(1-f),h=trackStep*chord
-  const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
-  return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
-}
 async function load(id){
   const [data,glb]=await Promise.all([unpack(id+'.json'),unpack(id)])
   const t=JSON.parse(new TextDecoder().decode(data))
@@ -290,7 +279,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -402,7 +391,8 @@ function flags(idx,focus){
   signal.hidden=penalty.hidden=true
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
-  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty)
+  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty,
+    replay.frames.slice(Math.max(0,idx-19),idx+1))
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -463,6 +453,7 @@ function render(take){
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
+    dot.material.opacity=car.ghost?.active ? .45 : 1
     selectDot(dot,chosen,ctrl.getDistance(),car,cam)
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))

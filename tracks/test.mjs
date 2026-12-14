@@ -27,6 +27,20 @@ for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
 assert.deepEqual(interventions({scrub:.15,reasons:[]}),[])
 assert.deepEqual(interventions({scrub:.15,reasons:['traction_recovery']}),['牵引恢复'])
 assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
+{
+  const signal={style:{}},penalty={}
+  const car={race_flag:'GREEN',strikes:0}
+  const frame={cars:[car,car],control:{incidents:[],reviews:[
+    {seat:1,other:0,decision:'racing_incident'}]}}
+  sportingFlags(frame,frame,0,String,signal,penalty)
+  assert.equal(signal.hidden,true)
+  assert.match(penalty.textContent,/比赛接触 · 不处罚/)
+  frame.control.reviews=[]
+  frame.control.incidents=[{s:350,seat:1,reason:'stopped'}]
+  sportingFlags(frame,frame,0,String,signal,penalty)
+  assert.equal(signal.hidden,true)
+  assert.equal(penalty.hidden,true)
+}
 const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
@@ -85,7 +99,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -202,7 +216,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

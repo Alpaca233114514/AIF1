@@ -1,6 +1,19 @@
-import {Vector3 as V} from 'three'
+import {Vector3 as V,MathUtils} from 'three'
 
 const up=new V(0,1,0)
+
+export function pose(t,s,offset=0){
+  const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
+  const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
+  const k=j=>MathUtils.lerp(a[j],b[j],u-i)
+  const forward=new V(k(4),k(5),k(6)).normalize()
+  const left=up.clone().cross(forward).normalize()
+  const f=u-i,trackStep=t.length/n
+  const chord=f*(1-f),h=trackStep*chord
+  const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
+  return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
+}
+
 export const following=mode=>mode==='chase'||mode==='orbit'
 
 // 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.

@@ -19,7 +19,7 @@ def full(g):
 
 
 class SportingTests(unittest.TestCase):
-    def test_clear_rear_end_penalised_without_caution_or_auto_brakes(self):
+    def test_rear_end_is_reviewed_without_yellow_or_auto_brakes(self):
         g=Game(3,0)
         a,b,c=g.cars
         a.update(s=200.,left=0.,v=32.)
@@ -31,6 +31,8 @@ class SportingTests(unittest.TestCase):
         self.assertIn("contact",f["telemetry"][1]["reasons"])
         self.assertEqual(b["penalty_s"],10)
         self.assertEqual(f["control"]["flag"],"GREEN")
+        self.assertEqual(f["control"]["reviews"][0]["decision"],"penalty")
+        self.assertEqual(f["control"]["reviews"][0]["intent"],"unproven")
         self.assertEqual(f["control"]["incidents"],[])
         self.assertEqual([a["penalty_s"],c["penalty_s"]],[0,0])
         self.assertFalse(f["control"]["vsc"])
@@ -52,6 +54,7 @@ class SportingTests(unittest.TestCase):
         f=g.step(full(g))
         self.assertIn("contact",f["telemetry"][1]["reasons"])
         self.assertLess(c["s"],a["s"])
+        self.assertEqual(g.control.reviews[0]["decision"],"racing_incident")
         self.assertFalse(g.control.yellow)
         self.assertTrue(all(car["race_flag"]=="GREEN" for car in g.cars))
         g.step(full(g))
@@ -70,6 +73,64 @@ class SportingTests(unittest.TestCase):
         self.assertIn("contact",f["telemetry"][0]["reasons"])
         self.assertEqual(g.control.penalties,[])
         self.assertFalse(g.control.yellow)
+        self.assertEqual(len(g.control.reviews),1)
+
+    def test_repeated_full_throttle_impact_is_one_review_per_episode(self):
+        g=Game(2,0)
+        a,b=g.cars
+        for _ in range(2):
+            a.update(s=200.,left=0.,v=30.)
+            b.update(s=189.,left=0.,v=46.)
+            for _ in range(6):
+                g.step(full(g))
+        self.assertEqual([r["intent"] for r in g.result()["stats"]["reviews"]],["unproven","suspected"])
+        self.assertEqual(b["penalty_s"],20)
+        self.assertFalse(g.control.yellow)
+
+    def test_archived_contact_keeps_original_flag(self):
+        g=Game(2,0,physics="grip-11")
+        g.cars[0].update(s=100.,left=0.,v=30.)
+        g.cars[1].update(s=94.5,left=0.,v=32.)
+        f=g.step(full(g))
+        self.assertEqual(f["control"]["flag"],"YELLOW")
+        self.assertNotIn("reviews",f["control"])
+        self.assertNotIn("reviews",g.result()["stats"])
+
+    def test_edge_stall_once_off_track_and_queue_are_clear(self):
+        g=Game(4,0)
+        a,b,c,d=g.cars
+        a.update(s=200.,left=7.)
+        b.update(s=194.,left=7.)
+        c.update(s=300.,left=-10.)
+        d.update(s=0.,left=0.,v=25.)
+        for _ in range(25):
+            f=g.step({3:dict(v=25,left=0)})
+        self.assertEqual(f["control"]["flag"],"YELLOW")
+        self.assertEqual(d["race_flag"],"YELLOW")
+        self.assertEqual([e["seat"] for e in g.control.reviews],[0])
+        self.assertEqual(f["control"]["reviews"],[])
+        for _ in range(5):
+            g.step(full(g))
+        self.assertFalse(g.control.yellow)
+
+    def test_sideways_intrusion_is_local_and_can_be_passed(self):
+        g=Game(2,0)
+        a,b=g.cars
+        a.update(s=200.,left=9.,yaw=1.57,v=5.)
+        b.update(s=199.,left=0.,v=30.)
+        rc=g.control
+        for turn in range(1,7):
+            rc.turn=turn
+            rc.begin([c.copy() for c in g.cars],[0,1])
+            if turn==6:
+                b["s"]+=3
+            rc.review([dict(reasons=set()) for c in g.cars])
+        self.assertEqual(rc.state()["flag"],"YELLOW")
+        self.assertEqual([e["reason"] for e in rc.reviews],["sideways"])
+        self.assertEqual(rc.penalties,[])
+        a["yaw"]=0.
+        g.step(full(g))
+        self.assertFalse(rc.yellow)
 
     def test_sustained_squeeze_only_penalises_intruder_once(self):
         for side in (-1,1):
@@ -107,8 +168,8 @@ class SportingTests(unittest.TestCase):
         self.assertFalse(g.control.yellow)
 
     def test_wall_scrape_and_heavy_impact(self):
-        for lateral,flag in [(1.,"GREEN"),(13.,"YELLOW")]:
-            g=Game(2,0)
+        for physics,lateral,flag in [("grip-10",1.,"GREEN"),("grip-10",13.,"YELLOW"),("grip-12",13.,"GREEN")]:
+            g=Game(2,0,physics=physics)
             edge=g.walls[g.index(100.)]
             g.cars[0].update(s=100.,left=edge-.01,v=35.,lateral_v=lateral)
             f=g.step(full(g))
@@ -116,8 +177,8 @@ class SportingTests(unittest.TestCase):
             self.assertEqual(f["control"]["flag"],flag)
 
     def test_contact_replay_selects_original_ruling(self):
-        for legacy in (False,True):
-            g=Game(2,0)
+        for physics,legacy in [("grip-10",False),("grip-10",True),("grip-11",True),("grip-12",False),("grip-12",True)]:
+            g=Game(2,0,physics=physics)
             g.control.legacy_contact_flags=legacy
             doc=dict(names=["a","b"],header=g.header(),frames=[g.frame()])
             self.assertEqual("stewarding" in doc["header"],not legacy)
@@ -126,9 +187,10 @@ class SportingTests(unittest.TestCase):
                                              if g.turn<25 else {}))
             doc["result"]=g.result()
             first=next(f for f in doc["frames"][1:] if "contact" in f["telemetry"][1]["reasons"])
-            self.assertEqual(first["control"]["flag"],"YELLOW" if legacy else "GREEN")
+            yellow=legacy and not g.separate_reviews
+            self.assertEqual(first["control"]["flag"],"YELLOW" if yellow else "GREEN")
             self.assertEqual(verify(doc),g.turn)
-            first["control"]["flag"]="GREEN" if legacy else "YELLOW"
+            first["control"]["flag"]="GREEN" if yellow else "YELLOW"
             with self.assertRaises(ValueError):
                 verify(doc)
 
@@ -150,26 +212,29 @@ class SportingTests(unittest.TestCase):
         self.assertGreater(b["v"],50)
 
     def test_vsc_delta_and_recovery_no_black_for_stall(self):
-        g=Game(2,0)
-        stalled,fast=g.cars
-        stalled.update(s=350.,left=3.)
+        g=Game(5,0)
+        stalled,fast=g.cars[0],g.cars[-1]
+        for c,left in zip(g.cars,(-5.4,-1.8,1.8,5.4)):
+            c.update(s=350.,left=left)
         fast.update(s=0.,left=-2.,v=75.)
-        for _ in range(20):
-            f=g.step({1:dict(v=75,left=-2)})
+        for _ in range(23):
+            f=g.step({4:dict(v=75,left=-2)})
+            self.assertFalse(f["control"]["vsc"])
+        f=g.step({4:dict(v=75,left=-2)})
         self.assertTrue(f["control"]["vsc"])
         self.assertIsNone(f["control"]["speed_limit"])
         for _ in range(12):
-            g.step({1:dict(v=75,left=-2)})
+            g.step({4:dict(v=75,left=-2)})
         self.assertEqual(fast["v"],75.)
         self.assertLess(fast["vsc_delta"],0)
         self.assertIn("vsc_delta",[p["reason"] for p in g.control.penalties])
-        for _ in range(68):
-            g.step({1:dict(v=19,left=-2)})
+        for _ in range(64):
+            g.step({4:dict(v=19,left=-2)})
         self.assertEqual(stalled["flag"],"RETIRED")
         self.assertEqual(stalled["penalty_s"],0)
         self.assertEqual(g.control.state()["flag"],"VSC_ENDING")
         for _ in range(100):
-            g.step({1:dict(v=19,left=-2)})
+            g.step({4:dict(v=19,left=-2)})
         self.assertFalse(g.control.vsc)
 
     def test_track_limits_do_not_stop_car_at_gate(self):

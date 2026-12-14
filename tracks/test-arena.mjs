@@ -1,0 +1,435 @@
+import {chromium} from 'playwright-core'
+import {readFile} from 'node:fs/promises'
+import {pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+
+const source = await readFile(new URL('./aif1-arena.js',import.meta.url),'utf8')
+const browser = await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+try {
+  const page = await browser.newPage({offline:true})
+  const errors = []
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',m=>{if(m.text().startsWith('AIF1 3D'))console.log(m.text().slice(0,380))})
+  page.setDefaultTimeout(5000)
+  const origin = 'https://aif1.invalid/'
+  const teams = ['A / 甲#1','B','C']
+  const start = teams.map((team,i)=>({team,version:2,place:i+1,grid:i+1,finish:82+i}))
+  const fixture = {
+    board:{standings:teams.map((team,i)=>({team,version:2,rank:i+1,rating:1600-i*100,races:i+1})),
+      poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
+    events:[
+      {id:'old',track:'shanghai',cars:[{...start[0],version:1},start[1]]},
+      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+        poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
+    ],
+    result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
+    layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]]}},
+    myId:'B',links:{submit:'javascript:alert(1)'}
+  }
+  let requests = 0
+  await page.route('**/*',r=>{
+    const path = r.request().url().slice(origin.length)
+    if (path.startsWith('rank/')) {
+      const own = path.startsWith('rank/aif1/')
+      return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><main id="page">'+
+        '<script src="/arena.js" data-rank-base="/rank/aif1/" data-episode-url="/ep-test/" '+
+        (own ? 'data-view="rank" data-src="/feed"' : '')+'></script></main>'})
+    }
+    if (path==='') return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><script src="/arena.js" data-view="episode" data-router="demo" data-src="/feed"></script>'})
+    if (path==='arena.js') return r.fulfill({contentType:'text/javascript',body:source})
+    if (path==='feed') return ++requests===1 ? r.fulfill({status:503}) : r.fulfill({json:fixture})
+    return r.abort()
+  })
+  const panel = page.locator('aif1-arena')
+  const pick = s => panel.locator(s)
+  const visit = async label=>panel.getByText(label,{exact:true}).first().click()
+  await page.goto(origin)
+  await visit('重试')
+  await pick('#race tbody').waitFor()
+  assert.deepEqual(await pick('#race tbody td:first-child').allTextContents(),['1','1','—'])
+  assert.equal(await pick('#rank').isVisible(),false)
+  await visit('排位总榜')
+  await pick('#rows tbody').waitFor()
+  assert.equal(await pick('a[href^="javascript:"]').count(),0)
+  assert.equal(await pick('#episode').isVisible(),false)
+  await pick('.matrix summary').click()
+  assert.equal(await pick('.matrix tbody tr:first-child td:nth-child(3)').innerText(),'1/0/0')
+  await pick('th button').filter({hasText:'场次'}).click()
+  assert.equal(await pick('#rows tbody tr:first-child td:first-child').innerText(),'3')
+  await pick('input[type=search]').fill('甲')
+  assert.equal(await pick('#rows tbody tr').count(),1)
+  await pick('#rows .name').click()
+  await pick('#rank h1').filter({hasText:teams[0]}).waitFor()
+  assert.equal(await pick('[role=status]').innerText(),'')
+  assert.equal(await pick('.rk-sheet .rk-cell').count(),1)
+  await visit('v1')
+  assert.match(await pick('.rk-sheet .rk-cell').innerText(),/old/)
+  await visit('按对手')
+  await pick('section section summary').first().click()
+  assert.match(await pick('section section details').first().innerText(),/查看对手档案/)
+  await visit('按时间')
+  await visit('v2')
+  await pick('.rk-sheet .rk-cell').first().click()
+  await pick('.stage').waitFor()
+  const slider = pick('.stage input')
+  await pick('.stage .controls [aria-label="播放"]').click()
+  await page.waitForFunction(()=>Number(document.querySelector('aif1-arena').shadowRoot.querySelector('.stage input').value)>0)
+  await slider.fill('2')
+  assert.equal(await pick('.stage .controls [aria-label="播放"]').count(),1)
+  await pick('[aria-label="前进一步"]').click()
+  assert.equal(await slider.inputValue(),'3')
+  const opacity=()=>pick('.stage svg[aria-label] > g > g').evaluateAll(nodes=>nodes.map(n=>+n.getAttribute('opacity')))
+  assert.deepEqual(await opacity(),[.45,1,1])
+  await pick('[aria-label="后退一步"]').click()
+  assert.equal(await slider.inputValue(),'1')
+  assert.deepEqual(await opacity(),[1,1,1])
+  await visit('导出战报图')
+  assert.equal(await pick('dialog[open] canvas').count(),1)
+  await visit('关闭')
+  await page.reload()
+  await pick('.stage').waitFor()
+  await visit('排位总榜')
+  await pick('input[type=search]').fill('race/1')
+  await pick('input[type=search]').press('Enter')
+  await pick('.stage').waitFor()
+  await page.goBack()
+  await pick('#rank .toolbar').waitFor()
+  await visit('我的 Bot')
+  assert.match(await pick('#rank .rk-kv').innerText(),/75.0%/)
+  await panel.evaluate(el=>{el.data={me:null,links:{login:'/signin'}}})
+  assert.equal(await pick('.panel a').getAttribute('href'),origin+'signin')
+  await panel.evaluate(el=>{el.data={me:{bot:null},links:{studio:'/studio'}}})
+  assert.equal(await pick('.panel a').getAttribute('href'),origin+'studio')
+  await panel.evaluate(el=>{el.data={me:{bot:{id:'abc'}},entries:[{name:'Team',bot_id:'abc',
+    rating:1700,version_no:2,versions:[{version_no:3,version_id:'v3',state:'queued',queue_ahead:2},
+      {version_no:2,version_id:'v2'}],rating_snapshots:[{version_id:'v2',rating:1650,games_played:1},
+        {version_id:'v2',rating:1700,games_played:2}]}]}})
+  assert.match(await pick('#rank').innerText(),/最新提交 v3/)
+  assert.equal(await pick('#rank polyline').count(),1)
+  await visit('v3')
+  assert.equal(await pick('#rank polyline').count(),0)
+  assert.match(await pick('#rank').innerText(),/出战中 v2/)
+  await panel.evaluate(el=>{
+    el.services={restore:async ({botId,versionId})=>{
+      el.requested=[botId,versionId]
+      return {...el.data,entries:[{...el.data.entries[0],version_no:1}]}
+    }}
+    el.data.entries[0].versions.push({version_no:1,version_id:'v1',state:'superseded'})
+    el.data=el.data
+  })
+  page.once('dialog',d=>d.accept())
+  await visit('换回')
+  await pick('.rk-bot-head').filter({hasText:'出战中 v1'}).waitFor()
+  assert.deepEqual(await panel.evaluate(el=>el.requested),['abc','v1'])
+  await panel.evaluate(el=>{
+    el.removeAttribute('router')
+    el.setAttribute('view','rank')
+    el.data={entries:Array.from({length:201},(_,i)=>({name:'<img>'+i,bot_id:'id/'+i,rank:i+1,rating:100-i,author_nick:'Alice'})),
+      links:{bot:'/bot.html'}}
+  })
+  assert.equal(await pick('#rows tbody tr').count(),200)
+  await visit('加载更多')
+  assert.equal(await pick('#rows tbody tr').count(),201)
+  assert.equal(await pick('#rows img').count(),0)
+  assert.equal(await pick('#rows a').first().getAttribute('href'),origin+'bot.html#id%2F0')
+  await panel.evaluate(el=>{el.reload();el.data={standings:[]}})
+  await page.waitForLoadState('networkidle')
+  assert.equal(await pick('.empty').count(),1)
+  await panel.evaluate((el,fixture)=>{
+    el.services = {
+      async run(payload) {
+        el.lastRun = payload
+        return {message:'试跑回调完成',stderr:'log-123',layout:fixture.layouts.shanghai,event:fixture.events[1]}
+      },
+      async submit(payload) {el.lastSubmit=payload;return {message:'模拟提交已接收'}}
+    }
+    el.data = fixture
+    el.setAttribute('view','studio')
+  },fixture)
+  await page.setViewportSize({width:1280,height:820})
+  const run=pick('.st-try>button')
+  assert.ok(await run.isVisible())
+  assert.ok(await pick('.st-submit>button').isVisible())
+  await pick('.st-split').press('ArrowRight')
+  assert.equal(await pick('.st-split').getAttribute('aria-valuenow'),'46')
+  await pick('.editor').fill('print(100)')
+  assert.equal(await pick('.syntax').innerText().then(t=>t.trim()),'print(100)')
+  await pick('.editor').press('Control+Enter')
+  await pick('.st-result').filter({hasText:'试跑回调完成'}).waitFor()
+  assert.equal(await panel.evaluate(el=>el.lastRun.source),'print(100)')
+  await visit('私密 stderr')
+  assert.match(await pick('.st-pane').innerText(),/log-123/)
+  page.once('dialog',d=>d.dismiss())
+  await pick('.editor').press('Control+Shift+Enter')
+  assert.equal(await panel.evaluate(el=>el.lastSubmit),undefined)
+  page.once('dialog',d=>d.accept())
+  await pick('.editor').press('Control+Shift+Enter')
+  await pick('.st-result').filter({hasText:'模拟提交已接收'}).waitFor()
+  assert.equal(await panel.evaluate(el=>el.lastSubmit.source),'print(100)')
+  await page.setViewportSize({width:390,height:844})
+  assert.equal(await run.isVisible(),false)
+  assert.ok(await pick('.st-mdock').isVisible())
+  await visit('舞台')
+  assert.ok(await pick('.rk-stage').isVisible())
+  await visit('诊断')
+  assert.ok(await pick('.st-tabs').isVisible())
+  await visit('代码')
+  assert.ok(await pick('.editor').isVisible())
+  await page.setViewportSize({width:1280,height:820})
+  assert.deepEqual(errors,[])
+  console.log('Arena navigation, matrix, sorting, playback, isolation and pagination passed')
+
+  async function insertHost() {
+    await page.evaluate(()=>{
+      const bar=document.createElement('header')
+      bar.id='rk-hdr'
+      bar.innerHTML='<nav class="rk-gsw"><a data-game="soccer" aria-current="true">足球</a><a data-game="boomerang">回旋镖</a></nav>'+
+        '<nav class="rk-nav"><a data-nav="board">排位总榜</a><a data-nav="me" aria-current="page">我的 Bot</a>'+
+        '<a data-nav="studio">写 Bot</a><a data-nav="forum" href="/rank/forum/">讨论</a><a data-nav="guide">新手指引</a></nav>'+
+        '<button class="mw-theme">主题</button><div id="rk-acct">用户</div>'
+      document.body.prepend(bar)
+      document.querySelector('.mw-theme').onclick=()=>document.documentElement.dataset.theme='light'
+      document.querySelector('#rk-acct').onclick=e=>e.target.textContent='账号菜单'
+    })
+  }
+  await page.goto(origin+'rank/soccer/bot.html#me')
+  await insertHost()
+  const host=page.locator('#rk-hdr')
+  assert.equal(await host.locator('[data-game="aif1"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'soccer')
+  assert.equal(await panel.count(),0)
+  await page.goto(origin+'rank/aif1/')
+  await insertHost()
+  await pick('#rows tbody').waitFor()
+  assert.equal(await pick('.rk-hdr,#rank .head nav').count(),0)
+  assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'aif1')
+  assert.equal(await host.locator('[data-nav][aria-current]').getAttribute('data-nav'),'board')
+  assert.equal(await host.locator('[data-nav="me"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  assert.equal(await host.locator('[data-nav="forum"]').getAttribute('href'),'/rank/forum/')
+  assert.equal(await pick('#rows .name').first().getAttribute('href'),origin+'rank/aif1/bot.html#'+encodeURIComponent(teams[0]))
+  await host.locator('.mw-theme').click()
+  await host.locator('#rk-acct').click()
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
+  assert.equal(await host.locator('#rk-acct').innerText(),'账号菜单')
+  await host.locator('.rk-gsw').evaluate(g=>g.replaceChildren(g.firstChild))
+  await host.locator('[data-game="aif1"]').waitFor()
+  assert.equal(await host.locator('[data-game="aif1"]').count(),1)
+  assert.deepEqual(errors,[])
+  console.log('Meow shell registration, dynamic remount, account and theme ownership passed')
+
+  if (process.argv[2]) {
+    await page.unrouteAll()
+    page.setDefaultTimeout(20000)
+    await page.goto(pathToFileURL(process.argv[2]).href)
+    const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
+    let checks=0
+    const checkStage = async () => {
+      const canvas = pick('.rk-stage[data-mode="3d"] canvas')
+      await canvas.waitFor()
+      assert.ok(await canvas.evaluate(el=>el.width>200 && el.getContext('webgl2')!==null))
+      const url = page.url()
+      const range = pick('.stage input[type=range]')
+      const quality=pick('.rk-watch select')
+      assert.equal(await quality.inputValue(),'uhd')
+      assert.equal(await canvas.getAttribute('data-quality'),'uhd')
+      if (!checks++) {
+        const batches=Number(await canvas.getAttribute('data-batches'))
+        for(const level of ['hd','standard','uhd']){
+          await quality.selectOption(level)
+          assert.equal(await canvas.getAttribute('data-quality'),level)
+          if (level!=='uhd') assert.ok(Number(await canvas.getAttribute('data-batches'))<batches)
+        }
+        await pick('.rk-watch button').nth(2).click()
+        const incident=pick('.rk-stewards [data-kind=penalty]').first()
+        if (await incident.count()) {
+          await incident.click()
+          assert.ok(Number(await range.inputValue())>0)
+        }
+        await pick('.rk-watch button').nth(2).click()
+      }
+      await range.fill('30')
+      await visit('遥测')
+      assert.match(await pick('.rk-lap').innerText(),/12 圈/)
+      assert.ok(Number(await pick('.rk-kmh').innerText())>0)
+      assert.match(await pick('.rk-wheels').innerText(),/kN.*°C/)
+      assert.match(await pick('.rk-inputs').innerText(),/%/)
+      await visit('遥测')
+      await pick('.stage .legend button').nth(1).click()
+      await visit('4×')
+      const old = await canvas.elementHandle()
+      await visit('2D')
+      await visit('赛车线')
+      assert.equal(await pick('g[aria-label="示范赛车线"]').isVisible(),false)
+      await visit('赛车线')
+      assert.ok(await pick('g[aria-label="示范赛车线"]').isVisible())
+      assert.equal(await pick('.rk-stage canvas').isVisible(),false)
+      assert.equal(await range.inputValue(),'30')
+      await visit('3D')
+      await canvas.waitFor()
+      assert.ok(await canvas.evaluate((el,before)=>el===before,old))
+      assert.equal(await range.inputValue(),'30')
+      assert.equal(await pick('.rk-vmode [aria-pressed=true]').innerText(),'3D')
+      assert.equal(await pick('.controls .rk-seg').first().locator('[aria-pressed=true]').innerText(),'4×')
+      assert.match(await pick('.focus3d').innerText(),/^2 · /)
+      await pick('.rk-theater').click()
+      await pick('.arena-theater[open] canvas').waitFor()
+      assert.ok(await canvas.evaluate(el=>el.clientWidth>=innerWidth*.9))
+      await visit('航拍')
+      await visit('环绕')
+      await page.keyboard.press('Escape')
+      await pick('.rk-theater[aria-label="剧场模式"]').waitFor()
+      assert.equal(await range.inputValue(),'30')
+      assert.equal(await canvas.evaluate((el,before)=>el===before,old),true)
+      assert.equal(page.url(),url)
+      await visit('跟车')
+    }
+    await tab('board').click()
+    await pick('#rows tbody').waitFor()
+    for (const width of [320,390,840,945,1024,1110,1280,1440]) {
+      await page.setViewportSize({width,height:850})
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      assert.ok(await pick('.rk-hdr-in').evaluate(el=>el.scrollWidth<=el.clientWidth))
+      assert.ok(await pick('#rows .box').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
+    await pick('.mw-theme').click()
+    assert.equal(await pick('article').evaluate(el=>getComputedStyle(el).colorScheme),'dark')
+    await tab('studio').click()
+    await checkStage()
+    await pick('.st-tools select').selectOption('cpp')
+    assert.match(await pick('.editor').inputValue(),/#include/)
+    await pick('.st-tools select').selectOption('python')
+    await pick('.editor').fill('print(1)')
+    await tab('guide').click()
+    await pick('#rank h1').filter({hasText:'新手指引'}).waitFor()
+    await tab('studio').click()
+    assert.equal(await pick('.editor').inputValue(),'print(1)')
+    await tab('me').click()
+    await pick('.rk-nav [data-nav="me"][aria-current]').waitFor()
+    assert.match(await pick('.rk-gsw [data-game="soccer"]').getAttribute('href'),/soccer\/bot.html#me$/)
+    await pick('.rk-me-menu summary').click()
+    await pick('.rk-menu').waitFor()
+    await tab('board').click()
+    await pick('#rows .name').first().click()
+    await pick('.rk-sheet .rk-cell').first().click()
+    await pick('.stage').waitFor()
+    await checkStage()
+    assert.ok(await pick('.rk-stepst').isVisible())
+    await pick('.moments button').last().click()
+    assert.ok(Number(await pick('.stage input').inputValue())>0)
+    await visit('导出战报图')
+    const download=page.waitForEvent('download')
+    await visit('下载 PNG')
+    assert.match((await download).suggestedFilename(),/\.png$/)
+    await visit('关闭')
+    await pick('.stage input').fill('5')
+    await pick('.rk-arena').click()
+    await visit('看赛道回放')
+    await pick('.stage').waitFor()
+    assert.equal(await pick('.legend button').count(),8)
+    await pick('.legend button').first().click()
+    assert.equal(await pick('.stage svg g').last().textContent(),'1')
+    await checkStage()
+    assert.equal(await pick('.stage a').count(),0)
+    assert.deepEqual(await panel.evaluate(el=>[el.data.featured.names.length,el.data.result.stats.winner_laps]),[8,12])
+    assert.deepEqual(errors,[])
+    console.log('Inline Studio, match and Shanghai 8 × 12 replay, WebGL and theater controls passed')
+  }
+  if (process.argv[3]) {
+    const root = process.argv[3]
+    const requests = []
+    await page.unrouteAll()
+    await page.route('**/*',r=>{
+      const url=new URL(r.request().url())
+      if (url.origin!=='https://aif1.invalid' || !/^\/(?:aif1-3d\/)?[\w.-]+$/.test(url.pathname)) return r.abort()
+      requests.push(url.pathname)
+      return r.fulfill({path:root+url.pathname,...(/\.m?js$/.test(url.pathname)?{contentType:'text/javascript'}:{})})
+    })
+    page.setDefaultTimeout(30000)
+    await page.goto(origin+'index.html#aif1/rank')
+    await pick('#rows tbody').waitFor()
+    assert.ok(!requests.some(p=>p.endsWith('.gz')))
+    assert.ok(!requests.some(p=>p.startsWith('/aif1-3d/')))
+    await panel.evaluate(el=>{
+      el.services = {
+        async run({track}) {
+          const event = el.data.events.find(e=>e.track===track)
+          return {event,layout:el.data.layouts[track],message:'试跑回调 · '+track}
+        }
+      }
+    })
+    await pick('[data-nav="studio"]').click()
+    const canvas = pick('.rk-stage[data-mode="3d"] canvas')
+    await canvas.waitFor()
+    const old=await canvas.elementHandle()
+    await pick('.st-try select').nth(1).selectOption('shanghai')
+    await pick('.st-try>button').click()
+    await pick('.st-result').filter({hasText:'shanghai'}).waitFor()
+    await canvas.waitFor()
+    assert.ok(await canvas.evaluate((el,prior)=>el!==prior,old))
+    assert.ok(requests.includes('/aif1-3d/shanghai.json'))
+    await pick('.stage input[type=range]').fill('20')
+    await visit('2D')
+    await pick('.st-try>button').click()
+    await pick('.rk-stage[data-mode="2d"]').waitFor()
+    assert.equal(await canvas.count(),0)
+    await visit('3D')
+    await canvas.waitFor()
+    await page.setViewportSize({width:390,height:844})
+    await pick('.st-mtabs button').nth(1).click()
+    await pick('.rk-theater').click()
+    await pick('.arena-theater[open] canvas').waitFor()
+    await visit('2D')
+    await visit('3D')
+    assert.ok(await pick('.stage').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    await pick('.rk-theater').click()
+    await pick('.rk-theater[aria-label="剧场模式"]').waitFor()
+    await page.setViewportSize({width:1280,height:850})
+    await visit('2D')
+    await page.goto(origin+'index.html#aif1/match/10')
+    await pick('.rk-stage[data-mode="2d"]').waitFor()
+    await visit('3D')
+    await canvas.waitFor()
+    assert.deepEqual(errors,[])
+    console.log('Hosted modules, Studio callback, track replacement, 2D preference and mobile theater passed')
+    await page.goto(origin+'index.html#aif1/rank')
+    await pick('#rows tbody').waitFor()
+    const samples=await page.evaluate(async()=>{
+      const {createViewer}=await import('./aif1-3d/arena-3d.js')
+      const host=document.createElement('div'),controller=new AbortController()
+      host.style.cssText='position:fixed;width:1100px;height:620px'
+      document.body.append(host)
+      const replay={names:['red'],frames:[]}
+      try {
+        const viewer=await createViewer({host,trackId:'shanghai',replay,colors:['red'],signal:controller.signal})
+        const gl=host.querySelector('canvas').getContext('webgl2')
+        function draw(s,quality){
+          replay.frames=[[0,s],[1,s]]
+          viewer.render({lo:0,hi:1,f:0},0,'chase',quality,false)
+        }
+        // 固定跟车视角下，前方约 110 米的路中和维修楼阴影。 Sample sunlit and shaded asphalt 110 m ahead.
+        function green(x){
+          const pixels=new Uint8Array(3*3*4)
+          gl.readPixels(x-1,620-248-2,3,3,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+          return pixels.filter((_,i)=>i%4===1).reduce((a,b)=>a+b,0)/9
+        }
+        function probe(){
+          draw(-145,'uhd')
+          return [green(550),green(580)]
+        }
+        const start=probe()
+        draw(2000,'uhd')
+        const seek=probe()
+        draw(0,'standard')
+        return [start,seek,probe()]
+      } finally {
+        controller.abort()
+        host.remove()
+      }
+    })
+    for(const [sun,shade] of samples)assert.ok(shade>0&&shade<sun*.85,JSON.stringify(samples))
+    assert.deepEqual(errors,[])
+    console.log('Shanghai distant pit shadow on load, seek and quality switch passed',samples)
+  }
+} finally {
+  await browser.close()
+}

@@ -39,8 +39,8 @@ jobs:
           package-manager-cache: false
       - run: go test ./...
       - run: go build -trimpath ./cmd/aif1
-      - run: python -X utf8 -m unittest discover -s tracks -v
       - run: npm ci --ignore-scripts
+      - run: python -X utf8 -m unittest discover -s tracks -v
       - run: python -X utf8 tracks/arena/tournament.py plan tracks/series.json tmp/demo
       - run: python -X utf8 tracks/arena/tournament.py run tmp/demo --workers 2
       - run: python -X utf8 tracks/arena/tournament.py rate tmp/demo
@@ -59,6 +59,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm run build:race
           npm run test:studio
+          node tracks/test-arena.mjs
           node circuit-hd/test-view.mjs AIF1-UHD.html
           node tracks/test-cockpit.mjs AIF1-UHD.html
       - name: Share the tested offline replay
