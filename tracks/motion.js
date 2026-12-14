@@ -131,7 +131,7 @@ export function powerStatus(c){
   const percent=c.energy_kj>=800?100:clamp(Math.round(c.energy_kj/8),0,99)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
-  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
+  const color=c.overtake?'#ffce69':c.regen_kw>2?'#6ff5ff':c.deployment_kw>1?'#ffce69':'#b6e6ff'
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
 }
 

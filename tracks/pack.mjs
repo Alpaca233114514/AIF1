@@ -6,11 +6,12 @@ import {execFileSync} from 'node:child_process'
 const read=p=>readFile(p,'utf8')
 const base=process.argv[2]
 const dest=process.argv[3]||'AIF1-Tracks.html'
+const ids=['shanghai','monaco','barcelona','miami']
 const replays={}
 for(const file of (await readdir(base+'/回放')).sort()){
   if(!file.endsWith('.json.gz'))continue
   const replay=JSON.parse(gunzipSync(await readFile(base+'/回放/'+file)))
-  replays[replay.header.track]??=replay
+  if(ids.includes(replay.header.track))replays[replay.header.track]??=replay
 }
 const modules={
   './three.core.min.js':'build/three.core.min.js',
@@ -20,6 +21,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  './instruments.js':'./tracks/instruments.js',
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
@@ -30,7 +32,7 @@ const modules={
 const sources={}
 for(const [key,path] of Object.entries(modules))sources[key]=await read(path.startsWith('./')?path:'node_modules/three/'+path)
 const files={}
-for(const id of ['shanghai','monaco','barcelona','miami']){
+for(const id of ids){
   if(!replays[id])throw Error('Missing replay for '+id)
   replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile('tracks/'+id+'.json')

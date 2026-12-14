@@ -10,8 +10,9 @@ import {detail,skyDome} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
-import {pose,chaseView} from './camera.js'
-import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
+import {pose,chaseView,followRig,freeOffset,markDriver} from './camera.js'
+import {mountDial} from './instruments.js'
+import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
 
 async function asset(file,signal) {
@@ -117,9 +118,19 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   const base=(await loader.parseAsync(glb,'')).scene
   const scene=new T.Scene()
   let web,envMap,orbit,observer,sun,atlas,film,stream,disposed=false,cars=[]
+  const dial=document.createElement('div')
+  const speedometer=mountDial(dial)
+  const tag=document.createElement('span')
+  tag.className='rk-follow-tag'
+  tag.setAttribute('aria-hidden','true')
+  tag.hidden=true
+  let settle=0
   function dispose() {
     if(disposed)return
     disposed=true
+    dial.remove()
+    tag.remove()
+    cancelAnimationFrame(settle)
     observer?.disconnect()
     orbit?.dispose()
     atlas?.dispose()
@@ -241,7 +252,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     orbit.minDistance=1.45
     orbit.maxDistance=54
     orbit.maxPolarAngle=1.5
-    orbit.rotateSpeed=.6
+    orbit.rotateSpeed=.53
+    orbit.zoomSpeed=.85
+    orbit.enableDamping=true
+    orbit.dampingFactor=.2
+    const lead=new T.Vector3()
+    let priorTime=-1,lastDraw=0,refocus=true,reframe=true
     orbit.enabled=false
     let frame,focus=0,mode='chase',visible=false
     const direction=sky.material.uniforms.light.value
@@ -286,9 +302,30 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
-        if(i===focus){target=point;state=s}
+        if(i===focus){
+          target=point
+          state=s
+          const power=Number.isFinite(snap.energy_kj)?powerStatus({attack_ticks:0,...snap}):null
+          speedometer(Math.max(0,Math.round(s.speed*3.6)),power)
+        }
       }
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
+      if(mode==='free'){
+        if(reframe){
+          pivot.position.copy(freeOffset(target.forward))
+          orbit.update()
+          reframe=false
+        }
+        const now=performance.now(),time=a[0]+seconds*f
+        cam.position.copy(pivot.position)
+        look.set(0,0,0)
+        followRig(cam,look,target.p,target.forward,state.speed,lead,(now-lastDraw)/1000,
+          refocus||time<priorTime||time-priorTime>.5)
+        eye.copy(cam.position)
+        refocus=false
+        priorTime=time
+        lastDraw=now
+      }
       if(mode==='air') {
         eye.copy(target.p).addScaledVector(target.forward,-40).addScaledVector(target.left,23)
         eye.y+=48
@@ -315,12 +352,32 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
       else web.render(scene,cam)
+      markDriver(tag,cam,cars[focus],mode==='free',colors[focus],replay.names[focus],
+        Math.round(state.speed*3.6),canvas.clientWidth,canvas.clientHeight)
     }
-    orbit.addEventListener('change',draw)
-    canvas.ondblclick=()=>{if(mode==='orbit'){pivot.position.set(0,3,-10);orbit.update()}}
+    // Continue a drag while paused, without leaving an idle render loop.
+    orbit.addEventListener('change',()=>{
+      if(settle||!orbit.enabled)return
+      settle=requestAnimationFrame(()=>{
+        settle=0
+        if(disposed||!visible||!orbit.enabled)return
+        orbit.update()
+        draw()
+      })
+    })
+    const orbitOffset=new T.Vector3(0,3,-10),free=new T.Vector3()
+    function resetAngle(){
+      orbit.enableDamping=false
+      orbit.update()
+      orbit.enableDamping=true
+      if(mode==='free')reframe=refocus=true
+      else pivot.position.set(0,3,-10)
+      draw()
+    }
+    canvas.ondblclick=()=>{if(orbit.enabled)resetAngle()}
     observer=new ResizeObserver(()=>{if(!disposed)draw()})
     observer.observe(host)
-    host.append(canvas)
+    host.append(canvas,tag,dial)
     return {
       due(t){return !film||budget.due(t)},
       resetClock(){budget.reset();film?.reset?.()},
@@ -328,10 +385,24 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         setQuality(level)
         showGuide(circuit,pose,guide,line)
         frame=next
+        if(mode!==camera){
+          orbit.enabled=false
+          orbit.enableDamping=false
+          orbit.update()
+          orbit.enableDamping=true
+          if(mode==='free')free.copy(pivot.position)
+          if(mode==='orbit')orbitOffset.copy(pivot.position)
+          orbit.minDistance=camera==='free'?5:1.45
+          orbit.maxDistance=camera==='free'?500:54
+          if(camera==='orbit')pivot.position.copy(orbitOffset)
+          if(camera==='free'&&!reframe)pivot.position.copy(free)
+          refocus=true
+        }
+        if(focus!==seat||!visible)refocus=true
         focus=seat
         mode=camera
         visible=true
-        orbit.enabled=camera==='orbit'
+        orbit.enabled=camera==='orbit'||camera==='free'
         draw()
       },
       hide(){visible=false;orbit.enabled=false;film?.reset?.()},

@@ -14,7 +14,7 @@ CAR = ("team version car grid place status qualifying finish adjusted_time penal
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s race_flag blue_for "
-        "vsc_delta energy_kj deployment_kw regen_kw overtake aero_front aero_rear").split()
+        "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear").split()
 RULINGS = dict(rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
@@ -79,7 +79,7 @@ def project(replay, track, names, layouts):
         geometry = read(ROOT / (track + ".json"))
         samples = geometry["samples"]
         points = [samples[i * len(samples) // 360] for i in range(360)]
-        layouts[track] = dict(id=track, length=geometry["length"], guide=racing_line(track),
+        layouts[track] = dict(id=track, length=geometry["length"], sectors=geometry["sectors"], guide=racing_line(track),
                               path=[[round(p[1], 1), round(p[3], 1)] for p in points])
     # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
     frames = []
@@ -221,7 +221,7 @@ def preview(data, art=None):
     encoded = json.dumps(public_titles(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     return """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Formula Meow（FM） · 赛事与排位</title>
+<title>Formula Meow（FM） · 赛事与排位</title><link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light dark}
 :root[data-theme=dark]{color-scheme:dark}
@@ -263,7 +263,7 @@ def write_frontend(folder, art=None):
     build(folder / "aif1-3d", art)
     (folder / "aif1-arena.js").write_bytes((ROOT / "aif1-arena.js").read_bytes())
     (folder / "index.html").write_text("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Formula Meow（FM） · 赛事与排位</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Formula Meow（FM） · 赛事与排位</title><link rel="icon" href="data:,">
 <style>:root{color-scheme:light dark}body{margin:0;background:light-dark(#faf8f3,#171613)}</style>
 <body><script src="./aif1-arena.js" data-view="rank" data-shell="meow" data-router="fm"
  data-src="./season.json"></script></body></html>""", "utf8")
