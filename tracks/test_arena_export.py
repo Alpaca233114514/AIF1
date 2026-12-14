@@ -48,7 +48,9 @@ class ArenaExportTests(unittest.TestCase):
                 export(self.board, self.history, replays=path.parent)
 
     def test_public_diagnostics(self):
+        design = json.loads(Path(__file__).with_name("designs").joinpath("apex.json").read_text("utf8"))
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11",
+                               designs=[dict(design, secret="private", cooling=dict(design["cooling"], secret="private"))],
                                pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, secret="private")),
                    names=[self.name],
                    frames=[dict(turn=i, cars=[dict(s=i*6, stops=i, left=1.2, steer=.02, v=60,
@@ -64,6 +66,7 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual(data["featured"]["timings"][0]["faults_count"], 1)
             self.assertEqual(data["featured"]["moments"][0]["time"], .1)
             race = data["featured"]
+            self.assertEqual(race["designs"], [design])
             self.assertEqual(data["layouts"]["shanghai"]["id"], "shanghai")
             self.assertEqual(race["pitLane"]["boxes"], [-5])
             self.assertEqual(race["track"], "shanghai")

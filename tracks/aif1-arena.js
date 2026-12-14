@@ -22,6 +22,7 @@
   const tag = 'aif1-arena'
   const script = document.currentScript
   const runtime = script?.src && new URL('./aif1-3d/arena-3d.js',script.src).href
+  const hostedGarage = async () => import(new URL('./arena-garage.js',runtime).href)
   async function hostedViewer(options) {
     if (!runtime) throw Error('缺少 3D 资源')
     const module = await import(runtime)
@@ -1005,7 +1006,7 @@
       playback?.abort()
       playback = new AbortController()
       stagewrap.replaceChildren()
-      control = event?.playback && stage(stagewrap,layout,event.playback,playback.signal,caption,event.playback.moments,ctx.viewer,event.track)
+      control = event?.playback && stage(stagewrap,layout,event.playback,playback.signal,caption,event.playback.moments,ctx.viewer,event.track,ctx.fleet(event))
       if (!control) stagewrap.append(wrap('div','rk-stage',node('span','试跑后在此查看回放','rk-stage-tag')))
     }
     signal.addEventListener('abort',()=>playback?.abort(),{once:true})
@@ -1616,6 +1617,8 @@
     const score = wrap('div','rk-bot-score',node('b',e.rating.toFixed(2)),
       node('small',['实力分',e.bootstrap_95?.join(' – ') || (Number.isFinite(e.se) && '± '+(1.96*e.se).toFixed(1))].filter(Boolean).join(' · ')))
     section.append(wrap('section','rk-bot-head',avatar(name),wrap('div','',node('h1',name),meta),score))
+    const garage = node('section',null,'rk-card rk-garage')
+    if (mine) section.append(garage)
     const versions = new Map((e.versions || []).map(v => [v.version_no,v]))
     for (const n of [active,...history.map(h => h.car.version)]) {
       if (n != null && !versions.has(n)) versions.set(n,{version_no:n})
@@ -1661,6 +1664,19 @@
       const matches = history.filter(h => selected == null || h.car.version === selected).reverse()
       const label = selected == null ? '' : 'v'+selected+' · '
       const v = versions.get(selected)
+      if (mine) {
+        const race = matches.find(m=>m.event.playback?.names?.includes(m.car.team))
+        const replay = race?.event.playback
+        const seat = replay?.names.indexOf(race.car.team)
+        const design = v?.design ?? (selected===active ? e.design : null) ?? replay?.designs?.[seat]
+        const slot = node('div','正在载入赛车设定…','rk-card-b')
+        garage.replaceChildren(slot)
+        ctx.garage().then(module=>{
+          if (!slot.isConnected) return
+          const link = race && go('match',race.id,trackName(race.event.track)+'站回放 ↗','text-link')
+          module.drawGarage(slot,{id,design,version:selected,link,livery:replay?.liveries?.[seat] ?? e.livery})
+        }).catch(()=>{slot.textContent='赛车设定加载失败，请检查车库资源。'})
+      }
       curve.replaceChildren()
       if (v?.version_id != null) ratingCurve(curve,(e.rating_snapshots || []).filter(p => p.version_id === v.version_id))
       if (!curve.childElementCount) curve.append(wrap('div','rk-card-h',node('h2',label+'实力曲线')),
@@ -1907,7 +1923,7 @@
     return hud
   }
 
-  function sceneSwitch({surface,controls,viewer,replay,trackId,signal,colors,hud,guide}) {
+  function sceneSwitch({surface,controls,viewer,replay,trackId,signal,colors,hud,guide,fleet}) {
     const host = node('div',null,'rk-webgl')
     const driver = node('span',null,'focus3d')
     const status = node('span',null,'load3d')
@@ -1961,7 +1977,10 @@
       if (pending) return
       pending=true
       try {
-        const loaded = await viewer({host,trackId,replay,colors,signal,guide,onError:failed})
+        const liveries = await fleet
+        if (signal.aborted) return
+        driver.style.borderColor=colors[focus]
+        const loaded = await viewer({host,trackId,replay,colors,liveries,signal,guide,onError:failed})
         if (signal.aborted) {loaded.dispose();return}
         scene=loaded
         if (requested==='3d') display('3d')
@@ -1997,7 +2016,7 @@
     return {...replay,archive:null,packed:null,...JSON.parse(raw)}
   }
 
-  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], viewer, trackId) {
+  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], viewer, trackId, fleet) {
     if (replay.packed || replay.archive) {
       const loading=node('div','正在载入赛事回放…','rk-card empty')
       parent.append(loading)
@@ -2005,7 +2024,7 @@
       unpackRace(replay,signal).then(data=>{
         if (signal.aborted) return
         const slot=node('div')
-        current=stage(slot,layout,data,signal,title,moments,viewer,trackId)
+        current=stage(slot,layout,data,signal,title,moments,viewer,trackId,fleet)
         if (!current) throw Error('无有效轨迹')
         loading.replaceWith(...slot.childNodes)
         if (queued) current.jump(...queued)
@@ -2124,7 +2143,21 @@
     box.append(surface,tools,controls)
     const hud=replayHUD(replay,layout,surface,tools,box,jump)
     const view = sceneSwitch({surface,controls,viewer,replay,trackId:replay.track || layout.id || trackId,
-      signal,colors,hud,guide:layout.guide})
+      signal,colors,hud,guide:layout.guide,fleet})
+    fleet.then(liveries=>{
+      if (signal.aborted) return
+      for (const [i,t] of liveries.entries()) {
+        const marker = dots[i].querySelector('circle')
+        marker.setAttribute('fill',t.base)
+        marker.setAttribute('stroke',t.flash)
+        dots[i].querySelector('text').setAttribute('fill',t.ink)
+        colors[i] = t.flash
+        const label = legend.children[i]
+        label.title = t.no+' · '+t.name
+        label.dataset.livery = t.key
+        Object.assign(label.firstChild.style,{background:t.base,color:t.ink,boxShadow:'inset 0 -3px '+t.flash})
+      }
+    })
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}
     hud.refresh()
     surface.onclick = e => {
@@ -2253,14 +2286,16 @@
     const left = node('div',null,'stagecol')
     const side = node('aside',null,'rk-m-side')
     section.append(wrap('div','rk-m',left,side))
-    const replay = event.playback
+    const own = event.cars.find(c=>carId(c)===myTeam(ctx.data,ctx.board))
+    const replay = own && event.playback?.track && !event.playback.focus ?
+      {...event.playback,focus:own.team} : event.playback
     const layout = ctx.data.layouts?.[event.track]
     const moments = [{time:0,label:'发车'},...(replay?.moments || [])]
     const duration = replay?.duration || replay?.frames?.at(-1)?.[0] || 0
     for (const c of cars) if (c.place === 1 && hasTime(c.finish)) {
       moments.push({time:Math.min(duration,c.finish),label:c.team+' · 冠军冲线'})
     }
-    const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,ctx.viewer,event.track)
+    const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,ctx.viewer,event.track,ctx.fleet(event))
     if (!player) {
       left.append(node('div','此场暂未提供轨迹回放。','rk-card empty'))
     }
@@ -2478,16 +2513,30 @@
           if (view === 'match') nav.append(this.#go('races','','全部场次'))
         }
         nav.hidden = !nav.childElementCount
+        const garage = this.loadGarage || hostedGarage
+        const fleet = event => garage().then(module=>{
+          const entries = data.board?.standings ?? data.board?.entries ?? data.standings ?? data.entries ?? []
+          const byId = new Map(entries.map(e=>[idOf(e),e]))
+          const mine = myTeam(data,data.board ?? data)
+          return event.playback.names.map((name,i)=>{
+            const car = event.cars?.find(c=>c.team===name)
+            const id = car ? carId(car) : name
+            return module.livery(id,event.playback.liveries?.[i] ?? byId.get(id)?.livery,id===mine)
+          })
+        }).catch(()=>[])
         if (view === 'featured') {
           if (!data.featured || !data.result) throw Error('暂无节目回放。')
           const race = $('#race')
           $('article').insertBefore(race,status)
           race.className = 'rank-only'
-          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal,trackName(data.result.stats.track),data.featured.moments,this.viewer3D || hostedViewer,data.result.stats.track)
+          const event = data.events?.find(e=>e.playback===data.featured) ?? {playback:data.featured,cars:data.result.stats.cars}
+          stage(race,data.layouts?.[data.result.stats.track],data.featured,this.#screen.signal,trackName(data.result.stats.track),data.featured.moments,this.viewer3D || hostedViewer,data.result.stats.track,fleet(event))
           showRace(race,data.result)
           return
         }
         const ctx = model(data)
+        ctx.garage = garage
+        ctx.fleet = fleet
         ctx.viewer = this.viewer3D || hostedViewer
         if (this.services?.restore) {
           const {signal} = this.#screen

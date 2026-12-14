@@ -185,6 +185,14 @@ python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
 - 在车队行提供 `rating_snapshots[]`，每项带 `version_id`、`games_played` 和 `rating`。同一版本至少两个采样点才画曲线。版本切换同步更新技术统计与参赛记录。页面顶部展示现役版本总览。
 - 登录、提交、排队进度更新、版本换回和源码权限由站方服务处理。组件仅展示已提供的数据，未访问个人后台。站方可重新赋值或调用 `panel.reload()` 刷新数据地址。筛选、分页和交手统计均只覆盖已载入的记录。
 
+#### 赛车设定与官方车衣
+
+本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。字段和单位见 [Apex 样例](../tracks/designs/apex.json)。旧快照缺失项显示为「—」。重导出时会从回放头按造车字段白名单取出车名与 16 项参数。
+
+车衣来自 [车库目录](../liveries.js)。本人选择按 Bot ID 保存在当前浏览器，回看历史比赛也使用当前选择。站方可按座位设置 `playback.liveries[]` 或提供榜单行的 `livery`，如 `astra` 或 `gpt`。未指定时按车队 ID 分配。3D 使用车库贴图，2D 标记与图例使用同款配色，序号仍表示座位。个人对局默认跟拍本人，显式 `playback.focus` 优先。
+
+站点需更新整个 `aif1-3d/` 目录和主脚本。默认使用条纹与车号。制作本地预览可在 `arena_export.py` 命令中加 `--livery-art 目录`，目录中只放要打包的 `<车衣键>.webp` 侧箱图。站点按需加载图片，单文件预览内嵌图片。角色图的来源及发布限制见[车库说明](garage.md)。
+
 ### 导出与本地验证
 
 在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。

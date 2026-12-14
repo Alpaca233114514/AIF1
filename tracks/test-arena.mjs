@@ -4,6 +4,8 @@ import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
 
 const source = await readFile(new URL('./aif1-arena.js',import.meta.url),'utf8')
+const garage = await readFile(new URL('./arena-garage.js',import.meta.url),'utf8')
+const design = JSON.parse(await readFile(new URL('./designs/apex.json',import.meta.url),'utf8'))
 const browser = await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
 try {
   const page = await browser.newPage({offline:true})
@@ -19,7 +21,7 @@ try {
       poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
     events:[
       {id:'old',track:'shanghai',cars:[{...start[0],version:1},start[1]]},
-      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
@@ -27,7 +29,7 @@ try {
     myId:'B',links:{submit:'javascript:alert(1)'}
   }
   let requests = 0
-  await page.route('**/*',r=>{
+  await page.route('**/*',async r=>{
     const path = r.request().url().slice(origin.length)
     if (path.startsWith('rank/')) {
       const own = path.startsWith('rank/aif1/')
@@ -37,6 +39,10 @@ try {
     }
     if (path==='') return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><script src="/arena.js" data-view="episode" data-router="demo" data-src="/feed"></script>'})
     if (path==='arena.js') return r.fulfill({contentType:'text/javascript',body:source})
+    if (path==='aif1-3d/arena-garage.js') return r.fulfill({contentType:'text/javascript',body:garage})
+    if (path==='aif1-3d/art.js') return r.fulfill({contentType:'text/javascript',body:'export const art={}'})
+    if (['aif1-3d/legacy.js','aif1-3d/liveries.js'].includes(path))
+      return r.fulfill({contentType:'text/javascript',body:await readFile(new URL('../'+path.split('/')[1],import.meta.url))})
     if (path==='feed') return ++requests===1 ? r.fulfill({status:503}) : r.fulfill({json:fixture})
     return r.abort()
   })
@@ -60,6 +66,7 @@ try {
   assert.equal(await pick('#rows tbody tr').count(),1)
   await pick('#rows .name').click()
   await pick('#rank h1').filter({hasText:teams[0]}).waitFor()
+  assert.equal(await pick('.rk-garage').count(),0)
   assert.equal(await pick('[role=status]').innerText(),'')
   assert.equal(await pick('.rk-sheet .rk-cell').count(),1)
   await visit('v1')
@@ -96,6 +103,23 @@ try {
   await pick('#rank .toolbar').waitFor()
   await visit('我的 Bot')
   assert.match(await pick('#rank .rk-kv').innerText(),/75.0%/)
+  const garagePanel = pick('.rk-garage')
+  const paint = garagePanel.locator('select')
+  await paint.waitFor()
+  assert.equal(await garagePanel.locator('.callout').count(),8)
+  assert.equal(await garagePanel.locator('option').count(),25)
+  assert.match(await garagePanel.innerText(),/Apex-03/)
+  assert.match(await garagePanel.innerText(),/735 kW/)
+  await paint.selectOption('astra')
+  await page.reload()
+  await paint.waitFor()
+  assert.equal(await paint.inputValue(),'astra')
+  await garagePanel.locator('[data-key="gpt"]').click()
+  assert.equal(await paint.inputValue(),'gpt')
+  await garagePanel.getByText(/站回放/).click()
+  await pick('.legend [data-livery="gpt"]').filter({hasText:'B'}).waitFor()
+  await page.goBack()
+  await paint.waitFor()
   await panel.evaluate(el=>{el.data={me:null,links:{login:'/signin'}}})
   assert.equal(await pick('.panel a').getAttribute('href'),origin+'signin')
   await panel.evaluate(el=>{el.data={me:{bot:null},links:{studio:'/studio'}}})
@@ -107,6 +131,7 @@ try {
   assert.match(await pick('#rank').innerText(),/最新提交 v3/)
   assert.equal(await pick('#rank polyline').count(),1)
   await visit('v3')
+  await garagePanel.getByText('暂无设计数据').waitFor()
   assert.equal(await pick('#rank polyline').count(),0)
   assert.match(await pick('#rank').innerText(),/出战中 v2/)
   await panel.evaluate(el=>{
@@ -303,6 +328,19 @@ try {
     await pick('#rank h1').filter({hasText:'新手指引'}).waitFor()
     await tab('studio').click()
     assert.equal(await pick('.editor').inputValue(),'print(1)')
+    await tab('me').click()
+    await paint.selectOption('astra')
+    for (const width of [320,390,780,940,1280]) {
+      await page.setViewportSize({width,height:850})
+      assert.ok(await garagePanel.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
+    await garagePanel.getByText(/站回放/).click()
+    const wrapped = pick('.rk-stage[data-mode="3d"] canvas')
+    await wrapped.waitFor()
+    const me = await panel.evaluate(el=>el.data.myId)
+    const seat = await panel.evaluate(el=>el.data.events.find(e=>String(e.id)===location.hash.split('/').at(-1)).playback.names.indexOf(el.data.myId))
+    assert.equal((await wrapped.getAttribute('data-liveries')).split(',')[seat],'astra')
+    assert.ok((await pick('.focus3d').innerText()).endsWith(me))
     await tab('me').click()
     await pick('.rk-nav [data-nav="me"][aria-current]').waitFor()
     assert.match(await pick('.rk-gsw [data-game="soccer"]').getAttribute('href'),/soccer\/bot.html#me$/)

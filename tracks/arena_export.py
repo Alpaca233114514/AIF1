@@ -164,11 +164,11 @@ def project(replay, track, names, layouts):
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
     if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 13)}:
-        output["designs"] = [dict(suspension=select(d["suspension"], ["ride_height"]),
-                                  front_wing=select(d["front_wing"], ["angle", "chord", "width"]),
-                                  rear_wing=select(d["rear_wing"], ["angle", "chord", "width"]))
-                             if d and all(d.get(k) for k in ("suspension","front_wing","rear_wing"))
-                             else None for d in header["designs"]]
+        from constructor import FIELDS
+        output["designs"] = [
+            dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})
+            if d and all(d.get(k) for k in ("suspension", "front_wing", "rear_wing")) else None
+            for d in header["designs"]]
     return output
 
 
@@ -205,7 +205,7 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
     return data
 
 
-def preview(data):
+def preview(data, art=None):
     from arena_assets import offline
     js = (ROOT / "aif1-arena.js").read_text("utf-8").replace("</script>", r"<\/script>")
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
@@ -226,14 +226,14 @@ body{margin:0;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#e
 const panel=document.querySelector('aif1-arena')
 panel.data=""" + encoded + """
 window.addEventListener('hashchange',()=>window.scrollTo(0,0))
-</script>""" + offline() + "<script>" + js + "</script></body></html>"
+</script>""" + offline(art) + "<script>" + js + "</script></body></html>"
 
 
-def website(data, folder):
+def website(data, folder, art=None):
     """Keep bulky frame streams out of the initial ranking request."""
     from arena_assets import build
     folder.mkdir(exist_ok=False, parents=True)
-    build(folder / "aif1-3d")
+    build(folder / "aif1-3d", art)
     manifest = dict(data, events=[dict(e) for e in data["events"]])
     for n, entry in enumerate([*manifest["events"], manifest]):
         key = "featured" if entry is manifest else "playback"
@@ -264,6 +264,7 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--site", type=Path, help="new directory for the website and per-race archives")
     parser.add_argument("--preview", type=Path)
+    parser.add_argument("--livery-art", type=Path, help="optional local directory of <livery>.webp side panels")
     args = parser.parse_args()
     if not any((args.out, args.preview, args.site)):
         parser.error("请选择 --out、--preview 或 --site")
@@ -274,13 +275,13 @@ def main():
     data = export(board.get("board", board), read(args.history),
                   read(args.result) if args.result else None, args.replays, args.featured, packed=True)
     if args.site:
-        website(data, args.site)
+        website(data, args.site, args.livery_art)
     if args.out:
         with args.out.open("x", encoding="utf-8") as out:
             json.dump(data, out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     if args.preview:
         with args.preview.open("x", encoding="utf-8") as out:
-            out.write(preview(data))
+            out.write(preview(data, args.livery_art))
 
 
 if __name__ == "__main__":

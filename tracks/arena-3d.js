@@ -10,6 +10,7 @@ import {detail,skyDome} from './detail.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
+import {paintAtlas,unwrap} from './paint.js'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -64,13 +65,22 @@ function scenery(batches,palette,appearance) {
   return group
 }
 
-function makeCar(base,color,design,atlas) {
+async function sidePanel(src,signal) {
+  if(!src)return null
+  try {
+    const response=await fetch(src,{signal})
+    if(response.ok)return await createImageBitmap(await response.blob())
+  } catch { /* 缺图时沿用号码和色带。 Keep the racing stripes if art is missing. */ }
+  return null
+}
+
+function makeCar(base,color,design,atlas,map) {
   const car=base.clone()
-  const paint=new T.MeshStandardMaterial({color,metalness:.19,roughness:.32})
+  const paint=new T.MeshStandardMaterial({color:map?'white':color,map,metalness:.19,roughness:.32})
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
-    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT')o.material=paint
+    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT'||(map&&o.material.name==='EXT_PAINT_SECONDARY'))o.material=paint
     else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
     else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
     else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
@@ -100,7 +110,7 @@ function disposeScene(scene) {
   }
 }
 
-export async function createViewer({host,trackId,replay,colors,signal,onError,guide},read=asset) {
+export async function createViewer({host,trackId,replay,colors,signal,onError,guide,liveries=[]},read=asset) {
   if(!/^[a-z0-9_-]+$/.test(trackId))throw Error('未知赛道')
   const [json,glb]=await Promise.all([read(trackId+'.json',signal),read('chassis.glb',signal)])
   signal.throwIfAborted()
@@ -184,7 +194,21 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       sky.visible=level!=='standard'
       canvas.dataset.batches=next.children.length
     }
-    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas))
+    // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
+    const maps=new Map()
+    if(liveries.length) {
+      const unique=new Map(liveries.map(t=>[t.key,t]))
+      const images=await Promise.all([...unique.values()].map(t=>sidePanel(t.src,signal)))
+      try {
+        signal.throwIfAborted()
+        base.updateMatrixWorld(true)
+        base.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o)})
+        let i=0
+        for(const t of unique.values())maps.set(t.key,paintAtlas(t,images[i++],.5))
+      } finally {for(const image of images)image?.close()}
+    }
+    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null))
+    canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()
