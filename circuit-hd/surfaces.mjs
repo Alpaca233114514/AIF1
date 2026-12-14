@@ -20,7 +20,28 @@ const cache=new Map()
 export function surface(name){
   if(cache.has(name))return cache.get(name)
   let bytes
-  if(name==='canopy'){
+  if(name==='fir'){
+    const seed=randomStream(937)
+    bytes=texture(384,768,(x,y)=>{
+      const u=x/384,v=y/768,t=Math.abs(u*2-1)
+      const a=noise(u,v,18,38),b=noise(u,v,94,128)
+      const tier=Math.sin(85*v-8*t+3*a)
+      const spread=(.05+.86*v)*(.84+.14*tier+.38*a+.31*b)
+      const c=.88+.42*tier+.91*a+.89*b+.26*seed()-.29*v
+      return [54*c,81*c,57*c,255*Math.min((spread-t)*24,(.96-v+.08*a+.09*b)*29)]
+    },true)
+  }else if(name==='tuft'){
+    const seed=randomStream(484)
+    const blades=Array.from({length:110},()=>[.09+seed()*.82,.08+seed()*.75,seed()*.18-.05,.65+seed()*.65])
+    bytes=texture(256,64,(x,y)=>{
+      const u=x/256,v=y/64
+      let c=0
+      for(const [base,tip,bend,tone] of blades){
+        if(v>tip&&Math.abs(u-base-bend*(1-v)**2)<.003+.008*(v-tip))c=tone*(1.52-v)
+      }
+      return [130*c,144*c,71*c,c?255:0]
+    },true)
+  }else if(name==='canopy'){
     const leaf=randomStream(612)
     bytes=texture(512,512,(x,y)=>{
       const u=x/512,v=y/512

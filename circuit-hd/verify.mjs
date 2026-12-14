@@ -26,14 +26,22 @@ for(const [id,len] of Object.entries(lengths)){
   assert.equal(doc.extras.length,len)
   assert.deepEqual(doc.extras.checkpoints,t.checkpoints)
   assert.ok(doc.meshes.some(m=>m.name==='Checkpoint'))
-  const uhd=html.includes('data-quality="uhd"')
+  const fuhd=html.includes('data-quality="fuhd"'),uhd=fuhd||html.includes('data-quality="uhd"')
   const rails=doc.meshes.filter(m=>doc.materials[m.primitives[0].material].name==='Guardrail')
   if(uhd||process.argv[2]?.includes('Racing')||rails.length){
     const count=rails.reduce((n,m)=>n+doc.accessors[m.primitives[0].attributes.POSITION].count,0)
     assert.ok(count>=rows.length*2*3*2*4)
   }
   if(uhd){
-    assert.equal(doc.asset.generator,'AIF1 Circuit UHD')
+    assert.equal(doc.asset.generator,fuhd?'AIF1 Circuit FUHD':'AIF1 Circuit UHD')
+    if(fuhd){
+      const materials=doc.materials.map(m=>m.name)
+      assert.ok(materials.includes('Bolt'))
+      if(!['baku','monaco','miami'].includes(id)){
+        for(const name of ['Tuft','Crag','Forest'])assert.ok(materials.includes(name),name)
+        if(id!=='silverstone')assert.ok(materials.includes('Fir'))
+      }
+    }
     assert.ok(rails.length>1)
     for(const key of ['tarmac','kerb',id==='miami'?'frond':'canopy'])assert.ok(doc.images.some(img=>img.name===key),key)
     assert.equal(doc.bufferViews.filter(v=>v.target===34963).length,1)
