@@ -48,6 +48,7 @@ try{
   const colors=await page.locator('#board>div').evaluateAll(rows=>rows.map(r=>r.style.getPropertyValue('--car-color')))
   assert.equal(new Set(colors).size,count)
   await driver.selectOption({index:original})
+  await checkDial()
   await page.locator('#seek').evaluate(el=>{el.value=47.1;el.dispatchEvent(new Event('input'))})
   await snap('chase')
   async function checkDial(){
@@ -57,6 +58,7 @@ try{
       const ers=el.querySelector('div').getBoundingClientRect()
       return {
         clear:ers.right<speed.left||ers.top>=speed.bottom,
+        singleLine:ers.height<=parseFloat(getComputedStyle(el.querySelector('div')).lineHeight)+1,
         gear:document.querySelector('#gear b').textContent,
         unit:document.querySelector('#readout small').textContent,
         ticks:document.querySelectorAll('#ticks text').length,
@@ -66,6 +68,7 @@ try{
       }
     })
     assert.ok(data.clear)
+    assert.ok(data.singleLine)
     assert.match(data.gear,/^[1-8]$/)
     assert.equal(data.unit,'KM/H')
     assert.equal(data.ticks,11)

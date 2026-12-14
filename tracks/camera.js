@@ -16,6 +16,12 @@ export function pose(t,s,offset=0){
 
 export const following=mode=>mode==='chase'||mode==='orbit'
 
+// Leave the whole chassis inside the frustum, but clip the mesh of a fence
+// immediately in front of a low side camera on a street circuit.
+export function orbitNear(offset){
+  return MathUtils.clamp(offset.length()-3.25,.12,2.5)
+}
+
 // 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.
 export function chaseView(pose,track,{p},s,orbit){
   const direction=pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
@@ -145,6 +151,10 @@ export function cameras(ctrl,cam,live){
       ctrl.target.addScaledVector(velocity,dt)
     }
     ctrl.update()
+    if(mode==='orbit'){
+      const near=orbitNear(local.position)
+      if(cam.near!==near){cam.near=near;cam.updateProjectionMatrix()}
+    }
   }
   function follow(p,forward,speed,time){
     if(mode!=='free'||!locked)return

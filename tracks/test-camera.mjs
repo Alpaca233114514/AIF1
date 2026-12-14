@@ -1,5 +1,5 @@
 import {displayDrive} from './instruments.js'
-import {chaseView,followRig,pose as trackPose} from './camera.js'
+import {chaseView,followRig,orbitNear,pose as trackPose} from './camera.js'
 import {showGuide} from './motion.js'
 import {Group,Vector3 as V} from 'three'
 import assert from 'node:assert/strict'
@@ -8,6 +8,10 @@ assert.deepEqual(displayDrive(0),{gear:1,level:0})
 assert.equal(displayDrive(351).gear,8)
 assert.ok(displayDrive(105).level<displayDrive(104).level)
 assert.equal(displayDrive(500).level,10)
+for(const distance of [4,5,12,60]){
+  const near=orbitNear(new V(distance,0,0))
+  assert.ok(near>0 && near<=2.5 && distance-near>=3.25)
+}
 const straight=(_,s)=>({p:new V(0,0,s),forward:new V(0,0,1),left:new V(1,0,0)})
 const turn=(_,s)=>({p:new V(18*Math.sin(s/18),0,18*Math.cos(s/18)),forward:new V(Math.cos(s/18),0,-Math.sin(s/18))})
 const offset=new V(4,2,-8)

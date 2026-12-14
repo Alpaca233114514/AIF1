@@ -36,7 +36,7 @@ export function mountDial(root){
 #speed{top:57.3%;font:italic 800 35cqw/.91 Arial;letter-spacing:-.045em;transform:scaleX(.82);padding-right:.08em}
 #readout small{top:50.1%;font:italic 700 7.4cqw/1 Arial;letter-spacing:-.025em;transform:scaleX(.8);color:#f1f3f8}
 #energy{position:absolute;inset:82% auto auto 1%;width:39%;text-align:center;line-height:1.2;font-size:4.9cqw}
-#energy div{display:inline-flex;align-items:center;gap:.18em;color:var(--energy);font:italic 800 6.45cqw/1.18 Arial}
+#energy div{display:inline-flex;align-items:center;white-space:nowrap;gap:.18em;color:var(--energy);font:italic 800 6.2cqw/1.18 Arial}
 #energy svg{width:.68em;height:1em;fill:currentColor;filter:drop-shadow(0 1px 3px #0a1221)}
 #energy span{display:block;white-space:nowrap;color:white;font-weight:700;letter-spacing:.02em}
 @container fm-dial (max-width:205px){
