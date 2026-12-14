@@ -19,6 +19,9 @@ import (
 
 const usage = `Formula Meow（FM） 造车 CLI · JSON on stdout, JSON errors on stderr
 aif1 schema | status
+aif1 matches [--db FILE | --site URL | --game GAME] [--page N]
+aif1 replay MATCH_ID [-o FILE] [--db FILE | --site URL]
+  数字场次默认查本地账本，m_ 开头抓取 Meow 公开回放。详见 replay --help。
 aif1 ladder register --team NAME [--driver PATH] [--track ID]
 aif1 ladder next | board | history | audit
 aif1 ladder run | watch [--count N]
@@ -410,10 +413,14 @@ func run(args []string) (any, error) {
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "ladder" {
+	if len(args) > 0 && (args[0] == "ladder" || args[0] == "matches" || args[0] == "replay") {
 		root, err := rootDir()
 		if err == nil {
-			cmd := exec.Command("python", append([]string{"-X", "utf8", filepath.Join(root, "tracks", "ladder.py")}, args[1:]...)...)
+			script := "replays.py"
+			if args[0] == "ladder" {
+				script, args = "ladder.py", args[1:]
+			}
+			cmd := exec.Command("python", append([]string{"-X", "utf8", filepath.Join(root, "tracks", script)}, args...)...)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			err = cmd.Run()
 		}

@@ -81,7 +81,11 @@ go build -trimpath ./cmd/aif1
 ./aif1.exe ladder run --db demo.db --count 1
 ./aif1.exe ladder board --db demo.db
 ./aif1.exe ladder audit --db demo.db
+./aif1.exe matches --db demo.db
+./aif1.exe replay 1 --db demo.db -o race.json.gz
 ```
+
+用 `matches` 查看场次号，`replay` 将 12 圈动作记录展开为可导入的回放。另支持排位、FM 静态站点和 Meow 公开对局，见[查询场次与抓取回放](tracks/LADDER.md#查询场次与抓取回放)。
 
 默认账本为 `tracks/runs/constructors.sqlite3`。车手快照保存在数据库中，赛事回放放在同名 `.races` 目录，备份时需要一并保留。Windows 上运行 `python -X utf8 tracks/pack_constructor.py` 可生成独立的无图形参赛包，打包前先编译 CLI。
 

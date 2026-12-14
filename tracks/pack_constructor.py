@@ -11,7 +11,7 @@ files += ["tracks/"+name for name in (
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
-    "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
+    "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md","replays.py","test_replays.py",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",

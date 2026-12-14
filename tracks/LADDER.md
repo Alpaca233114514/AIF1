@@ -2,7 +2,7 @@
 
 单车排位使用 constructor-4。日常天梯使用 constructor-gp-4-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。启用罚时后按新规则版本独立建榜，需重新报名。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
 
-先解压整个 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。在有 aif1.exe 的目录打开 PowerShell。需要 Python 3.10+ 和本机可信的车手程序。编译 C++ 车手另需 g++ 或 clang++。Go CLI 和 Python 裁判共用本地 SQLite 账本，和 Arena 网上榜单没有数据交换。
+先解压整个 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。在有 aif1.exe 的目录打开 PowerShell。需要 Python 3.10+ 和本机可信的车手程序。编译 C++ 车手另需 g++ 或 clang++。Go CLI 和 Python 裁判共用本地 SQLite 账本。天梯不上传数据。
 
 ## 用两个 AI 跑完第一季
 
@@ -21,6 +21,43 @@
 ```
 
 最多八队时可以直接办 cup，省去 next、run 和 board。天梯和锦标赛独立计分。默认账本为 tracks/runs/constructors.sqlite3。每次使用同一路径，回放在账本旁的同名 .races 目录。数据库内有可执行的车手源代码快照，仅运行可信账本。当前没有隔离不可信程序的服务器沙箱。
+
+## 查询场次与抓取回放
+
+先用 `matches` 找到 `match_id`，再用 `replay` 保存。两个命令使用同一来源。省略 `--db` 时读取默认账本。场次号在同一个账本内唯一，覆盖天梯、杯赛和旧赛制。
+
+```powershell
+./aif1.exe matches --db demo.db --team Nova --page 1 --page-size 20
+./aif1.exe replay 1 --db demo.db -o race.json.gz
+./aif1.exe replay 1 --db demo.db --qualifying Nova -o nova.json.gz
+./aif1.exe replay 1 --db demo.db --raw -o actions.json.gz
+```
+
+本地列表按场次号倒序排列，`replay_available` 表示正赛文件仍在。默认保存为 `1.json.gz`，可导入对应赛道的观赛器。12 圈动作记录会先复算并展开，整个过程不运行车手。若复算失败，可用 `--raw` 保留原件。动作记录需成功展开才能观看。指定 `-o` 时以 `.gz` 结尾会压缩，其他路径写明文。已有文件一律保留。成功时 JSON 的 `replay` 字段给出绝对路径。
+
+### 从 FM 静态站点取一场
+
+```powershell
+./aif1.exe matches --site http://127.0.0.1:8766/
+./aif1.exe replay 1 --site http://127.0.0.1:8766/ -o race.arena.json
+```
+
+站点目录需要有 `season.json`。命令按清单获取这场的帧、车手和赛道，封装为单场 Arena JSON。可在同一 HTTP 目录放入 `aif1-arena.js` 与以下页面播放，`data-item` 填场次号。站点没有原始驾驶动作，因此这份文件仅供 Arena 组件播放，不能用 `verify.py` 复算。
+
+```html
+<!doctype html><meta charset="utf-8"><body>
+<script src="./aif1-arena.js" data-view="match" data-item="1" data-src="./race.arena.json"></script>
+```
+
+### 下载 Meow 公开对局
+
+```powershell
+$recent = ./aif1.exe matches --game soccer_2v2 --page-size 10 | ConvertFrom-Json
+$id = ($recent.matches | Where-Object replay_available | Select-Object -First 1).match_id
+./aif1.exe replay $id
+```
+
+`--game` 可搭配 `--bot-id`。已有 `m_` 对局号时可以直接下载。命令匿名访问 [Meow 公开接口](https://arena.meowllm.top/rank/agents.md)，默认保存为 `m_….replay.txt`，使用对应项目的播放器打开。过期对局可能只保留成绩。
 
 ## 版本和分站调校
 
