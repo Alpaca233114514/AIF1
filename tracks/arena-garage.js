@@ -263,7 +263,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     const t = livery(id,next,false)
     select.value = t.key
     const own = custom.includes(t.key)
-    slot.querySelector('.garage-tools strong').textContent = own?'个人车衣':'官方车衣'
+    slot.querySelector('.garage-tools strong').textContent = own?'社区车衣':'官方车衣'
     byline.textContent = own?t.credit:''
     byline.hidden = !own
     colors(body,t)
@@ -278,14 +278,14 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   }
   const official = document.createElement('optgroup')
   official.label = '官方车衣'
-  const privateGroup = document.createElement('optgroup')
-  privateGroup.label = '个人车衣'
+  const communityGroup = document.createElement('optgroup')
+  communityGroup.label = '社区车衣'
   select.append(official)
-  if (custom.length) select.append(privateGroup)
+  if (custom.length) select.append(communityGroup)
   for (const name of [...keys,...custom]) {
     const t = catalog[name]
     const label = t.no+' · '+t.name
-    ;(custom.includes(name)?privateGroup:official).append(new Option(label,name))
+    ;(custom.includes(name)?communityGroup:official).append(new Option(label,name))
     const swatch = document.createElement('button')
     swatch.type = 'button'
     swatch.dataset.key = name
