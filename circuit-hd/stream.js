@@ -156,7 +156,98 @@ function boughs(model,foliage){
   return {update,dispose(){for(const [mesh] of meshes)mesh.dispose()}}
 }
 
-export function corridor(model,track,light,renderer){
+// 巴库沿街窗带每层有六个开间。 Keep the original glass behind six detailed street-facing bays.
+function streetWindows(model,track,atlas){
+  if(track.id!=='baku')return
+  const rows=[]
+  const up=new V(0,1,0)
+  model.traverse(o=>{
+    if(o.material?.name!=='Glass')return
+    const pos=o.geometry.attributes.position
+    for(let i=0;i<pos.count;i+=4){
+      if(Math.abs(pos.getY(i+1)-pos.getY(i)-1.8)>.003)continue
+      const a=new V().fromBufferAttribute(pos,i),b=new V().fromBufferAttribute(pos,i+3)
+      const across=b.clone().sub(a)
+      if(Math.abs(across.length()-27)>.01)continue
+      across.normalize()
+      const out=new V().crossVectors(up,across).normalize()
+      const center=a.lerp(b,.5)
+      let closest=Infinity,facing=false
+      for(let j=0;j<track.samples.length;j+=6){
+        const s=track.samples[j],x=s[1]-center.x,z=s[3]-center.z
+        const d=x*x+z*z
+        if(d>=closest)continue
+        closest=d
+        facing=x*out.x+z*out.z>0
+      }
+      if(facing)rows.push({center,across,out,bounds:new T.Sphere(center,14)})
+    }
+  })
+  if(!rows.length)return
+  const geometry=new T.BoxGeometry()
+  function instances(name,roughness,metalness,capacity){
+    const m=new T.MeshStandardMaterial({name,roughness,metalness})
+    atlas.receive(m)
+    const mesh=new T.InstancedMesh(geometry,m,capacity)
+    mesh.count=0
+    mesh.name=name
+    mesh.receiveShadow=true
+    mesh.frustumCulled=false
+    mesh.visible=false
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    model.add(mesh)
+    return mesh
+  }
+  const frames=instances('WindowSurround',.72,.07,3072)
+  const panes=instances('WindowPane',.21,.42,384)
+  const position=new V(),scale=new V(),matrix=new T.Matrix4(),color=new T.Color()
+  const tones=[0x1a2c38,0x203648,0x344b58,0x152737,0x273746]
+  let last=''
+  function update(eye,frustum){
+    const visible=[]
+    for(let i=0;i<rows.length;i++){
+      const {center,out,bounds}=rows[i]
+      if(center.distanceToSquared(eye)>110**2||!frustum.intersectsSphere(bounds))continue
+      if(position.subVectors(eye,center).dot(out)>0)visible.push(i)
+    }
+    const signature=visible.join(',')
+    if(signature===last)return
+    last=signature
+    frames.count=panes.count=0
+    for(const i of visible){
+      const {center,across,out}=rows[i]
+      if(panes.count+6>panes.instanceMatrix.count)break
+      for(let j=0;j<6;j++){
+        const x=4*j-10
+        const piece=(mesh,u,y,z,w,h,d,tint)=>{
+          position.copy(center).addScaledVector(across,x+u).addScaledVector(up,y).addScaledVector(out,z)
+          matrix.makeBasis(across,up,out).scale(scale.set(w,h,-d)).setPosition(position)
+          mesh.setMatrixAt(mesh.count,matrix)
+          mesh.setColorAt(mesh.count++,color.setHex(tint))
+        }
+        const seed=(i*47+j*31+i*j*7)%29
+        piece(panes,0,.9,.017,2.7,1.8,.022,tones[seed%tones.length])
+        for(const u of [-1.32,1.32])piece(frames,u,.9,.102,.11,1.85,.2,0xc6b090)
+        piece(frames,0,0,.15,2.97,.14,.38,0xe2cba8)
+        piece(frames,0,-.11,.05,2.75,.08,.12,0x796653)
+        piece(frames,0,1.82,.09,2.93,.15,.25,0xdcc4a0)
+        piece(frames,0,1.29,.065,2.6,.056,.07,0x9f9683)
+        piece(frames,0,.65,.062,.058,1.28,.07,0x938779)
+        if(seed%3===0)piece(frames,0,1.51,.038,2.53,.46,.014,0x968d7c)
+      }
+    }
+    for(const mesh of [frames,panes]){
+      mesh.visible=mesh.count>0
+      if(mesh.visible){
+        mesh.instanceMatrix.needsUpdate=true
+        mesh.instanceColor.needsUpdate=true
+      }
+    }
+  }
+  return {update,dispose(){frames.dispose();panes.dispose()}}
+}
+
+export function corridor(model,track,light,renderer,atlas){
   const tiles=new Map(),draws=[],batches=[],probes=new Map()
   const foliage=new Map()
   const frustum=new T.Frustum(),matrix=new T.Matrix4(),point=new V()
@@ -233,6 +324,7 @@ export function corridor(model,track,light,renderer){
     }
   })
   const branches=boughs(model,foliage)
+  const windows=streetWindows(model,track,atlas)
   function prepare(part){
     if(part.indices)return
     const indices=new Uint32Array(part.starts.length*6)
@@ -268,6 +360,7 @@ export function corridor(model,track,light,renderer){
     const shadow=sun.shadow.getFrustum(),eye=camera.position
     for(const {o,box} of draws)o.visible=frustum.intersectsBox(box)||(o.castShadow&&shadow.intersectsBox(box))
     branches.update(tiles,eye,frustum)
+    windows?.update(eye,frustum)
     const zoom=Math.max(1,50/camera.fov)
     for(const {o,g,index,parts,limit} of batches){
       let changed=false
@@ -305,6 +398,7 @@ export function corridor(model,track,light,renderer){
   }
   function dispose(){
     branches.dispose()
+    windows?.dispose()
     if(pending!==undefined)window.cancelIdleCallback(pending)
     for(const p of probes.values())p.texture.dispose()
     probes.clear()

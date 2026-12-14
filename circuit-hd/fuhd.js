@@ -296,14 +296,14 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
         next.color.multiplyScalar(.68)
         if(next.isMeshStandardMaterial){next.metalness=.62;next.roughness=.36}
       }
-      if(road||!smooth&&['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
+      if(road||['Stone','Cloud','Sand'].includes(name)||!smooth&&['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
       if(road)light.apply(next,false)
       if(['Verge','Ground'].includes(name))next.color.setHex(0x79814e)
       if(name==='Glass'||name==='DarkGlass'){next.metalness=.64;next.roughness=.14}
       materials.set(m,next)
       o.material=next
     })
-    return corridor(model,track,light,web)
+    return corridor(model,track,light,web,atlas)
   }
   function paint(car,atlas){
     car.traverse(o=>{
