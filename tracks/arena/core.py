@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import queue
@@ -240,8 +241,15 @@ class Bot:
             p.wait()
             for thread in self.threads:
                 thread.join()
-            for pipe in (p.stdin, p.stdout, p.stderr):
-                pipe.close()
+            p.stdout.close()
+            p.stderr.close()
+            try:
+                p.stdin.close()
+            except OSError as exc:
+                # close() may retry a buffered write after the driver has already exited.
+                if not (isinstance(exc, BrokenPipeError) or
+                        (os.name == "nt" and exc.errno == errno.EINVAL)):
+                    raise
             self.proc = None
         self.dir.cleanup()
 
