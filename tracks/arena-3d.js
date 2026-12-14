@@ -8,6 +8,7 @@ import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
 import {detail,skyDome} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
@@ -122,7 +123,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const base=(await loader.parseAsync(glb,'')).scene
   const scene=new T.Scene()
-  let web,envMap,orbit,observer,sun,atlas,film,disposed=false,cars=[]
+  let web,envMap,orbit,observer,sun,atlas,film,stream,disposed=false,cars=[]
   function dispose() {
     if(disposed)return
     disposed=true
@@ -133,6 +134,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       pitGhost(car,null,null,false)
       releaseCar(car)
     }
+    stream?.dispose()
     film?.dispose()
     disposeScene(scene)
     disposeScene(base)
@@ -201,13 +203,15 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           releaseCar(car)
           car.ghost=null
         }
+        stream?.dispose()
+        stream=null
         film?.dispose()
         lighting.sunlight(pose(track,0),high)
         budget.reset()
         film=high?fuhdLighting(web,scene,sun,sky,true):null
         if(film){
           film.illuminate(track.id)
-          film.scenery(next,atlas)
+          stream=film.scenery(next,atlas,track)
           for(const car of cars)film.paint(car,atlas)
         }
       }
@@ -301,12 +305,15 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       cam.position.copy(eye)
       cam.lookAt(look)
       sky.position.copy(eye)
-      if(film||quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
-      atlas.prepare(circuit,state.s,direction,false)
+      if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
+      const ahead=film&&mode==='chase'&&frame.rate?
+        previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
+      atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
       cam.getWorldDirection(center).multiplyScalar(lead).add(eye)
       lighting.align(center,span)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
+      stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam)
       else web.render(scene,cam)
     }

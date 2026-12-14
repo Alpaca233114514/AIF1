@@ -24,7 +24,12 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     if(filter)filter(shader)
     Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled})
     shader.vertexShader='varying vec3 trackPosition;\n'+shader.vertexShader.replace(
-      '#include <worldpos_vertex>','#include <worldpos_vertex>\ntrackPosition=(modelMatrix*vec4(transformed,1.)).xyz;')
+      '#include <worldpos_vertex>',`#include <worldpos_vertex>
+      #ifdef USE_INSTANCING
+        trackPosition=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+      #else
+        trackPosition=(modelMatrix*vec4(transformed,1.)).xyz;
+      #endif`)
     shader.fragmentShader=`
       varying vec3 trackPosition;
       uniform mat4 farMatrix;
@@ -125,19 +130,21 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     const matrix=new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)
     tiles.set(index,{target,matrix})
   }
-  function prepare(circuit,s,light,split){
+  function prepare(circuit,s,light,split,ahead){
     reset(circuit)
     enabled.value=Number.isFinite(s)
     if(!enabled.value)return
     capacity=split?4:2
-    const index=((Math.floor(s/step)%sections)+sections)%sections
+    const section=distance=>((Math.floor(distance/step)%sections)+sections)%sections
+    const index=section(s)
     if(!tiles.has(index))bake(index,light)
     const here=tiles.get(index)
     tiles.delete(index)
     tiles.set(index,here)
     farMap.value=here.target.depthTexture
     farMatrix.value.copy(here.matrix)
-    const next=(index+1)%sections,token=epoch
+    const next=ahead?ahead.map(section).find(i=>i!==index):(index+1)%sections,token=epoch
+    if(next===undefined)return
     if(!tiles.has(next)&&!pending.has(next)&&window.requestIdleCallback){
       pending.add(next)
       window.requestIdleCallback(deadline=>{

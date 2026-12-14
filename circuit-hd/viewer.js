@@ -9,6 +9,7 @@ import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome} from 'detail'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {previewDistances} from './stream.js'
 import {seatDriver,bindDriver} from 'driver'
 
 const $=s=>document.querySelector(s)
@@ -52,19 +53,20 @@ function drawScene(){
   if(film&&mode!=='map')film.draw(scene,cam)
   else web.render(scene,cam)
 }
-function lightView(s){
+function lightView(s,ahead=[]){
   if(mode==='map')return
   const chase=following(mode),center=chase?cam.getWorldDirection(new V()).multiplyScalar(film?7:18).add(cam.position):ctrl.target.clone()
   const span=chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83))
   const light=sky.material.uniforms.light.value
-  atlas.prepare(circuit,s,light,split)
-  if(uhd)uhd.visibility(circuit.model,cam,chase)
+  atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
+  if(uhd&&!film)uhd.visibility(circuit.model,cam,chase)
   if(uhd)uhd.align(center,span)
   sun.position.copy(center).addScaledVector(light,240)
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
   sun.shadow.camera.updateProjectionMatrix()
   sky.position.copy(cam.position)
+  circuit.stream?.view(cam,sun,s,ahead)
 }
 const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filter}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
@@ -222,7 +224,7 @@ async function load(id){
     o.receiveShadow=!mat.transparent
     o.castShadow=!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
   })
-  film?.scenery(model,atlas)
+  const stream=film?.scenery(model,atlas,t)
   const ribbon=new T.Group(),box=new T.Box3(),parts=[[],[],[]]
   const row=t.samples
   for(const [i,a] of row.entries()){
@@ -241,7 +243,7 @@ async function load(id){
   const root=new T.Group()
   root.add(model,ribbon)
   const downloads=[glb,data].map((v,i)=>URL.createObjectURL(new Blob([v],{type:i?'application/json':'model/gltf-binary'})))
-  return {root,model,ribbon,t,box,downloads,demo}
+  return {root,model,ribbon,t,box,downloads,demo,stream}
 }
 function updateMap(){
   const c=mini.getContext('2d'),center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -612,7 +614,9 @@ function render(take){
       cam.position.copy(eye);cam.lookAt(target)
       web.setViewport(width*i,0,width,height)
       web.setScissor(width*i,0,width,height)
-      lightView(s);drawScene()
+      const ahead=film&&!live&&!take&&mode==='chase'&&playing?
+        previewDistances(replay.frames,now,parseFloat($('#rate').value),focus,replay.header.dt):[]
+      lightView(s,ahead);drawScene()
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)
   }else {lightView();drawScene()}

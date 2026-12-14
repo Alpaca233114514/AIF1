@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {corridor,localLight} from './stream.js'
 
 // 天空每站烘一次，车漆与背景使用同一个 HDR 立方体。 Bake a shared HDR sky for paint and backdrop.
 function atmosphere(web,light,hdr,smooth){
@@ -242,6 +243,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
   const hemi=scene.children.find(o=>o.isHemisphereLight)
   const hdr=web.extensions.has('EXT_color_buffer_float')
   const effects=smooth?null:finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
+  const light=localLight()
   const original={environment:scene.environment,environmentIntensity:scene.environmentIntensity,
     background:scene.background,fog:scene.fog}
   const saved=[sun,hemi].map(l=>[l.color.clone(),l.intensity])
@@ -273,7 +275,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     scene.background=environment.texture
     scene.fog=new T.FogExp2(0xc2d0dc,id==='spa'?.00155:.00126)
   }
-  function scenery(model,atlas){
+  function scenery(model,atlas,track){
     const materials=new Map()
     model.traverse(o=>{
       if(!o.isMesh)return
@@ -295,11 +297,13 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
         if(next.isMeshStandardMaterial){next.metalness=.62;next.roughness=.36}
       }
       if(road||!smooth&&['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
+      if(road)light.apply(next,false)
       if(['Verge','Ground'].includes(name))next.color.setHex(0x79814e)
       if(name==='Glass'||name==='DarkGlass'){next.metalness=.64;next.roughness=.14}
       materials.set(m,next)
       o.material=next
     })
+    return corridor(model,track,light,web)
   }
   function paint(car,atlas){
     car.traverse(o=>{
@@ -317,6 +321,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
           next.metalness=m.name==='EXT_TYRE'?0:.27
         }
         atlas.receive(next)
+        if(m.name==='AIF1_Wrap')light.apply(next,true)
         converted.set(m,next)
       }
       swaps.push([o,m])
@@ -324,6 +329,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     })
   }
   function dispose(){
+    light.dispose()
     effects?.dispose()
     environment?.dispose()
     Object.assign(scene,original)

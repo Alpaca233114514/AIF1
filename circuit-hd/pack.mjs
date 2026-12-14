@@ -37,6 +37,7 @@ const modules={
   'mediabunny':'./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
   'director':'./tracks/director.js',
   'detail':'./circuit-hd/detail.js',
+  './stream.js':'./circuit-hd/stream.js',
   './fuhd.js':'./circuit-hd/fuhd.js',
   'driver':'./tracks/arena-driver.mjs',
   'main':'./circuit-hd/viewer.js'

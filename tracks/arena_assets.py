@@ -25,6 +25,7 @@ MODULES = {
     "city.mjs": HD / "baku/city.mjs",
     "circuit.mjs": HD / "model.mjs",
     "detail.js": HD / "detail.js",
+    "stream.js": HD / "stream.js",
     "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
     "motion.js": ROOT / "motion.js",

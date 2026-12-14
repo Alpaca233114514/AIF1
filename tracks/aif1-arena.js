@@ -2028,7 +2028,7 @@
     let preference
     try {preference=localStorage.getItem('rk_aif1_view')} catch {}
     if (viewer && preference!=='2d' && (replay.track || preference==='3d')) modes.lastChild.click()
-    return {follow,draw,paint(lo,hi,f){frame={lo,hi,f};draw()},
+    return {follow,draw,paint(lo,hi,f,rate){frame={lo,hi,f,rate};draw()},
       due:t=>host.hidden||!scene?.due||scene.due(t),
       resetClock:()=>scene?.resetClock?.(),
       orbiting:()=>!host.hidden && camera==='orbit'}
@@ -2241,7 +2241,7 @@
         else hi = mid
       }
       const a = frames[lo], b = frames[hi], f = (t-a[0])/(b[0]-a[0])
-      view.paint(lo,hi,f)
+      view.paint(lo,hi,f,raf?rate:0)
       // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
       dots.forEach((dot,i) => {
         const snap=replay.poses?.[f>=1?hi:lo]?.[i]
