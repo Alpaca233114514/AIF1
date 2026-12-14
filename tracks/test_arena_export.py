@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview
+from arena_export import export, preview, project
 
 
 class ArenaExportTests(unittest.TestCase):
@@ -69,6 +69,23 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual(race["track"], "shanghai")
             self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
                              dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1))
+
+    def test_late_ghost_and_single_contact_verdict(self):
+        names=["A","B"]
+        frames=[dict(turn=0,cars=[dict(s=0,finish=None),dict(s=-8,finish=None)]),
+                dict(turn=1,cars=[dict(s=2,finish=.1,ghost=True),dict(s=-7,finish=None)])]
+        reviews=[dict(turn=1,seat=1,other=0,reason="rear_end",decision="penalty",intent="suspected"),
+                 dict(turn=0,seat=0,other=1,reason="contact",decision="racing_incident")]
+        penalties=[dict(turn=1,seat=1,reason="rear_end",seconds=10)]
+        doc=dict(header=dict(format="AIF1/1",track="shanghai",dt=.1,physics="grip-12"),
+                 names=names,frames=frames,result=dict(stats=dict(reviews=reviews,penalties=penalties)))
+        race=project(doc,"shanghai",names,{})
+        key=race["poseKeys"].index("ghost")
+        self.assertEqual([[c[key] for c in row] for row in race["poses"]],[[None,None],[True,None]])
+        self.assertEqual([e["kind"] for e in race["moments"]],["review","penalty"])
+        self.assertIn("不处罚",race["moments"][0]["label"])
+        self.assertIn("疑似主动撞击",race["moments"][1]["label"])
+        self.assertEqual(race["flags"],["GREEN","GREEN"])
 
     def test_full_race_signals(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),

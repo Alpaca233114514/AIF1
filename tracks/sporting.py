@@ -1,5 +1,5 @@
 """Local F1 race direction. Flags report hazards, never drive the cars."""
-from math import floor
+from math import cos, floor, sin
 
 from race_control import RaceControl, running
 
@@ -10,6 +10,12 @@ class SportingControl(RaceControl):
         self.game=game
         self.zones={}
         self.contacts=set()
+        self.reviews=[]
+        self.tick_reviews=[]
+        self.last_rear_end={}
+        self.accelerating=[0]*len(game.cars)
+        self.obstructing=[0]*len(game.cars)
+        self.blocked_ticks=0
         self.vsc=False
         self.ending=0
         self.delta={}
@@ -29,8 +35,11 @@ class SportingControl(RaceControl):
         flag="VSC_ENDING" if self.ending else "VSC" if self.vsc else (
             "DOUBLE_YELLOW" if any(z["double"] for z in self.zones.values()) else
             "YELLOW" if self.zones else "GREEN")
-        return dict(flag=flag,vsc=self.vsc,ending_ticks=self.ending,
-                    incidents=[dict(z) for z in self.zones.values()],speed_limit=None)
+        state=dict(flag=flag,vsc=self.vsc,ending_ticks=self.ending,
+                   incidents=[dict(z) for z in self.zones.values()],speed_limit=None)
+        if self.game.separate_reviews:
+            state["reviews"]=[dict(event) for event in self.tick_reviews]
+        return state
 
     def warn(self,i,c,reason):
         if self.penalties is None:
@@ -44,6 +53,12 @@ class SportingControl(RaceControl):
         self.active=active
         self.touching=set()
         self.new={}
+        self.tick_reviews=[]
+
+    def record(self,i,s,reason,decision,**details):
+        event=dict(turn=self.turn,seat=i,s=round(s,2),reason=reason,decision=decision,**details)
+        self.tick_reviews.append(event)
+        self.reviews.append(event)
 
     def hazard(self,i,s,reason,double=False):
         start=s-150
@@ -55,10 +70,66 @@ class SportingControl(RaceControl):
     def contact(self,i,j,s,reason):
         pair=(i,None) if j is None else (min(i,j),max(i,j))
         if pair not in self.contacts and pair not in self.touching:
-            self.hazard(i,s,reason)
+            if self.game.separate_reviews:
+                if j is None:
+                    self.record(i,s,reason,"no_action")
+                else:
+                    fault=reason=="rear_end"
+                    suspected=False
+                    if fault:
+                        last=self.last_rear_end.get((i,j))
+                        suspected=last is not None and self.turn-last<=300 and self.accelerating[i]>=3
+                        self.last_rear_end[i,j]=self.turn
+                    self.record(i,s,reason,"penalty" if fault and self.penalties is not None else "racing_incident",
+                                other=j,intent="suspected" if suspected else "unproven",
+                                speed_delta=round(self.previous[i]["v"]-self.previous[j]["v"],2))
+            else:
+                self.hazard(i,s,reason)
             if reason=="rear_end":
                 self.warn(i,self.game.cars[i],reason)
         self.touching.add(pair)
+
+    def obstruction(self,i,c,queued):
+        g=self.game
+        sideways=abs(sin(c["yaw"]))>=.707
+        if queued or not running(c) or (c["v"]>=2 and not (sideways and c["v"]<12)):
+            self.obstructing[i]=0
+            return
+        # 仅计算侵入白线内的车身投影。 Count only the footprint inside the track edges.
+        half=g.rows[g.index(c["s"])][7]
+        radius=(abs(cos(c["yaw"]))*c["width"]+abs(sin(c["yaw"]))*c["length"])/2
+        lo,hi=c["left"]-radius,c["left"]+radius
+        if lo>=half or hi<=-half:
+            self.obstructing[i]=0
+            return
+        self.obstructing[i]+=1
+        if self.obstructing[i]<5:
+            return
+        reason="sideways" if sideways else "stopped"
+        double=lo<half/2 and hi>-half/2
+        if i not in self.zones:
+            self.record(i,c["s"],reason,"obstruction")
+        self.hazard(i,c["s"],reason,double)
+        self.new[i].update(turn=self.zones.get(i,self.new[i])["turn"],ticks=1,lo=lo,hi=hi)
+
+    def blocked(self):
+        # 同一横截面至少两辆障碍车，且无单车通道。 Require multiple obstacles across one cross-section.
+        if len(self.zones)<2:
+            return False
+        for z in self.zones.values():
+            half=self.game.rows[self.game.index(z["s"])][7]
+            spans=sorted((o["lo"],o["hi"]) for o in self.zones.values() if abs(self.gap(o,z))<5)
+            if len(spans)<2:
+                continue
+            edge=-half
+            for lo,hi in spans:
+                if lo-edge>=2.5:
+                    break
+                edge=max(edge,hi)
+            else:
+                if half-edge<2.5:
+                    return True
+        return False
 
     def zone(self,s):
         matches=[]
@@ -98,7 +169,7 @@ class SportingControl(RaceControl):
             if z or self.vsc:
                 for j in self.active:
                     other=g.cars[j]
-                    if (j==i or self.previous[j]["v"]<2 or
+                    if (j==i or self.previous[j]["v"]<2 or (g.separate_reviews and j in self.zones) or
                             other.get("lane","TRACK")!="TRACK" or not running(other)):
                         continue
                     if 0<self.gap(self.previous[j],old)<13 and self.gap(other,c)<=0:
@@ -130,7 +201,9 @@ class SportingControl(RaceControl):
                                     abs(g.cars[j]["left"]-c["left"])<2 for j in self.active)
             self.slow[i]=self.slow[i]+1 if c["v"]<2 and not queued else 0
             self.stationary[i]=self.stationary[i]+1 if self.slow[i] and c["v"]<.2 else 0
-            if self.slow[i]>=5:
+            if g.separate_reviews:
+                self.obstruction(i,c,queued)
+            elif self.slow[i]>=5:
                 self.hazard(i,c["s"],"stopped",True)
             if self.stationary[i]>=100:
                 c.update(flag="RETIRED",reason="stopped")
@@ -141,12 +214,18 @@ class SportingControl(RaceControl):
                     self.zones.pop(i,None)
                 self.slow[i]=0
         self.contacts=self.touching
-        for key,z in list(self.zones.items()):
-            z["ticks"]-=1
-            if not z["ticks"]:
-                del self.zones[key]
-        self.zones.update(self.new)
-        if any(self.slow[z["seat"]]>=20 and z["double"] for z in self.zones.values()):
+        if g.separate_reviews:
+            self.zones=self.new
+            self.blocked_ticks=self.blocked_ticks+1 if self.blocked() else 0
+            deploy=self.blocked_ticks>=20
+        else:
+            for key,z in list(self.zones.items()):
+                z["ticks"]-=1
+                if not z["ticks"]:
+                    del self.zones[key]
+            self.zones.update(self.new)
+            deploy=any(self.slow[z["seat"]]>=20 and z["double"] for z in self.zones.values())
+        if deploy:
             self.vsc=True
             self.ending=0
         elif self.vsc:

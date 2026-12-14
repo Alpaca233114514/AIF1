@@ -215,6 +215,10 @@ class PhysicsEngine:
                 # 受阻可能取消本步冲线，后车须使用实际轨迹。 A blocked leader may no longer cross this tick.
                 moves[i].distance = ds
                 transitions = contacts.ghost_at = g.ghost_times(active,moves,previous)
+        if rc and g.separate_reviews:
+            for i,t in enumerate(traces):
+                pushing = t.get("throttle",0)>=.8 and not t.get("brake")
+                rc.accelerating[i] = rc.accelerating[i]+1 if pushing else 0
         for event in events:
             rc.contact(*event)
         if g.multi:

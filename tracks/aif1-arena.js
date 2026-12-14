@@ -1814,7 +1814,7 @@
       btn.dataset.kind=m.kind
       incidents.append(btn)
     }
-    if (!decisions.length) incidents.append(node('span',replay.rules?'本场暂无判罚或旗语变化':'本场未附裁判记录'))
+    if (!decisions.length) incidents.append(node('span',replay.rules?'本场暂无裁定或旗语变化':'本场未附裁判记录'))
     const flag=node('span',null,'rk-flag')
     const pace=node('b',null,'rk-kmh')
     const lap=node('span',null,'rk-lap')
@@ -1874,8 +1874,7 @@
       const penalty=get('penalty_s')
       const blue=get('blue_for')
       const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
-        local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':global==='YELLOW'?'局部黄旗':
-          global==='DOUBLE_YELLOW'?'局部双黄旗':ruling?null:labels[global],
+        local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
         ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
       flag.hidden=!status.length
       const delta=get('vsc_delta')
@@ -2017,6 +2016,7 @@
     if (!layout || !Array.isArray(frames) || frames.length < 2 || !names?.length) return
     const {path,length} = layout
     const lateral=replay.poseKeys?.indexOf('left')??-1
+    const keys=Object.fromEntries((replay.poseKeys||[]).map((key,i)=>[key,i]))
     const duration = frames.at(-1)[0]
     const box = node('div',null,'stage')
     const svg = (tag, attrs) => {
@@ -2056,7 +2056,9 @@
       const dot = svg('g',{})
       const text = svg('text',{'text-anchor':'middle',y:r*.4,'font-size':r*1.2,'font-weight':700})
       text.textContent = i+1
-      dot.append(svg('circle',{r,fill:color,stroke:'#151a20','stroke-width':r*.12}),text)
+      const marker=svg('g',{})
+      marker.append(svg('circle',{r,fill:color,stroke:'#151a20','stroke-width':r*.12}),text)
+      dot.append(marker)
       map.append(dot)
       const label = button(name,() => {
         const clear = surface.dataset.mode==='2d' && label.getAttribute('aria-pressed') === 'true'
@@ -2171,6 +2173,11 @@
       view.paint(lo,hi,f)
       // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
       dots.forEach((dot,i) => {
+        const snap=replay.poses?.[f>=1?hi:lo]?.[i]
+        const ghost=snap?.[keys.ghost] || snap?.[keys.finish]!=null ||
+          ['CHEQUERED','RETIRED','BLACK'].includes(snap?.[keys.flag]) ||
+          ['IN','SERVICE','OUT'].includes(snap?.[keys.lane])
+        dot.firstChild.setAttribute('opacity',ghost ? .45 : 1)
         const s = a[i+1]+f*(b[i+1]-a[i+1])
         const u = ((s%length+length)%length)*path.length/length
         const j = Math.floor(u), from = path[j], to = path[(j+1)%path.length]

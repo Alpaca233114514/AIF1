@@ -205,6 +205,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const data=replay.poses?.[index]?.[i]
       const state={s:row[i+1],v,left:0}
       if(data)for(const [j,key] of replay.poseKeys.entries())if(data[j]!=null)state[key]=data[j]
+      // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
+      state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
       return state
     }
     function resize() {

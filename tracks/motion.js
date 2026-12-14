@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -146,7 +146,7 @@ const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车
   yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触'}
 
-export function sportingFlags(frame,prior,focus,name,signal,penalty){
+export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[frame]){
   const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
   const local=c.race_flag==='DOUBLE_YELLOW'?'双黄旗 · 大幅减速':c.race_flag==='YELLOW'?'黄旗 · 减速':''
   let message=''
@@ -161,7 +161,7 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty){
     message='蓝旗　尽快让行 · '+name(c.blue_for)
   }else if(before.race_flag!=='GREEN'||prior.control?.vsc){
     message='绿旗　恢复比赛'
-  }else if(control.incidents.length){
+  }else if(!control.reviews && control.incidents.length){
     const z=control.incidents[0]
     message='局部'+(z.double?'双黄旗':'黄旗')+'　'+Math.round(z.s)+' m · '+(rulings[z.reason]||'事故')
   }
@@ -177,6 +177,15 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty){
     else if(car.strikes>old.strikes)alerts.push(name(i)+'　'+(rulings[car.reason]||'罚时')+' +'+(car.penalty_s-old.penalty_s)+' s')
     else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
   })
+  for(const f of recent){
+    for(const r of f.control?.reviews||[]){
+      if(r.seat!==focus && r.other!==focus)continue
+      if(r.decision==='racing_incident')alerts.push(name(r.seat)+' / '+name(r.other)+'　比赛接触 · 不处罚')
+      else if(r.decision==='no_action')alerts.push(name(r.seat)+'　碰撞护栏 · 不处罚')
+      else if(r.decision==='obstruction')alerts.push(name(r.seat)+(r.reason==='sideways'?'　横车占道':'　停车占道'))
+      else if(r.intent==='suspected')alerts.push('疑似主动撞击')
+    }
+  }
   penalty.textContent=alerts.slice(0,2).join('　')
   penalty.className='penalty'
   penalty.hidden=!alerts.length

@@ -276,9 +276,10 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:i===0?0xffffff:0x10141b,depthTest:false}))
+    dot.material.transparent=true
     dot.renderOrder=4+i
     dots.push(dot)
     group.add(dot,car)
@@ -388,7 +389,8 @@ function flags(idx,focus){
   signal.hidden=penalty.hidden=true
   if(!control)return
   const name=i=>replay.names[i]?.slice(0,12)
-  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty)
+  if(control.ending_ticks!==undefined)return sportingFlags(replay.frames[idx],prior,focus,name,signal,penalty,
+    replay.frames.slice(Math.max(0,idx-19),idx+1))
   if(control.vsc){
     const list=control.incidents
     const r=list.find(r=>r.seat===focus)||list[0]
@@ -459,6 +461,7 @@ function render(){
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
+    dot.material.opacity=car.ghost?.active ? .45 : 1
     dot.scale.setScalar(ctrl.getDistance()*(chosen?.0055:.0036))
     dot.material.color.setHex(chosen?0xffffff:0x14161d)
     dot.renderOrder=chosen?40:6

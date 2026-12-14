@@ -33,8 +33,9 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-11"
-PROGRESSIVE_VERSIONS = ("grip-10",PHYSICS)
+PHYSICS = "grip-12"
+GUIDED_VERSIONS = ("grip-11",PHYSICS)
+PROGRESSIVE_VERSIONS = ("grip-10",*GUIDED_VERSIONS)
 SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
 AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
 SPORTING_VERSIONS = ("grip-4",*AXLE_VERSIONS)
@@ -113,6 +114,7 @@ class Game:
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
         self.sporting = self.physics in SPORTING_VERSIONS
+        self.separate_reviews = self.physics == PHYSICS
         self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
         if self.kerbs:
@@ -139,7 +141,7 @@ class Game:
             dynamics.setup(self)
         self.current_physics = self.physics in ("grip-9",*PROGRESSIVE_VERSIONS)
         self.progressive_grip = self.physics in PROGRESSIVE_VERSIONS
-        self.guided_exit = self.physics == PHYSICS
+        self.guided_exit = self.physics in GUIDED_VERSIONS
         self.finish_records = {}
         self.engine = PhysicsEngine(self) if self.physics in ("grip-8","grip-9",*PROGRESSIVE_VERSIONS) else None
 
@@ -340,6 +342,8 @@ class Game:
         stats = dict(track=self.track["id"], cars=self.frame()["cars"])
         for i,record in self.finish_records.items():
             stats["cars"][i] = dict(record)
+        if self.control and self.separate_reviews:
+            stats["reviews"] = [dict(event) for event in self.control.reviews]
         if self.control and self.control.penalties is not None:
             stats["penalties"] = [dict(event) for event in self.control.penalties]
             for car in stats["cars"]:

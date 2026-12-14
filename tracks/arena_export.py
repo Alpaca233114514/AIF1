@@ -82,7 +82,12 @@ def project(replay, track, names, layouts):
                               path=[[round(p[1], 1), round(p[3], 1)] for p in points])
     # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
     frames = []
-    pose_keys = [key for key in POSE if any(key in c for c in replay["frames"][0]["cars"])]
+    # 幽灵标记只在进站、冲线或退赛后出现。 Late fields can be absent on the starting grid.
+    available = set()
+    for frame in replay["frames"]:
+        for car in frame["cars"]:
+            available.update(car)
+    pose_keys = [key for key in POSE if key in available]
     poses = []
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
@@ -119,9 +124,29 @@ def project(replay, track, names, layouts):
                                         seat=i, kind="control"))
         previous, leader = cars, first
     result = replay.get("result", {})
-    for p in result.get("stats", {}).get("penalties", []):
+    stats = result.get("stats", {})
+    reviews = stats.get("reviews", [])
+    penalties = {(r["turn"],r["seat"],r["reason"]):r for r in reviews if r["decision"]=="penalty"}
+    for r in reviews:
+        if r["decision"]=="penalty":
+            continue
+        seat = r["seat"]
+        who = names[seat]
+        if "other" in r:
+            who += " / " + names[r["other"]]
+        verdict = {"wall":"碰撞护栏 · 不处罚", "stopped":"停车占道", "sideways":"横车占道"}.get(
+            r["reason"], "比赛接触 · 不处罚")
+        moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
+                            seat=seat, kind="review"))
+    for p in stats.get("penalties", []):
         seat = p["seat"]
-        label = f'{names[seat]} · {RULINGS.get(p["reason"], "违规")} +{p["seconds"]}s'
+        r = penalties.get((p["turn"],seat,p["reason"]))
+        reason = RULINGS.get(p["reason"], "违规")
+        if r:
+            reason += " " + names[r["other"]]
+            if r["intent"]=="suspected":
+                reason += " · 疑似主动撞击"
+        label = f'{names[seat]} · {reason} +{p["seconds"]}s'
         moments.append(dict(time=round(p["turn"] * header["dt"], 3), label=label, seat=seat, kind="penalty"))
     moments.sort(key=lambda m: m["time"])
     timings = []
@@ -138,7 +163,7 @@ def project(replay, track, names, layouts):
         output["telemetry"] = traces
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 12)}:
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 13)}:
         output["designs"] = [dict(suspension=select(d["suspension"], ["ride_height"]),
                                   front_wing=select(d["front_wing"], ["angle", "chord", "width"]),
                                   rear_wing=select(d["rear_wing"], ["angle", "chord", "width"]))

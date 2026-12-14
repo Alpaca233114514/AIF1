@@ -19,7 +19,8 @@ try {
       poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
     events:[
       {id:'old',track:'shanghai',cars:[{...start[0],version:1},start[1]]},
-      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]]}}
+      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+        poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
     layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]]}},
@@ -77,8 +78,11 @@ try {
   assert.equal(await pick('.stage .controls [aria-label="播放"]').count(),1)
   await pick('[aria-label="前进一步"]').click()
   assert.equal(await slider.inputValue(),'3')
+  const opacity=()=>pick('.stage svg[aria-label] > g > g').evaluateAll(nodes=>nodes.map(n=>+n.getAttribute('opacity')))
+  assert.deepEqual(await opacity(),[.45,1,1])
   await pick('[aria-label="后退一步"]').click()
   assert.equal(await slider.inputValue(),'1')
+  assert.deepEqual(await opacity(),[1,1,1])
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')

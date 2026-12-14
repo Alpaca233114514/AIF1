@@ -128,7 +128,8 @@ class GrandPrixTests(unittest.TestCase):
         b.update(s=-3.,left=0.,v=50.)
         g.step({0:dict(v=1),1:dict(v=80)})
         self.assertLessEqual(b["s"],a["s"]-g.length-a["length"]+1e-6)
-        self.assertTrue(g.control.yellow)
+        self.assertFalse(g.control.yellow)
+        self.assertEqual(g.control.reviews[0]["decision"],"racing_incident")
 
     def test_blue_flag_has_no_automatic_yield(self):
         g=GrandPrix(2,0)

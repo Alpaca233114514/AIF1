@@ -298,3 +298,26 @@ class PitTests(unittest.TestCase):
         self.assertTrue(all(c["ghost"] and c["finish"] and not c["v"] for c in g.cars))
         slots = sorted(c["s"] for c in g.cars)
         self.assertGreater(min(b-a for a,b in zip(slots,slots[1:])),6.)
+
+    def test_parked_finisher_is_not_an_obstruction_for_late_racer(self):
+        g=GrandPrix(2,0,mode="short")
+        g.turn=10000
+        winner,late=g.cars
+        winner.update(s=g.length*g.laps-1.,v=68.,left=0.,completed=g.laps-1,
+                      passed=len(g.checkpoints),splits=[20.,50.],used=["MEDIUM","HARD"])
+        late.update(s=40.,v=12.,left=0.)
+        for _ in range(160):
+            frame=g.step({1:dict(v=12.,left=0.)})
+            self.assertTrue(frame["cars"][0]["ghost"])
+            self.assertEqual(frame["control"]["flag"],"GREEN")
+            self.assertEqual(frame["control"]["incidents"],[])
+        self.assertEqual(winner["v"],0.)
+        self.assertGreater(abs(winner["left"]),2.)
+        self.assertIsNone(late["finish"])
+        late.update(s=winner["s"]%g.length-6.,left=winner["left"],v=40.)
+        for _ in range(3):
+            frame=g.step({1:dict(v=40.,left=winner["left"])})
+            self.assertNotIn("contact",frame["telemetry"][1]["reasons"])
+        self.assertGreater(g.control.gap(late,winner),0.)
+        self.assertEqual(g.control.reviews,[])
+        self.assertEqual(g.control.penalties,[])
