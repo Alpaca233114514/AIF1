@@ -144,7 +144,7 @@ const causes={
 
 const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
-  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触'}
+  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
 
 export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[frame]){
   const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
@@ -229,8 +229,10 @@ export function showTelemetry(frame,seat){
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
-export function defaultDriver(replay){
+export function defaultDriver(replay,search=globalThis.location?.search){
   if(replay.humans||replay.human_seats)return 0
+  const requested=new URLSearchParams(search).get('driver')
+  if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
 }

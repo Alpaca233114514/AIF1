@@ -3,6 +3,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createCar, teams } from './car.js'
 
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
+import { assetURL } from './show-car.js'
+
 const studio=document.querySelector('#studio')
 const status=document.querySelector('#status')
 async function init(){
@@ -55,7 +58,7 @@ async function init(){
   const controls=new OrbitControls(camera,renderer.domElement)
   controls.enablePan=false
   controls.maxPolarAngle=Math.PI*.497
-  const {car,setLivery,modelURL}=await createCar()
+  const {car,setLivery}=await createCar()
   scene.add(car)
   const render=()=>renderer.render(scene,camera)
   controls.addEventListener('change',render)
@@ -78,26 +81,103 @@ async function init(){
     render()
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===key))
   }
+  const keys=Object.keys(teams)
+  const strip=document.querySelector('section')
+  const bare=document.querySelector('#bare')
+  const download=document.querySelector('#download')
+  let current=null, wanted=null, exporting=false
+  const thumbnails=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting)continue
+      target.src=assetURL(target.parentElement.dataset.team)
+      thumbnails.unobserve(target)
+    }
+  },{root:strip,rootMargin:'0px 180px'})
+  const cards=keys.map(key=>{
+    const team=teams[key]
+    const button=document.createElement('button')
+    button.dataset.team=key
+    const img=new Image()
+    img.loading='lazy'
+    img.alt=''
+    thumbnails.observe(img)
+    const no=document.createElement('span')
+    no.textContent=team.no
+    button.append(img,no,team.name)
+    button.onclick=()=>select(key)
+    strip.append(button)
+    return button
+  })
   async function select(key){
-    if(!await setLivery(key))return
-    const {no,label}=teams[key]
-    document.documentElement.style.setProperty('--accent',{gemini:'#6042d5',claude:'#d44912',gpt:'#007875'}[key])
-    document.querySelector('h1').textContent=label
-    document.querySelector('#number').textContent=no
-    const link=document.querySelector('#download')
-    link.download=no+'-'+key+'.glb'
-    link.href=modelURL ? modelURL(key) : './models/'+link.download
-    document.querySelectorAll('[data-team]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.team===key))
-    render()
-    studio.dataset.team=key
+    if(exporting)return
+    wanted=key
+    download.disabled=true
+    try{
+      if(!await setLivery(key))return
+      current=key
+      const team=teams[key]
+      const index=keys.indexOf(key)
+      const accent=team ? (team.ink==='#ffffff' ? team.base : team.dark) : '#656a76'
+      document.documentElement.style.setProperty('--accent',accent)
+      document.querySelector('h1').textContent=team ? (key==='quartermaster-race'?'军需官':team.label) : 'AIF1'
+      document.querySelector('#variant').textContent=key==='gpt'?'Astra · 白龙':key==='astra'?'绿白':team?'':'素车'
+      document.querySelector('#number').textContent=team?.no||'—'
+      document.querySelector('#count').textContent=(team?String(index+1).padStart(2,'0'):'—')+' / '+keys.length
+      cards.forEach(b=>b.setAttribute('aria-pressed',b.dataset.team===key))
+      bare.setAttribute('aria-pressed',!team)
+      cards[index]?.scrollIntoView({block:'nearest',inline:'nearest'})
+      render()
+      studio.dataset.team=key||'bare'
+      status.hidden=true
+    }catch(error){
+      if(wanted!==key)return
+      wanted=current
+      status.textContent='未能载入涂装，请重新选择。'
+      status.hidden=false
+      console.error(error)
+    }finally{
+      download.disabled=exporting || wanted!==current || !studio.dataset.team
+    }
   }
-  document.querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>select(b.dataset.team))
+  function step(by){
+    const index=keys.indexOf(wanted)
+    select(keys[index===-1?(by===1?0:keys.length-1):(index+by+keys.length)%keys.length])
+  }
+  bare.onclick=()=>select(null)
+  document.querySelector('#prev').onclick=()=>step(-1)
+  document.querySelector('#next').onclick=()=>step(1)
+  document.addEventListener('keydown',event=>{
+    if(event.altKey||event.metaKey||event.ctrlKey)return
+    if(['ArrowLeft','ArrowRight'].includes(event.key)){
+      event.preventDefault()
+      step(event.key==='ArrowLeft'?-1:1)
+    }
+  })
+  download.onclick=async()=>{
+    if(download.disabled)return
+    exporting=download.disabled=true
+    download.textContent='导出中…'
+    try{
+      const data=await new GLTFExporter().parseAsync(car,{binary:true})
+      const link=document.createElement('a')
+      link.download=current?teams[current].no+'-'+current+'.glb':'AIF1-bare.glb'
+      link.href=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}))
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    }catch(error){
+      status.textContent='导出失败，请重试。'
+      status.hidden=false
+      console.error(error)
+    }finally{
+      exporting=download.disabled=false
+      download.textContent='下载 GLB　↓'
+    }
+  }
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view))
   controls.addEventListener('start',()=>document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed','false')))
   studio.append(renderer.domElement)
   view(selected)
   await select('gemini')
   window.addEventListener('resize',()=>view(selected))
-  status.hidden=true
 }
 init().catch(error=>{status.textContent='无法载入赛车，请检查 WebGL 2 与本地资源。'; console.error(error)})

@@ -73,7 +73,7 @@ section b{font:italic 700 30px Arial;letter-spacing:-1px}
 section em{color:var(--muted);margin-left:5px;font-style:normal}
 .row{display:flex;align-items:center;gap:12px;font-size:15px;margin:12px 0;color:var(--muted)}
 .row:before{content:"";width:22px;height:4px;background:var(--c);transform:skewX(-20deg)}
-body:not([data-mode=map]) article,body:not(.chase) :is(#hud,#route),body:not(.telemetry) #data,body:not(.chase) .actions button,
+body:not([data-mode=map]) article,body:not(.chase) :is(#hud,#route),body:not(.telemetry) #data,body:not(.chase) :is(#guide,#details),
 body:is([data-mode=free],[data-mode=model]) :is(#strategy,#standing),body:not(.gp):not(.chase) #standing{display:none}
 #standing,#strategy,#route,#hud,.dash,#data{position:fixed;text-shadow:0 1px 5px #071421c9}
 #standing,#strategy{top:calc(var(--top) + var(--gap))}
@@ -87,7 +87,8 @@ body[data-mode=map] #board{max-height:clamp(72px,100vh - 585px,30vh)}
 .metric b,#speed{font:italic 900 clamp(40px,6vh,74px)/1 Arial;letter-spacing:-.05em}
 .metric span{font-size:21px;color:#e6eef5}
 #board{width:clamp(234px,19vw,330px);max-height:33vh;overflow:auto;scrollbar-width:thin;margin-top:10px;font-size:13px}
-#board>div{display:grid;grid-template-columns:25px minmax(44px,1fr) auto auto auto;align-items:center;gap:8px;background:linear-gradient(95deg,#08101cdd,#0b1524a6);margin-bottom:2px;padding:6px 10px 6px 4px}
+#board>div{position:relative;display:grid;grid-template-columns:25px minmax(44px,1fr) auto auto auto;align-items:center;gap:8px;background:linear-gradient(95deg,#08101cdd,#0b1524a6);margin-bottom:2px;padding:6px 10px 6px 4px}
+#board>div:before{content:"";position:absolute;left:0;width:4px;height:68%;border-radius:0 3px 3px 0;background:var(--car-color);box-shadow:0 0 0 1px #07131e99}
 #board b{text-align:center;font:italic 700 16px Arial}
 #board span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #board i:not(:empty){font:800 11px Arial;width:18px;height:18px;line-height:15px;border:2px solid currentColor;border-radius:50%;text-align:center}
@@ -142,7 +143,7 @@ body:not(.gp) :is(#wheels,#stints),body:not(.chase) #data{display:none}
 #flags .yellow{background:#ffda47}
 #flags .penalty{margin-top:5px;background:var(--glass);color:#fff;border-left:5px solid white}
 #flags .black{border-left-color:#ff614f}
-body.live :is(#seek,#duration,#rate,.actions label,.actions a),body.split :is(.modes,#driver,#hud,#standing,#strategy,#route,#data,.actions),body:not(.live) :is(#keys,#restart),body:not(.split) .dash{display:none}
+body.live :is(#seek,#duration,#rate,.actions label,.actions a,#film),body.split :is(.modes,#driver,#hud,#standing,#strategy,#route,#data,#guide,#details),body:not(.live) :is(#keys,#restart),body:not(.split) .dash{display:none}
 #keys{font-size:13px;overflow:auto;max-height:100%}
 .dash{bottom:calc(var(--bottom) + 14px);background:var(--glass);border-left:4px solid var(--accent);padding:10px 12px;white-space:pre-line;max-width:45vw}
 #dash0{left:3%}#dash1{left:53%}
@@ -155,7 +156,7 @@ body.split #scene:after{content:"";position:fixed;top:0;bottom:0;left:50%;width:
   select{padding-right:24px}
   nav{gap:0}
   .actions{font-size:12px}
-  .actions label span{display:none}
+  .actions label span,#exportReplay span{display:none}
   .actions a{padding-inline:6px}
   #duration{margin:0}
   #clips{width:90px}
@@ -253,3 +254,25 @@ body.split #scene:after{content:"";position:fixed;top:0;bottom:0;left:50%;width:
   #clips{width:68px}
   .modes button{padding-inline:3px}
 }
+#film,#film[aria-expanded=true],#director strong{color:var(--accent)}
+button:disabled{opacity:.5;cursor:wait}
+#director,#filmProgress{position:fixed;z-index:5;right:var(--pad);top:calc(var(--top) + 10px);background:var(--glass);padding:14px;border:1px solid #ffffff24;border-radius:6px;box-shadow:0 8px 36px #0005}
+#director{width:min(326px,94vw);max-height:calc(100vh - var(--top) - var(--bottom) - 26px);overflow:auto;background:#0b151ffb}
+.filmRow,#takes li{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.filmRow+.filmRow{margin-top:8px}
+.filmRow input,.filmRow select{width:0;max-width:none;flex:1}
+.filmRow input{padding:7px 4px;border:1px solid #ffffff28;border-radius:3px;background:#ffffff0d;color:white;font:inherit}
+#director button{padding:8px}
+#director :is(#preview,#encode){flex:1;background:#ffffff16}
+#director #encode{background:var(--accent);color:var(--ink)}
+#takes{margin:10px 0;padding:0;max-height:180px;overflow:auto}
+#takes li{border-top:1px solid #ffffff20;font-size:12px}
+#takes button:first-child{overflow:hidden;text-overflow:ellipsis;text-align:left;flex:1}
+#filmNote{margin-top:10px;font-size:12px;color:var(--muted)}
+#filmProgress{top:12px;padding:4px 8px}
+body:is(.filming,.clean)>:not(#scene,#filmProgress),body:is(.filming,.clean) #scene:before,body:is(.filming,.clean) #scene:after{display:none!important}
+body.clean #scene canvas{cursor:none}
+body.filming #scene{display:grid;place-items:center;background:black}
+body.filming #scene canvas{width:min(100vw,177.77778vh)!important;height:min(56.25vw,100vh)!important;pointer-events:none}
+@media(max-width:460px){.actions a{display:none}.actions #film svg{display:none}}
+@media(max-width:340px){.brand i{display:none}}

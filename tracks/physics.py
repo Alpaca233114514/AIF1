@@ -276,7 +276,7 @@ class PhysicsEngine:
             c["slides"] += 1
         if "wall" in reasons:
             if contacts:
-                contacts.report(i,None,s,"wall")
+                contacts.report(i,None,s,"wall",trace["impact_mps"])
             v = self.impact(i,c,v,trace)
         if contacts:
             speed,left,ds = contacts.resolve(i,front,v,left,ds,traces)

@@ -89,6 +89,19 @@ go build -trimpath ./cmd/aif1
 
 回放底栏可以切换五种视角。用「全图」看车群分布，用「三维」看赛道，用「跟车」稳定跟随当前车手。跟车时点顶部「赛车线」开关半透明箭头，点「遥测」查看踏板、目标走线、轮胎温度和寿命。
 
+### 导出回放与拍摄
+
+顶部「导出回放」保存整场 `.json.gz`，包括车手、动作、轨迹、遥测和已有成绩。实时比赛会先暂停，未完赛的文件带有 `partial: true`，可从发车回看到暂停点。要拍真人比赛，先导出，再双击新版 `AIF1-UHD.html` 导入。顶部 GLB 和 JSON 仍分别下载赛道模型和赛道数据。
+
+1. 拖动进度条或用「精彩片段」找攻防、碰撞和进站，点「拍摄」。默认从当前位置取 6 秒。点「入点」「出点」读取播放头，也可直接输入比赛秒数。
+2. 选主车、机位和速度。低位追车沿赛道平滑转向，双车攻防按片段中点锁定附近对手，找不到近车时跟拍主车。弯道摇摄以片段中点设固定机位，建议取过弯前后 1～3 秒。环绕跟拍从车侧绕过车尾，高空推进适合起步。
+3. 单段直接「预览」或「导出 MP4」。多段逐个点「加入镜头」，列表有内容时只按列表顺序输出。点列表行可载入参数做新镜头，× 移除。再点「导出回放」可把镜头表随比赛一起保存，重新导入后打开拍摄台继续剪辑。
+4. MP4 为 16∶9 无声净画面，支持 720p、1080p、4K 和 30/60 fps，取决于浏览器 H.264 编码能力。导出按比赛时间逐帧插值，播放卡顿不会跳过输出帧。长片（≥60 秒）在支持文件选择器的浏览器中直接写盘，其他情况编码结果会占用内存。停止导出可点「停止」或按 Esc。
+
+离线自由运镜时按 H 隐藏界面和示范线，空格播放或暂停，H 或 Esc 恢复。手动拖动相机的动作不会录入镜头表。固定机位可能被桥梁、护栏或建筑遮挡，先预览再调整入点和出点。整场 GP 按原文件的快照间隔插值，需要逐步快照时可先运行 `python -X utf8 tracks/verify.py --expand 完赛.json.gz 展开.json.gz`。
+
+视频封装使用 [Mediabunny 1.66.7](https://github.com/Vanilagy/mediabunny/tree/v1.66.7)（MPL-2.0），离线包内含许可和源码地址。浏览器回归测试运行 `node tracks/test-director.mjs AIF1-UHD.html`。
+
 | 自由视角 | 操作 |
 | --- | --- |
 | 赛道自由 | 从所选赛车附近开始。左键拖动旋转，右键平移，滚轮缩放。离线回放中用 WASD 移动、Q 下降、E 上升。双击回到选中赛车附近。 |
@@ -114,7 +127,7 @@ python -X utf8 tracks/race.py --mode short --humans 1
 
 Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
-- `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1.html`。
+- `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1-Garage-25.html`（需要本地的 25 张 PNG）。方向键切换涂装，点击「素车」卸下贴图，「下载 GLB」导出当前状态。
 - `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，九站包需要目录内有八站的 `回放/*.json.gz`，巴库回放缺失时自动生成。只提供原四站回放时仍可构建五站包。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
 - 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。没有私有贴图时，车库自动用车队配色和车号生成涂装。已有 GLB 会保留，打包前请确认其来源。
 
@@ -137,9 +150,9 @@ node tracks/test-live.mjs AIF1-UHD.html short
 
 ## 车模与尺寸
 
-三台车共用一套几何。车号为项目内的美术编号。每个 GLB 独立内嵌材质和贴图，可直接导入支持 glTF 2.0 的工具。原点在地平面，单位为米，+Y 向上，+Z 指向车头，+X 指向车手左侧。模型包围盒实测长 5.394 m、宽 1.881 m、 高 1.099 m，包含轮胎。按前后轮心计算轴距约 3.400 m。每台 178,470 个三角形，适合近景预览。
+车库的 25 款涂装和素车共用一套几何。车号为项目内的美术编号。每个 GLB 独立内嵌材质和贴图，可直接导入支持 glTF 2.0 的工具。原点在地平面，单位为米，+Y 向上，+Z 指向车头，+X 指向车手左侧。模型包围盒实测长 5.394 m、宽 1.881 m、 高 1.099 m，包含轮胎。按前后轮心计算轴距约 3.400 m。每台 178,470 个三角形，适合近景预览。
 
-- [car.js](car.js) 的 `createCar()` 返回独立的 `car` 和异步 `setLivery(key)`。传入 `gemini`、`gpt` 或 `claude` 即可换装，保留车辆位置和相机。底模在 [assets](assets)。可选角色版的[提示词](PROMPTS.md)仅作制作记录。
+- [car.js](car.js) 的 `createCar()` 返回独立的 `car` 和异步 `setLivery(key)`。传入 [liveries.js](liveries.js) 中的任一键即可换装，传入 `null` 卸下贴图，保留车辆位置和相机。底模在 [assets](assets)。可选角色版的[提示词](PROMPTS.md)仅作制作记录。
 - 车轮节点为 WHEEL_LF、WHEEL_RF、WHEEL_LR、WHEEL_RR。另保留 STEER_BASE、WING_REAR_1/2 和 FRONTWINGMOVING 系列节点。车模没有搭载动力学或自动驾驶系统。
 
 ## FIA 规则基准
@@ -160,6 +173,6 @@ node tracks/test-live.mjs AIF1-UHD.html short
 ## 来源与许可
 
 - [Qvist Designs](https://qvistdesigns.framer.website/) 的 F1 2026 concept (polygon model) 与 [DeX 的 AM26 方向盘](https://skfb.ly/pKNCK) 均采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[LibreCorsa 署名与改动记录](https://github.com/librecorsa/librecorsa/blob/a9ef3d93f981cf2aa95507082cbefa3990ac34df/CREDITS.md) 说明其完成单位调整、减面、部件拆分及方向盘组合。本项目使用其[车模文件](https://librecorsa.org/cars/f12026/model/f12026.glb)，补充 UV、轮胎标记、材质与三套涂装。没有复用其模拟器代码。
-- 三名角色原案均署名 [ZipZipPipe](https://space.bilibili.com/4168597)。原始参考图、角色贴图、概念图及对应车模仅保留在本地。[蓝色大肥鱼的授权说明](https://xn--pssy23gqgbz2d718b.com/about) 及三幅作品记录均未确认公开改编或商用授权。三维底模许可不覆盖角色图。公开发布前应另行核实授权。
+- 最初三名角色原案均署名 [ZipZipPipe](https://space.bilibili.com/4168597)。原始参考图、角色贴图、概念图及对应车模仅保留在本地。[蓝色大肥鱼的授权说明](https://xn--pssy23gqgbz2d718b.com/about) 及三幅作品记录均未确认公开改编或商用授权。新增角色来源与本地壁纸导出见[制作记录](docs/garage.md)。三维底模许可不覆盖角色图。公开发布前应另行核实授权。
 - 三维渲染和导出使用 [Three.js](https://github.com/mrdoob/three.js)（MIT），其内含的 [meshoptimizer](https://github.com/zeux/meshoptimizer) 解码器采用 MIT。测试使用 [Playwright Core](https://github.com/microsoft/playwright)（Apache-2.0）。
 - [赛道数据与裁判来源](tracks/README.md#来源) 分别保留了 [f1-circuits](tracks/source/LICENSE.md) 和 [meow-ai-arena](tracks/arena/LICENSE) 的 MIT 许可。本项目原创部分采用仓库的 [Apache-2.0](LICENSE) 许可，第三方材料适用各自的许可。

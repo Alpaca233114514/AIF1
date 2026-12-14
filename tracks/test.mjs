@@ -3,11 +3,24 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags} from './motion.js'
+import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
+import {gridColors,liveResults} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
+{
+  const names=['P1','Vector','Nova']
+  const query='?driver=Nova'
+  assert.equal(defaultDriver({names},query),2)
+  assert.equal(defaultDriver({names},'?driver=missing'),1)
+  assert.equal(defaultDriver({names,humans:1},query),0)
+  assert.equal(defaultDriver({names,human_seats:2},query),0)
+  assert.deepEqual(gridColors([...names].reverse()),gridColors(names).reverse())
+  const cars=[{finish:12,penalty_s:5},{finish:15},{flag:'RETIRED'}]
+  assert.equal(liveResults({names,frames:[{cars}],header:{}},[2,3,1]),
+    '完赛顺序　Vector 15.000 s　P1 17.000 s (罚+5s)　Nova DNF')
+}
 for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
   assert.equal(powerStatus({attack_ticks:0,energy_kj}).percent,pct)
 }
@@ -30,6 +43,17 @@ assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
 }
 const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
+{
+  const car={race_flag:'GREEN',strikes:0,penalty_s:0}
+  const prior={cars:[car],control:{vsc:false,incidents:[]}}
+  const signal={style:{}},penalty={}
+  for(const [reason,seconds,label] of [['squeeze',5,'持续挤压'],['rear_end',10,'追尾']]){
+    const frame={...prior,cars:[{...car,reason,strikes:1,penalty_s:seconds}]}
+    sportingFlags(frame,prior,0,()=>'A',signal,penalty)
+    assert.ok(signal.hidden && !penalty.hidden)
+    assert.equal(penalty.textContent,'A　'+label+' +'+seconds+' s')
+  }
+}
 {
   const car=new Group()
   for(const name of ['BODY','STEER_BASE','WHEEL_LF','WHEEL_RF','WHEEL_LR','WHEEL_RR',
