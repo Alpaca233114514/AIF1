@@ -1,5 +1,6 @@
 import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following} from 'camera'
+import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
@@ -229,7 +230,7 @@ function pose(t,s,offset=0){
 }
 async function load(id){
   const [data,glb,demo]=await Promise.all([unpack(id+'.json'),unpack(id),
-    uhd?unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes))):null])
+    unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
   if(uhd)uhd.scenery(model)
@@ -281,6 +282,7 @@ function setPlay(on){
 }
 async function choose(id,custom){
   const ticket=++request
+  studio.loading()
   setPlay(false)
   $('#status').hidden=false
   $('#status').textContent='正在装载赛道…'
@@ -294,10 +296,10 @@ async function choose(id,custom){
   while(cache.size>2){
     const [key,old]=cache.entries().next().value
     cache.delete(key)
-    if(uhd)replays[key]=null
+    replays[key]=null
     old.then(releaseCircuit,()=>{})
   }
-  if(uhd)replays[id]=next.demo
+  replays[id]=next.demo
   replay=custom||replays[id]
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
@@ -313,6 +315,7 @@ async function choose(id,custom){
   $('#round').textContent=(uhd?'AIF1 UHD':'AIF1')+'   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
   $('p').textContent=track.name
+  document.querySelector('nav [data-track="'+id+'"]').scrollIntoView({inline:'nearest',block:'nearest'})
   $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
   $('#sectors').innerHTML=track.sectors.map((len,i)=>'<div class="row" style="--c:'+colors[i]+'">S'+(i+1)+'　'+(len/1000).toFixed(3)+' km</div>').join('')
   document.querySelectorAll('[data-track]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.track===id))
@@ -362,15 +365,16 @@ async function choose(id,custom){
     $('#labels').append(el)
   }
   shot=id==='baku'&&!custom?1:0
-  if(shot&&mode==='model')seekBaku(shot)
+  if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(id==='baku'&&!live)seekBaku(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
   $('#status').hidden=true
   document.body.dataset.track=id
+  studio.ready()
 }
 let shot=0
 const shots={
@@ -378,11 +382,15 @@ const shots={
   monaco:[['港湾',2140,-58,-46,38],['隧道',1510,-37,0,2.8]],
   barcelona:[['一号弯',813,-44,-14,13],['山坡看台',1220,-42,-10,8]],
   miami:[['一号弯',337,-41,-9,12],['体育场',0,-118,110,91]],
+  monza:[['第一减速弯',942,-31,-46,45],['阿斯卡里',4020,-73,-36,37]],
+  silverstone:[['科普斯弯',3080,-65,-27,23],['马格茨连弯',3740,-103,-54,58]],
+  suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
+  spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
-function seekBaku(i){
+function seekShot(i){
   const seat=$('#driver').selectedIndex
-  const s=i===1?track.turns[7]-7:i===2?track.turns[8]+10:0
+  const s=track.id==='baku'?(i===1?track.turns[7]-7:track.turns[8]+10):shots[track.id][i-1]?.[1]
   const frame=i&&replay.frames.find(f=>f.cars[seat].s>=s)
   setPlay(false)
   now=frame?frame.turn*replay.header.dt:0
@@ -529,19 +537,10 @@ guideButton.onclick=()=>{
   guideButton.setAttribute('aria-pressed',String(on))
   dirty=true
 }
-function render(){
-  const tick=now/replay.header.dt
-  let lo=0,hi=replay.frames.length
-  while(hi-lo>1){
-    const mid=(lo+hi)>>1
-    if(replay.frames[mid].turn<=tick+1e-7)lo=mid
-    else hi=mid
-  }
-  const idx=lo,from=replay.frames[idx].turn
-  const pos=idx+(tick-from)/((replay.frames[idx+1]?.turn-from)||1)
-  const a=replay.frames[idx].cars,b=(replay.frames[idx+1]||replay.frames[idx]).cars
-  const focus=$('#driver').selectedIndex
-  showGuide(circuit,pose,replays[track.id].guide,following(mode) &&
+function render(take){
+  const {idx,a,b,seconds,fraction}=frameAt(replay,now)
+  const focus=take?.seat??$('#driver').selectedIndex
+  showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'))
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
@@ -551,17 +550,16 @@ function render(){
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
   standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor})
-  if(gp)showStrategy(a[focus],focus,from)
+  if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
   const views=[]
   let nextGate
   for(const [i,car] of vehicles.entries()){
-    const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],pos-idx)
+    const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],fraction)
     if(car.stripes){
       car.stripes.color.set(compoundColor[a[i].compound])
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
-    const seconds=((replay.frames[idx+1]?.turn-from)||1)*replay.header.dt
-    const state=motion(a[i],b[i],seconds,pos-idx)
+    const state=motion(a[i],b[i],seconds,fraction)
     const {s,left}=state,point=pose(track,s,left),p=point.p
     place(car,point,state)
     const chosen=i===focus
@@ -569,7 +567,9 @@ function render(){
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
     selectDot(dot,chosen,ctrl.getDistance(),car,cam)
-    if(following(mode)&&(split?i<2:chosen)){
+    if(take&&chosen){
+      views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))
+    }else if(following(mode)&&(split?i<2:chosen)){
       views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
     }
     const power=powerStatus(a[i])
@@ -616,15 +616,15 @@ function render(){
   }
   if(views.length){
     drawMinimap(ctx,mini,toMap,vehicles,dots,focus,nextGate)
-    const width=innerWidth/views.length
+    const width=web.domElement.width/web.getPixelRatio()/views.length,height=web.domElement.height/web.getPixelRatio()
     web.setScissorTest(split)
     views.forEach(([eye,target,s],i)=>{
       cam.position.copy(eye);cam.lookAt(target)
-      web.setViewport(width*i,0,width,innerHeight)
-      web.setScissor(width*i,0,width,innerHeight)
+      web.setViewport(width*i,0,width,height)
+      web.setScissor(width*i,0,width,height)
       lightView(s);web.render(scene,cam)
     })
-    web.setScissorTest(false);web.setViewport(0,0,innerWidth,innerHeight)
+    web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)
   }else {lightView();web.render(scene,cam)}
   const gates=[0,track.sectors[0],track.sectors[0]+track.sectors[1]]
   for(const [i,el] of [...$('#labels').children].entries()){
@@ -637,7 +637,13 @@ function render(){
   $('#seek').style.setProperty('--progress',(duration?now/duration*100:0)+'%')
   $('#seek').value=now
 }
+const studio=director({live,web,cam,ctrl,pose,view,setPlay,
+  state:()=>({replay,track,mode,now,duration,pending}),
+  draw:(time,take)=>{now=time;render(take)},
+  seek:time=>{now=time;dirty=true}
+})
 function loop(t){
+  if(studio.busy)return requestAnimationFrame(loop)
   camera.move(t)
   if(live)pollPads()
   if(playing&&live){
@@ -665,6 +671,7 @@ document.querySelectorAll('button[data-track]').forEach(b=>b.onclick=()=>live?re
 document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>view(b.dataset.mode))
 web.domElement.ondblclick=()=>view(mode)
 window.onresize=()=>{
+  if(studio.busy)return
   if(mode!=='free'&&mode!=='orbit')return view(mode)
   web.setSize(innerWidth,innerHeight)
   cam.aspect=innerWidth/innerHeight
@@ -677,12 +684,12 @@ $('#load').onchange=async e=>{
   const file=e.target.files[0]
   if(!file)return
   try{
-    const stream=file.name.endsWith('.gz')?file.stream().pipeThrough(new DecompressionStream('gzip')):file.stream()
+    const stream=/\.gz$/i.test(file.name)?file.stream().pipeThrough(new DecompressionStream('gzip')):file.stream()
     const r=await new Response(stream).json()
     if(r.stride===0){alert('这是天梯动作记录。请先用 verify.py --expand 导出观赛回放。');return}
     if(r.header.format!=='AIF1/1'||!ids.includes(r.header.track)||r.header.dt!==.1||
       !Array.isArray(r.names)||!r.names.length||r.names.length>22||!r.names.every(n=>typeof n==='string')||
-      !Array.isArray(r.frames)||!r.frames.length||!r.frames.every(f=>Array.isArray(f.cars)&&f.cars.length===r.names.length&&
+      !Array.isArray(r.frames)||!r.frames.length||!r.frames.every((f,i)=>Number.isSafeInteger(f.turn)&&(i?f.turn>r.frames[i-1].turn:f.turn===0)&&Array.isArray(f.cars)&&f.cars.length===r.names.length&&
       f.cars.every(c=>[c.s,c.left,c.v].every(Number.isFinite))))throw Error('format')
     await choose(r.header.track,r)
   }catch{alert('无法读取该文件。请选择 AIF1 裁判生成的 JSON 或 JSON.GZ 回放。')}

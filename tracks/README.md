@@ -1,8 +1,8 @@
-# AIF1 四站比赛
+# AIF1 八站比赛
 
-**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看五站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
+**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看九站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
-**[本地天梯与积分赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行。赛道目录见 [circuits.json](circuits.json)。首批四站可扩展。
+**[本地天梯与积分赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行。赛道目录见 [circuits.json](circuits.json)。首批四站后新增[蒙扎、银石、铃鹿和斯帕](GP-CIRCUITS.md)。
 
 [八车四站赛制提案与性能对照](FORMAT.md) 说明资格天梯、分站排位和正赛积分的分工，附本机基准测试。当前比赛入口保持原样。
 
@@ -50,7 +50,7 @@ python -X utf8 tracks/race.py --humans 1 --track monaco tracks/drivers/pace.py
 python -X utf8 tracks/race.py --humans 2 --track miami
 ```
 
-单局 race.py 默认把成绩、故障和回放路径写成一行 JSON。league.py 支持 2 至 22 个选手同场，每站每位车手都坐一次每个发车位，共 4N 局。首位选手为评分基准。标准输出是 JSON，进度写入标准错误，结果落在 tracks/runs/series-日期时间。故障时退出码 2，逐局记录见 结果.jsonl。每站均时仅统计完赛车次，同时看 finishes 与 fault_races。重复确定性比赛无法证明泛化能力，四条公开赛道也无法代表未知赛道。
+单局 race.py 默认把成绩、故障和回放路径写成一行 JSON。league.py 支持 2 至 22 个选手同场，每站每位车手都坐一次每个发车位，共 8N 局。首位选手为评分基准。标准输出是 JSON，进度写入标准错误，结果落在 tracks/runs/series-日期时间。故障时退出码 2，逐局记录见 结果.jsonl。每站均时仅统计完赛车次，同时看 finishes 与 fault_races。重复确定性比赛无法证明泛化能力，八条公开赛道也无法代表未知赛道。
 
 ## 超车与旗语
 
@@ -78,7 +78,7 @@ sprint-3 在上海、摩纳哥、巴塞罗那、迈阿密分别设置 48、57、
 
 赛车沿中心线自动转向，玩家控制油门、制动、横向走线和增压。摇杆水平死区 10%，扳机死区 4%。手柄断开或浏览器失焦自动暂停。分屏中任一人都可暂停。红色刹车提示仅为建议。真人模式由浏览器按约 10 Hz 请求裁判推进，性能不足时实际用时会变长，成绩按模拟时间计算。两人起跑位相差 8 米，严谨比较请换位再赛。实时模式也检查 AI 的逐步和整局 CPU，允许真人暂停，不限制整局墙钟。正式批测优先使用 league.py。
 
-## 四站模型
+## 首批四站模型
 
 | 场地 | 单圈 | 三段长度（米） | 弯数 | 资产 |
 |---|---:|---|---:|---|
@@ -99,7 +99,7 @@ python -X utf8 tracks/verify.py tmp/demo/回放
 python -X utf8 -m unittest discover -s tracks
 ```
 
-复算工具读取本版每步动作，对照全部车辆状态和最终得分。它检查相同裁判的复现性。上游赛程含本机路径，应在使用机器上新建赛事目录。改人数时优先用 league.py 自动保证四站覆盖。
+复算工具读取本版每步动作，对照全部车辆状态和最终得分。它检查相同裁判的复现性。上游赛程含本机路径，应在使用机器上新建赛事目录。改人数时优先用 league.py 自动保证八站覆盖。
 
 以下命令在已安装依赖的源码根目录运行，使用刚才的 12 场换位赛回放构建单圈观赛页。模型在打包时生成。需要单独的 GLB 时，可从观赛页下载。`node tracks/build.mjs` 会重写本地四组 GLB 和 JSON，仅在重新生成赛道时使用。
 

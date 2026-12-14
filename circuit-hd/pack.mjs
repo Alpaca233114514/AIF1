@@ -1,4 +1,4 @@
-import {readFile,writeFile,readdir} from 'node:fs/promises'
+import {readFile,open,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {execFileSync} from 'node:child_process'
 import {existsSync} from 'node:fs'
@@ -8,17 +8,20 @@ const read=p=>readFile(p,'utf8')
 const uhd=process.argv.includes('--uhd')
 const base=process.argv[2]||'tmp/gp-demo-final/short'
 const dest=process.argv[3]||'circuit-hd/AIF1-Circuits.html'
-const replays={}
+const replays={},inputs={}
+const unpackRace=async file=>JSON.parse(gunzipSync(await readFile(file)))
+let modern=false
 for(const file of (await readdir(base+'/回放')).sort()){
   if(!file.endsWith('.json.gz'))continue
-  const replay=JSON.parse(gunzipSync(await readFile(base+'/回放/'+file)))
-  replays[replay.header.track]??=replay
+  const source=base+'/回放/'+file
+  const replay=await unpackRace(source)
+  inputs[replay.header.track]??=source
+  if(replay.header.track==='shanghai')modern=replay.frames[0].cars[0].travel!==undefined
 }
-if(!replays.baku){
-  const modern=replays.shanghai?.frames[0].cars[0].travel!==undefined
+if(!inputs.baku){
   const demo=modern?base+'/baku-dynamics.json.gz':'circuit-hd/baku/baku.json.gz'
   if(!existsSync(demo))execFileSync('python',['-B','-X','utf8','circuit-hd/baku/demo.py',...(modern?[demo]:[])],{stdio:'inherit'})
-  replays.baku=JSON.parse(gunzipSync(await readFile(demo)))
+  inputs.baku=demo
 }
 const modules={
   './three.core.min.js':'build/three.core.min.js',
@@ -31,32 +34,40 @@ const modules={
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
+  'mediabunny':'./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
+  'director':'./tracks/director.js',
   'detail':'./circuit-hd/detail.js',
   'main':'./circuit-hd/viewer.js'
 }
 const sources={}
 for(const [key,path] of Object.entries(modules))sources[key]=await read(path.startsWith('./')?path:'node_modules/three/'+path)
-const files={}
-for(const id of ['shanghai','monaco','barcelona','miami','baku']){
-  if(!replays[id])throw Error('Missing replay for '+id)
-  replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
-  files[id+'.json']=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
-  const pit=replays[id].header.pit_lane
-  files[id]=makeModel(JSON.parse(files[id+'.json']),pit,true,uhd)
-  console.log(id,files[id].length)
-  if(JSON.stringify(replays[id].header.checkpoints)!==JSON.stringify(JSON.parse(files[id+'.json']).checkpoints))
+const blocks=[],buttons=[]
+function add(id,bytes){
+  const data=gzipSync(bytes,{level:7}).toString('base64')
+  blocks.push('<script type="application/octet-stream" id="pkg-'+id+'">'+data+'</script>')
+}
+const catalog=Object.keys(JSON.parse(await read('tracks/circuits.json')))
+const extra=catalog.slice(4)
+const ids=[...catalog.slice(0,4),'baku',...(extra.some(id=>inputs[id])?extra:[])]
+// 每站独立压缩，避免九站回放合成超大 JSON。 Bound memory and string length by packing one race at a time.
+for(const id of ids){
+  if(!inputs[id])throw Error('Missing replay for '+id)
+  const race=await unpackRace(inputs[id])
+  const data=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
+  const track=JSON.parse(data)
+  if(JSON.stringify(race.header.checkpoints)!==JSON.stringify(track.checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
+  race.guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
+  const model=makeModel(track,race.header.pit_lane,true,uhd)
+  add(id+'.json',data)
+  add(id,model)
+  add('race-'+id,Buffer.from(JSON.stringify(race)))
+  replays[id]=null
+  buttons.push('<button data-track="'+id+'">'+track.cn+'</button>')
+  console.log(id,model.length)
 }
-for(const name of ['04-gemini','06-gpt','03-claude'])files[name]=await readFile('models/'+name+'.glb')
-if(uhd){
-  // 回放按站解压，首屏只解析巴库。 Decode only the current race on first load.
-  for(const id of Object.keys(replays)){
-    files['race-'+id]=Buffer.from(JSON.stringify(replays[id]))
-    replays[id]=null
-  }
-}
-files.data=Buffer.from(JSON.stringify({sources,replays}))
-const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/octet-stream" id="pkg-'+id+'">'+gzipSync(bytes,{level:7}).toString('base64')+'</script>').join('\n')
+for(const name of ['04-gemini','06-gpt','03-claude'])add(name,await readFile('models/'+name+'.glb'))
+add('data',Buffer.from(JSON.stringify({sources,replays})))
 async function boot(){
   try{
     window.unpack=async id=>{
@@ -80,14 +91,21 @@ async function boot(){
   }
 }
 const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read('tracks/source/LICENSE.md'),
+  'Mediabunny 1.66.7, MPL-2.0, source: https://github.com/Vanilagy/mediabunny/tree/v1.66.7',await read('node_modules/mediabunny/LICENSE'),
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
+template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length===5?'五站':'九站')
 if(uhd)template=template.replace('赛道 HD','赛道 UHD').replace('<body>','<body data-quality="uhd">')
-const html=template
+const [head,tail]=template
   .replace('/*HUD*/',await read('tracks/hud.css'))
   .replace('<!--HUD-->',await read('tracks/hud.html'))
-  .replace('<!--PACK-->',()=>'<!--\n'+credits+'\n-->\n'+blocks+'\n<script>('+boot.toString()+')()</script>')
-await writeFile(dest,html,{flag:'wx'})
-console.log(dest,Buffer.byteLength(html),'bytes')
+  .split('<!--PACK-->')
+const output=await open(dest,'wx')
+try{
+  await output.writeFile(head+'<!--\n'+credits+'\n-->\n')
+  for(const block of blocks)await output.writeFile(block+'\n')
+  await output.writeFile('<script>('+boot.toString()+')()</script>'+tail)
+  console.log(dest,(await output.stat()).size,'bytes')
+}finally{await output.close()}

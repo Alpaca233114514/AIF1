@@ -1,6 +1,8 @@
-# AIF1 五站赛道 HD 与 UHD
+# AIF1 九站赛道 HD 与 UHD
 
 ## UHD
+
+新增[蒙扎、银石、铃鹿和斯帕](../tracks/GP-CIRCUITS.md)。在顶部选择赛道，在三维模型模式点左下角的弯道名称，回放会同步到首圈该处。可切到跟车或座舱继续播放。铃鹿第二个机位在立交上方，斯帕第一个机位看红河弯上坡。下方性能表为历史五站对照。
 
 根目录运行 `npm run build:race` 生成 `AIF1-UHD.html`，双击即可离线播放。UHD 是独立画质档，按窗口及屏幕像素比绘制，像素比上限与 HD 同为 2。在 3840 × 2160、像素比 1 的窗口中按原生 4K 绘制。四站兼容页使用 `--standard`，五站 HD 使用 `--hd`。
 
@@ -38,9 +40,9 @@ Windows 上的 Intel Graphics、Chrome 无头模式、WebGL 2 和 D3D11。三个
 
 ## HD
 
-用支持 WebGL 2 的 Chrome 或 Edge 打开 [五站离线版](AIF1-Circuits-Baku.html)。默认停在巴库第一圈 T8 城堡弯前，按「播放」看入弯，按「跟车」从相同进度切换视角。三维模式左下角可重看「T8 城堡弯」、跳到「古城上坡」或回到「发车区」。这三个巴库机位会按所选车手定位回放。拖动旋转、右键平移、滚轮缩放，双击复位。
+用支持 WebGL 2 的 Chrome 或 Edge 打开离线 HD 或 UHD 文件。默认停在巴库第一圈 T8 城堡弯前，按「播放」看入弯，按「跟车」从相同进度切换视角。三维模式左下角可重看「T8 城堡弯」、跳到「古城上坡」或回到「发车区」。这三个巴库机位会按所选车手定位回放。拖动旋转、右键平移、滚轮缩放，双击复位。
 
-五站均可在页面内下载 GLB 和 JSON，也可用下方核验命令批量导出模型。旧四站 HTML 继续保留。
+九站均可在页面内下载 GLB 和 JSON，也可用下方核验命令批量导出模型。旧四站 HTML 继续保留。
 
 ## 巴库城市赛道
 
@@ -48,13 +50,13 @@ Windows 上的 Intel Graphics、Chrome 无头模式、WebGL 2 和 D3D11。三个
 
 按 [FIA 2026 赛道图和维修区图](https://www.fia.com/system/files/decision-document/2026_azerbaijan_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf#page=2) 设置单圈 6,003 米，三段 2,033 / 2,025 / 1,945 米，20 弯、60 道检查门，维修区在行进方向左侧。T8–T9 采用 [F1 赛道指南](https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-baku-city-circuit.320UGBNQu2ALdgAtax1gRn) 的 7.6 米最窄路宽。高差参考 [F1 高程资料](https://www.formula1.com/en/latest/article/highs-and-lows-which-f1-track-has-the-most-elevation-changes-.7I9JEcBw3R2AqXbnJ6hyvc.7I9JEcBw3R2AqXbnJ6hyvc)，T13 附近为最高点。沿线坡度、其余路宽、弯心、维修区位置和建筑均为近似。T6–T7 与 T19–T20 的相向街道预留了中央隔离带。
 
-[原始坐标](baku/az-2016.geojson) 来自 [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/blob/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits/az-2016.geojson)，© Tomislav Bacinger，[MIT 许可](../tracks/source/LICENSE.md)。`node circuit-hd/baku/build.mjs` 仅在没有 baku.json 时生成数据。巴库只在 HD 演示进程加载，普通比赛目录和天梯赛历保持不变。
+[原始坐标](baku/az-2016.geojson) 来自 [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/blob/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits/az-2016.geojson)，© Tomislav Bacinger，[MIT 许可](../tracks/source/LICENSE.md)。`node circuit-hd/baku/build.mjs` 仅在没有 baku.json 时生成数据。巴库可在本地比赛与 HD、UHD 中使用，不进入天梯赛历。
 
 GLB 内嵌路面、胎印、围网、观众和环境纹理。动态阴影、天空与雾效由预览页渲染。路肩和周边建筑为程序化近似，未测绘。裁判只读原赛道参数，新增的路肩、树木、标牌等不参与碰撞。默认维修区布局来自打包时的多圈回放，导入不同车数的回放不会重建维修位。
 
 ## 独立构建
 
-源文件基于本项目 tracks 的模型生成器、查看器和测试单独维护。没有改动原始源文件、赛事包、CLI 或实时比赛入口。构建使用现有 Node 24、Three.js 和 Playwright Core，测试使用本机 Chrome。在 AIF1 根目录运行以下命令。输出选用不存在的新文件名和目录，避免覆盖原有数据。
+HD 与 UHD 共用本目录的模型生成器和查看器。构建使用现有 Node 24、Three.js 和 Playwright Core，测试使用本机 Chrome。在 AIF1 根目录运行以下命令。输出选用不存在的新文件名和目录，避免覆盖原有数据。
 
 ```powershell
 npm ci --ignore-scripts
@@ -64,6 +66,6 @@ node circuit-hd/verify.mjs circuit-hd/preview-new.html circuit-hd/models-new
 node circuit-hd/test-view.mjs circuit-hd/preview-new.html
 ```
 
-新构建的五站演示均为 Attack、Pace 和 Vector 驾驶相同 Astra 的 12 圈比赛，使用 Python 3.10+。直接运行不带参数的巴库脚本仍保留旧六圈演示，生成旧回放需要 g++ 或 clang++。若已构建普通版，可在 `--hd` 后追加 `--replays tmp/viewer-日期时间/short`，路径用上次构建时打印的目录。核验脚本直接读取已打包文件，对照赛道数据、主路面边界和检查门，并可将 GLB 导出到第二个参数指定的目录。浏览器测试的可选第二个参数用于导入摩纳哥回放，需要文件名含 monaco。
+新构建的九站演示均为 Attack、Pace 和 Vector 驾驶相同 Astra 的 12 圈比赛，使用 Python 3.10+。直接运行不带参数的巴库脚本仍保留旧六圈演示，生成旧回放需要 g++ 或 clang++。若已构建普通版，可在 `--hd` 后追加 `--replays tmp/viewer-日期时间/short`，路径用上次构建时打印的目录。核验脚本直接读取已打包文件，对照赛道数据、主路面边界和检查门，并可将 GLB 导出到第二个参数指定的目录。浏览器测试的可选第二个参数用于导入摩纳哥回放，需要文件名含 monaco。
 
 沿用[赛道数据许可](../tracks/source/LICENSE.md)与[项目资产署名](../README.md#来源与许可)。完整署名保留在离线文件中。

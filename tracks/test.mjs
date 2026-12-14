@@ -1,3 +1,4 @@
+import {additions,checkLayout} from './check-layout.mjs'
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
@@ -26,7 +27,7 @@ for(const [energy_kj,pct] of [[800,100],[799.9,99],[400,50],[48,6],[0,0]]){
 assert.deepEqual(interventions({scrub:.15,reasons:[]}),[])
 assert.deepEqual(interventions({scrub:.15,reasons:['traction_recovery']}),['牵引恢复'])
 assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
-const lengths={shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
+const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
   const car={race_flag:'GREEN',strikes:0,penalty_s:0}
@@ -170,35 +171,7 @@ for(const [id,len] of Object.entries(lengths)){
   assert.equal(t.sectors.reduce((a,b)=>a+b),len)
   assert.equal(t.length,len)
   assert.equal(t.grid.length,22)
-  let meters=0,turn=0
-  const edges=[]
-  for(const [i,a] of rows.entries()){
-    const b=rows[(i+1)%rows.length], p=xyz(a,1),q=xyz(b,1),dir=xyz(a,4)
-    const d=p.distanceTo(q)
-    assert.ok(d>1.97&&d<2.01)
-    assert.ok(Math.abs(a[0]-meters)<.012)
-    assert.ok(Math.abs(dir.length()-1)<.00002&&Math.abs(a[8])*a[7]<1)
-    const l=new V(dir.z,0,-dir.x).normalize()
-    edges.push([p.clone().addScaledVector(l,-a[7]),p.clone().addScaledVector(l,a[7])])
-    turn+=a[8]*d
-    meters+=d
-  }
-  assert.ok(Math.abs(meters-len)<.01)
-  assert.ok(Math.abs(turn-(id==='miami'?1:-1)*2*Math.PI)<.08)
-  function orient(a,b,c){return (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)}
-  const seg=edges.flatMap(([a,b],i)=>[[a,edges[(i+1)%rows.length][0]],[b,edges[(i+1)%rows.length][1]]])
-  const tiles=new Map()
-  for(const [a,b] of seg){
-    for(let x=Math.floor(Math.min(a.x,b.x)/10);x<=Math.floor(Math.max(a.x,b.x)/10);x++){
-      for(let z=Math.floor(Math.min(a.z,b.z)/10);z<=Math.floor(Math.max(a.z,b.z)/10);z++){
-        const key=x+','+z
-        if(!tiles.has(key))tiles.set(key,[])
-        const tile=tiles.get(key)
-        for(const [c,d] of tile)assert.ok(orient(a,b,c)*orient(a,b,d)>=0||orient(c,d,a)*orient(c,d,b)>=0,'crossing edges')
-        tile.push([a,b])
-      }
-    }
-  }
+  const {meters,edges}=checkLayout(t)
   for(const mesh of doc.meshes){
     const attr=mesh.primitives[0].attributes
     const view=doc.bufferViews[doc.accessors[attr.POSITION].bufferView]

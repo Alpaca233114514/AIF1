@@ -14,7 +14,19 @@ const specs = [
     profile:[[0,19,15],[320,15,15],[810,2,13],[1010,5,13],[1530,26,14],[1750,23,13],[2090,9,12],[2480,0,12],[2840,22,13],[3080,29,13],[3510,14,14],[3810,21,13],[4090,25,13],[4370,21,14]]},
   {id:'miami',cn:'迈阿密',code:'us-2022',sectors:[1866,1730,1816],laps:57,shift:85,sigma:6.7,
     turns:[337,431,540,1080,1238,1390,1606,1698,2134,2560,3077,3211,3334,3413,3446,3530,4846,5025,5263],
-    profile:[[0,1,15],[360,1,14],[720,2,13],[1300,1,13],[1720,0,14],[2300,1,15],[3070,2,13],[3250,3,12],[3400,6,11],[3510,3,11],[3700,0,14],[4350,1,14],[4880,1,14],[5200,1,14]]}
+    profile:[[0,1,15],[360,1,14],[720,2,13],[1300,1,13],[1720,0,14],[2300,1,15],[3070,2,13],[3250,3,12],[3400,6,11],[3510,3,11],[3700,0,14],[4350,1,14],[4880,1,14],[5200,1,14]]},
+  {id:'monza',cn:'蒙扎',code:'it-1922',sectors:[1909,1823,2061],fixedHeight:true,laps:53,shift:302,sigma:13,
+    turns:[926,958,1390,2139,2176,2560,2870,3942,4030,4130,5160],
+    profile:[[0,4,15],[915,8,13],[1440,10,13],[2120,12,12],[2590,12.8,12],[2880,11,12],[3540,0,13],[3960,8,13],[4170,9,13],[5140,1,14],[5520,2,15]]},
+  {id:'silverstone',cn:'银石',code:'gb-1948',sectors:[1823,2464,1604],fixedHeight:true,laps:52,shift:2799,sigma:16,
+    turns:[382,610,870,1000,1205,1933,2140,2500,3080,3585,3689,3855,4011,4155,5035,5495,5565,5739],
+    profile:[[0,6,15],[315,8,15],[730,7,14],[1140,5,14],[1800,2,15],[2200,4,14],[2910,9,15],[3510,11.3,14],[4060,8,14],[5035,9,15],[5495,0,14],[5720,2,14]]},
+  {id:'suzuka',cn:'铃鹿',code:'jp-1962',sectors:[2184,2526,1097],fixedHeight:true,laps:53,shift:232,sigma:12,
+    turns:[697,850,1108,1214,1390,1570,1778,2294,2460,2775,2910,3200,3810,4000,4980,5398,5450,5560],
+    profile:[[0,15,15],[740,0,14],[1100,6,13],[1580,17,13],[2100,31,13],[2460,16,12],[2620,15,13],[2920,23,13],[3400,32,14],[3780,36,13],[4120,40.4,13],[4580,23,14],[4890,28,14],[5070,27,14],[5440,25,13],[5620,20,14]]},
+  {id:'spa',cn:'斯帕',code:'be-1925',sectors:[2254,2820,1930],fixedHeight:true,laps:44,shift:120,sigma:16,
+    turns:[368,1027,1120,1255,2404,2466,2635,3030,3270,3800,4040,4500,4670,4950,5124,5900,6190,6732,6790],
+    profile:[[0,58,15],[370,65,14],[980,24,14],[1320,61,14],[1650,72,14],[2410,99,13],[2640,102.2,13],[3070,84,13],[3280,72,13],[3810,32,14],[4060,34,14],[4510,27,13],[4670,19,13],[4960,4,13],[5120,0,14],[5610,16,14],[6180,38,14],[6750,52,14]]}
 ]
 const at=(a,i)=>a[(i%a.length+a.length)%a.length]
 const round=v=>+v.toFixed(5)
@@ -43,11 +55,18 @@ function build(source,spec){
   const length=sectors.reduce((a,b)=>a+b)
   // 平滑前按距离采样，避免长直道牵动相邻发卡弯。 Smooth in distance space to preserve hairpins.
   const path=Array.from({length},(_,i)=>raw.get((i-shift)*raw.length/length))
+  // 拉宽 La Source 发卡弯，避免内侧护栏折返。 Spread the two legs to keep the inside barrier continuous.
+  if(id==='spa')path.forEach((p,i)=>{
+    const t=(i-365)/32,d=8*t*Math.exp(-.5*t*t)
+    p.x+=.74*d
+    p.z-=.67*d
+  })
   const smooth=path.map((_,i)=>{
+    const width=id==='spa'?sigma+14*Math.exp(-.5*((i-365)/78)**2):sigma
     const q=new V()
     let sum=0
-    for(let j=-Math.ceil(4*sigma);j<=4*sigma;j++){
-      const w=Math.exp(-.5*(j/sigma)**2)
+    for(let j=-Math.ceil(4*width);j<=4*width;j++){
+      const w=Math.exp(-.5*(j/width)**2)
       q.addScaledVector(at(path,i+j),w)
       sum+=w
     }
@@ -70,7 +89,8 @@ function build(source,spec){
   line.forEach(p=>p.sub(origin))
   for(let pass=0;pass<4;pass++){
     const m=measure(line), scale=length/m.length
-    line=line.map((_,i)=>m.get(i*m.length/n).multiplyScalar(scale))
+    const factors=new V(scale,spec.fixedHeight?1:scale,scale)
+    line=line.map((_,i)=>m.get(i*m.length/n).multiply(factors))
   }
   const samples=line.map((p,i)=>{
     const prev=at(line,i-1),next=at(line,i+1)
@@ -96,7 +116,9 @@ function build(source,spec){
     estimates:'Approximate elevation, width, turns, grid and timing line. No banking.',
     columns:['s','x','y','z','tx','ty','tz','halfWidth','curvatureLeft'],samples}
 }
+const selected=process.argv.slice(2)
 for(const spec of specs){
+  if(selected.length&&!selected.includes(spec.id))continue
   const root=path=>new URL(path,import.meta.url)
   const src=JSON.parse(await readFile(root('source/'+spec.code+'.geojson'))).features[0]
   const track=build(src,spec)

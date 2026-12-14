@@ -14,7 +14,9 @@ LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
 LANES = {"baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
-         "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80)}
+         "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80),
+         "monza": (-250, 350, -125, -1, 80), "silverstone": (-108, 295, -39, -1, 80),
+         "suzuka": (-172, 315, -85, -1, 80), "spa": (-154, 255, -70, -1, 80)}
 
 
 def race_class(mode):

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from game import ROOT
+from game import PHYSICS, ROOT
 from grand_prix import GrandPrix, LADDER_VERSION
 from arena import budget
 from ladder import Ladder, audit
@@ -13,6 +13,26 @@ from verify import verify
 
 
 class GrandPrixTests(unittest.TestCase):
+    def test_new_grids_and_boxes(self):
+        for track,turns in (("monza",11),("silverstone",18),("suzuka",18),("spa",19)):
+            with self.subTest(track=track):
+                g = GrandPrix(22,0,track=track,mode="short")
+                self.assertEqual(len(g.checkpoints),turns*3)
+                self.assertEqual(len(set(g.boxes)),22)
+                self.assertGreater(g.boxes[0],g.entry+48)
+                self.assertLess(g.boxes[-1],g.exit-45)
+                self.assertEqual(len(g.cars),22)
+                self.assertEqual(g.header()["physics"],PHYSICS)
+
+    def test_suzuka_crossing_is_not_a_contact(self):
+        g = GrandPrix(2,0,track="suzuka",mode="short")
+        bottom,top = g.cars
+        bottom["s"],top["s"] = 2554.,4925.
+        a,b = (g.rows[g.index(c["s"])] for c in g.cars)
+        self.assertLess((a[1]-b[1])**2+(a[3]-b[3])**2,9)
+        self.assertGreater(b[2]-a[2],10)
+        self.assertGreater(abs(g.control.gap(top,bottom)),2300)
+
     def test_twelve_laps_and_archive(self):
         for track,laps in (("shanghai",54),("monaco",78),("barcelona",63),("miami",54)):
             race=GrandPrix(1,0,track=track,mode="short")

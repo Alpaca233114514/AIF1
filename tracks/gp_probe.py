@@ -1,4 +1,4 @@
-"""Run the same grid on four circuits and report resource use and finishing order."""
+"""Run the same grid on the selected circuits and report resource use and finishing order."""
 import argparse
 from pathlib import Path
 import gzip

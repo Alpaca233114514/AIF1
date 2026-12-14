@@ -119,6 +119,12 @@ export function makeModel(track,pit=null,rails=true){
     const b=frames[(i+1)%n]
     const band=(color,x,y,h=0,r=h)=>quad(color,a.pos(x,h),b.pos(x,h),b.pos(y,r),a.pos(y,r))
     const w=a.w
+    // 桥跨下方不封到地面，给下层赛道留净空。 Keep the lower road clear beneath the bridge.
+    const bridge=id==='suzuka'&&Math.abs(a.s-4925)<38
+    if(bridge){
+      band('Concrete',-w-limit-.24,w+limit+.24,-.9)
+      for(const x of [-12,-6,0,6,12])band('Steel',x-.3,x+.3,-1.2)
+    }
     quad('Asphalt',a.pos(-w),b.pos(-b.w),b.pos(b.w),a.pos(w))
     for(const sign of [-1,1]){
       const along=a.s>length/2?a.s-length:a.s
@@ -151,7 +157,8 @@ export function makeModel(track,pit=null,rails=true){
       if(rails)guardrail(quad,box,a,b,sign,w+wall(a,limit),b.w+wall(b,limit),i)
       edge('White',limit,limit+.24,layer)
       edge('Steel',limit+.24,limit+.24,layer,-.38)
-      quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
+      if(bridge)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
+      else quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
         b.pos(sign*(b.w+wall(b,limit+.24)),ground-b.p.y),a.pos(sign*(w+wall(a,limit+.24)),ground-a.p.y))
       if(rails)for(const h of [1.56,1.98,2.40])edge('Fence',limit,limit,h,h+.033)
       edge('Fence',limit,limit,2.79,2.86)

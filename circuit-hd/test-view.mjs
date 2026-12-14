@@ -15,7 +15,7 @@ try{
   const shots='circuit-hd/check-'+Date.now()
   await mkdir(shots,{recursive:true})
   console.log(shots)
-  await page.goto(url)
+  await page.goto(url,{timeout:60000})
   const ready=id=>page.waitForSelector('body[data-track="'+id+'"]',{state:'attached',timeout:60000})
   const snap=async name=>{
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
@@ -40,7 +40,10 @@ try{
   await snap('baku-approach')
   await page.locator('#seek').evaluate(el=>{el.value=+el.value+.85;el.dispatchEvent(new Event('input'))})
   await snap('baku-apex')
-  for(const id of ['shanghai','monaco','barcelona','miami','baku']){
+  const extra=['monza','silverstone','suzuka','spa']
+  const ids=['shanghai','monaco','barcelona','miami','baku',...extra]
+  assert.deepEqual(await page.locator('nav button').evaluateAll(nodes=>nodes.map(b=>b.dataset.track)),ids)
+  for(const id of ids){
     await page.click('button[data-track="'+id+'"]')
     await ready(id)
     if(uhd)assert.ok(await page.evaluate(()=>Object.values(replays).filter(Boolean).length<=2))
@@ -76,8 +79,15 @@ try{
       await btn.click()
       assert.equal(await btn.getAttribute('aria-pressed'),'true')
       await snap(id+'-view'+index)
+      if(uhd&&extra.includes(id)&&index===(['spa','monza'].includes(id)?1:2)){
+        assert.ok(+await page.inputValue('#seek')>0)
+        await page.setViewportSize({width:3840,height:2160})
+        await snap(id+'-4k')
+        assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+        await page.setViewportSize({width:1360,height:840})
+      }
     }
-    if(id==='baku')await page.locator('#shots button').first().click()
+    if(id==='baku'||extra.includes(id))await page.locator('#shots button').first().click()
     await page.click('button[data-mode=chase]')
     await page.waitForFunction(()=>document.querySelector('#checkpoint').textContent.startsWith('T1 入弯'))
     if(await page.isVisible('#clips')){
@@ -152,6 +162,16 @@ try{
       el.dispatchEvent(new Event('input'))
     })
     await snap(id+'-gate')
+    if(id==='suzuka'){
+      for(const [s,tag] of [[2530,'under'],[4925,'over']]){
+        await page.locator('#seek').evaluate((el,s)=>{
+          const r=window.replays.suzuka,seat=document.querySelector('#driver').selectedIndex
+          el.value=r.frames.find(f=>f.cars[seat].s>=s).turn*r.header.dt
+          el.dispatchEvent(new Event('input'))
+        },s)
+        await snap(id+'-'+tag)
+      }
+    }
     await page.locator('#seek').evaluate(el=>{el.value=el.max;el.dispatchEvent(new Event('input'))})
     await page.waitForFunction(()=>document.querySelector('#checkpoint').textContent.startsWith('全部通过'))
     console.log(id,'OK')

@@ -3,8 +3,27 @@
   <button id="details" aria-pressed="false" title="展开踏板、走线与轮胎遥测"><svg viewBox="0 0 24 24"><path d="M5 20V9m7 11V3m7 17v-8" stroke-width="4"/></svg>遥测</button>
   <label for="load" tabindex="0" title="导入回放"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg><span>导入回放</span></label>
   <input id="load" type="file" accept=".gz,.json" hidden>
+  <button id="exportReplay" disabled title="导出回放 · JSON.GZ" aria-label="导出回放"><svg viewBox="0 0 24 24"><path d="M12 3v13m-6-6 6 6 6-6M3 15v6h18v-6"/></svg><span>导出回放</span></button>
+  <button id="film" aria-expanded="false" aria-controls="director" title="运镜与视频导出"><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4"/></svg>拍摄</button>
   <a id="save" download title="下载赛道模型">GLB ↓</a><a id="json" download title="下载赛道数据">JSON ↓</a>
 </div></header>
+<div id="director" hidden>
+  <div class="filmRow"><strong>拍摄台</strong><button id="cleanView">净屏 H</button><button id="closeFilm" aria-label="关闭拍摄台">✕</button></div>
+  <div class="filmRow"><select id="subject" aria-label="主车"></select><select id="angle" aria-label="机位">
+    <option value="chase">低位追车</option><option value="duel">双车攻防</option>
+    <option value="pan">弯道摇摄</option><option value="orbit">环绕跟拍</option><option value="fly">高空推进</option>
+  </select></div>
+  <div class="filmRow"><button id="markIn" title="将播放头设为入点">入点</button><input id="inTime" type="number" aria-label="入点秒数" min="0" step="0.01">
+    <button id="markOut" title="将播放头设为出点">出点</button><input id="outTime" type="number" aria-label="出点秒数" min="0" step="0.01"></div>
+  <div class="filmRow"><select id="tempo" aria-label="镜头速度"><option value="1">原速</option><option value="0.5">半速</option><option value="0.25">1/4 慢放</option></select>
+    <button id="appendShot">＋ 加入镜头</button></div>
+  <ol id="takes"></ol>
+  <div class="filmRow"><select id="resolution" aria-label="分辨率"><option value="1080">1080p</option><option value="720">720p</option><option value="2160">4K</option></select>
+    <select id="fps" aria-label="帧率"><option>30</option><option>60</option></select><span>fps</span></div>
+  <div class="filmRow"><button id="preview">预览</button><button id="encode">导出 MP4</button></div>
+  <div id="filmNote" role="status"></div>
+</div>
+<div id="filmProgress" hidden><span></span><button id="stopFilm">停止</button></div>
 <article><small id="round"></small><h1></h1><p></p><section id="stats"></section><div id="sectors"></div></article>
 <div id="standing">
   <div class="metric"><small>POS</small><b id="position"></b><span id="field"></span></div>
