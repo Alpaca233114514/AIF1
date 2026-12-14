@@ -51,20 +51,40 @@ const present=`
   varying vec2 uv0;
   uniform sampler2D resolved;
   uniform vec2 pixel;
+  uniform vec3 sunView;
+  uniform vec2 rayScale;
+  float valley(float a,float b,float z){
+    float radius=clamp(z*.033,.09,.72);
+    vec2 stepZ=clamp((z-vec2(a,b))/radius,-1.,1.);
+    return max(0.,stepZ.x+stepZ.y-.12);
+  }
   void main(){
-    vec3 c=texture2D(resolved,uv0).rgb;
+    vec4 center=texture2D(resolved,uv0);
+    vec3 c=center.rgb;
+    float z=center.a;
     vec2 x=vec2(pixel.x,0.),y=vec2(0.,pixel.y);
     vec3 around=.25*(texture2D(resolved,uv0-x).rgb+texture2D(resolved,uv0+x).rgb+
                      texture2D(resolved,uv0-y).rgb+texture2D(resolved,uv0+y).rgb);
     vec3 sharpen=clamp((c-around)*.21,-.13*c,.13*c);
     c+=sharpen+.035*max(around-1.8,vec3(0.));
+    if(z<40.){
+      vec2 span=clamp(53./z,1.5,6.)*pixel;
+      vec2 h=vec2(span.x,0.),v=vec2(0.,span.y);
+      float occ=valley(texture2D(resolved,uv0-h).a,texture2D(resolved,uv0+h).a,z)
+               +valley(texture2D(resolved,uv0-v).a,texture2D(resolved,uv0+v).a,z);
+      c*=1.-min(.19,.095*occ)*(1.-smoothstep(18.,40.,z));
+    }
+    vec3 ray=normalize(vec3((uv0*2.-1.)*rayScale,-1.));
+    float halo=pow(max(0.,dot(ray,sunView)),12.);
+    float mist=(1.-exp(-.00064*z))*(1.-smoothstep(780.,1450.,z));
+    c=mix(c,vec3(.53,.63,.77)+halo*vec3(1.,.63,.31),mist*.61);
     vec2 edge=uv0*2.-1.;
     gl_FragColor=vec4(c*(1.-.065*dot(edge,edge)),1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`
 
-export function temporal(web){
+export function temporal(web,sun){
   const source=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,
     depthTexture:new T.DepthTexture(1,1),samples:Math.min(web.capabilities.maxSamples,2)})
   const history=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}))
@@ -73,6 +93,7 @@ export function temporal(web){
   const uniforms={
     colorTex:{value:source.texture},depthTex:{value:source.depthTexture},history:{value:null},resolved:{value:null},
     projection:{value:new T.Vector2()},pixel:{value:new T.Vector2()},staticClip:matrix(),toCar:matrix(),carClip:matrix(),
+    sunView:{value:new T.Vector3()},rayScale:{value:new T.Vector2()},
     reuse:{value:false},follow:{value:false}
   }
   const pass=fragmentShader=>new T.Mesh(full,new T.ShaderMaterial({
@@ -107,6 +128,8 @@ export function temporal(web){
     }
     const e=cam.projectionMatrix.elements,savedX=e[8],savedY=e[9]
     uniforms.projection.value.set(e[10],e[14])
+    uniforms.rayScale.value.set(1/e[0],1/e[5])
+    if(sun)uniforms.sunView.value.subVectors(sun.position,sun.target.position).transformDirection(cam.matrixWorldInverse)
     uniforms.pixel.value.set(1/width,1/height)
     uniforms.follow.value=!!frame.car
     uniforms.reuse.value=reuse

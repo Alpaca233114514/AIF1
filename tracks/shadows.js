@@ -8,6 +8,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   const depth=new T.MeshDepthMaterial({side:T.DoubleSide})
   const cutouts=new Map()
   const farMap={value:null},farMatrix={value:new T.Matrix4()},enabled={value:false}
+  const range=new T.Vector2(nearEnd,farStart)
   const scenery=new T.Scene()
   let active,epoch=0,sections=0,step=0,capacity=2
 
@@ -22,7 +23,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   }
   function patch(shader){
     if(filter)filter(shader)
-    Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled})
+    Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled,shadowRange:{value:range}})
     shader.vertexShader='varying vec3 trackPosition;\n'+shader.vertexShader.replace(
       '#include <worldpos_vertex>',`#include <worldpos_vertex>
       #ifdef USE_INSTANCING
@@ -35,6 +36,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       uniform mat4 farMatrix;
       uniform sampler2D farMap;
       uniform bool farEnabled;
+      uniform vec2 shadowRange;
       // 每个阴影采样点按接收面的斜率修正深度。 Project the receiver plane onto each shadow texel.
       vec2 receiverSlope(vec3 coord,vec2 size){
         vec3 plane=cross(dFdx(coord),dFdy(coord));
@@ -46,7 +48,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
         float d=distance(cameraPosition,trackPosition);
         vec3 uv=(farMatrix*vec4(trackPosition,1.)).xyz*.5+.5;
         vec2 slope=receiverSlope(uv,vec2(${size}.));
-        if(d<${nearEnd}.)return local;
+        if(d<shadowRange.x)return local;
         vec2 edge=abs(uv.xy-.5);
         float weight=(1.-smoothstep(.45,.495,max(edge.x,edge.y)))*(1.-smoothstep(290.,390.,d));
         float farLight=1.;
@@ -61,7 +63,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
           float e=step(z+slope.x+slope.y,texelFetch(farMap,p+ivec2(1,1),0).r);
           farLight=mix(1.,mix(mix(a,b,f.x),mix(c,e,f.x),f.y),weight);
         }
-        return mix(local,farLight,smoothstep(${nearEnd}.,${farStart}.,d));
+        return mix(local,farLight,smoothstep(shadowRange.x,shadowRange.y,d));
       }
     `+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
   }
@@ -156,5 +158,5 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       })
     }
   }
-  return {receive,prepare,reset,dispose}
+  return {receive,prepare,reset,dispose,range}
 }

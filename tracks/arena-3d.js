@@ -77,7 +77,7 @@ async function sidePanel(src,signal) {
   return null
 }
 
-function makeCar(base,color,design,atlas,map) {
+function makeCar(base,color,design,atlas,map,contact) {
   const car=base.clone()
   const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',color:map?'white':color,map,metalness:.19,roughness:.32})
   car.traverse(o=>{
@@ -91,12 +91,7 @@ function makeCar(base,color,design,atlas,map) {
   })
   rig(car,design)
   car.driverPose=bindDriver(car)
-  const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0,opacity:.36,transparent:true,depthWrite:false}))
-  shade.name='GroundShadow'
-  shade.scale.set(1.06,2.58,1)
-  shade.rotation.x=-Math.PI/2
-  shade.position.y=.02
-  car.add(shade)
+  car.add(contact.clone())
   return car
 }
 
@@ -173,7 +168,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     const lighting=detail(T,web,scene,sun,sky)
     lighting.sunlight(pose(track,0))
     // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
-    const span=96,lead=12
+    const span=96
     atlas=shadowAtlas(web,{filter:lighting.shadow.filter,nearEnd:68,farStart:82})
     sun.shadow.mapSize.set(2048,2048)
     sun.shadow.normalBias=.036
@@ -237,7 +232,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       } finally {for(const image of images)image?.close()}
     }
     seatDriver(base)
-    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null))
+    const contact=lighting.contact(base)
+    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null,contact))
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
@@ -309,8 +305,15 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
       atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
-      cam.getWorldDirection(center).multiplyScalar(lead).add(eye)
-      lighting.align(center,span)
+      const close=film&&mode==='chase'?film.chaseShadows(atlas):null
+      if(!close)atlas.range.set(68,82)
+      const radius=close?.span??span
+      if(sun.shadow.camera.right!==radius){
+        Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius})
+        sun.shadow.camera.updateProjectionMatrix()
+      }
+      cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(eye)
+      lighting.align(center,radius)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
       stream?.view(cam,sun,state.s,ahead)

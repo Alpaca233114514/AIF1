@@ -148,6 +148,9 @@ export function detail(T,web,scene,sun,sky){
       if(o.castShadow&&o.geometry.index?.count>5000&&!ranges.has(o.geometry))shadowIndices(o.geometry)
       o.renderOrder=-1
     })
+    root.add(contact(root))
+  }
+  function contact(root){
     // 将底板和四个接地斑烘到同一平面。 Bake floor and tyre occlusion into one decal.
     const tyres=['LF','RF','LR','RR'].map(k=>root.getObjectByName('WHEEL_'+k).position)
     const w=128,h=256,pixels=new Uint8Array(w*h*4)
@@ -168,9 +171,9 @@ export function detail(T,web,scene,sun,sky){
     shadow.rotation.x=-Math.PI/2
     shadow.position.y=.014
     shadow.renderOrder=1
-    root.add(shadow)
+    return shadow
   }
-  return {align,car,scenery,samples,sunlight,shadow,bindShadows,visibility}
+  return {align,car,contact,scenery,samples,sunlight,shadow,bindShadows,visibility}
 }
 
 export function skyDome(T){
