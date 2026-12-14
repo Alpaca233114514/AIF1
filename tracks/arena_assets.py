@@ -75,7 +75,7 @@ def credits():
         "F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel "
         "by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ "
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
-        "AIF1 applies livery UVs, steering, suspension and wing animation.",
+        "Formula Meow applies livery UVs, steering, suspension and wing animation.",
         "Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")

@@ -1,11 +1,11 @@
-# AIF1 选手协议
+# Formula Meow（FM） 选手协议
 
-[赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-13 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，AIF1 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
+[赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-13 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，FM 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
 
 
 ## 犯规罚时
 
-grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_b_sporting_-_iss_02_-_2026-12-10.pdf) 及 [ISC 附录 H 第 2.5.5 条](https://www.fia.com/system/files/documents/appendix_h_2026_published_19102026.pdf#page=19) 的驾驶、旗语、事故归责和罚时原则。以下距离、时间、阈值与自动归责为 AIF1 本地模拟。没有真实赛会干事、实体安全车、红旗中止与重发车、跨站处罚或申诉流程。[Arena 首页](https://arena.meowllm.top/rank/)指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖项目，AIF1 继续使用 [本地预算](arena/budget.py)。
+grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_b_sporting_-_iss_02_-_2026-12-10.pdf) 及 [ISC 附录 H 第 2.5.5 条](https://www.fia.com/system/files/documents/appendix_h_2026_published_19102026.pdf#page=19) 的驾驶、旗语、事故归责和罚时原则。以下距离、时间、阈值与自动归责为 FM 本地模拟。没有真实赛会干事、实体安全车、红旗中止与重发车、跨站处罚或申诉流程。[Arena 首页](https://arena.meowllm.top/rank/)指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖项目，FM 继续使用 [本地预算](arena/budget.py)。
 
 - 车与车接触时只查犯规，不自动出黄旗。轻碰、双方同时靠拢等责任不明的接触只记入遥测。没有三次自动黑旗。
 - 同线追尾（`rear_end`）判后车 10 秒。步初后车快至少 10 m/s、横向重叠大于 0.2 m，且前车本步横移小于 0.1 m、步初车速高于 2 m/s、未完赛且未被标记为危险源时才判。连续追尾只在首次接触时判责。
@@ -25,7 +25,7 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 - `car.s` 为累计米数，`completed` 为已完成圈数。gates、nextCheckpoint.s 为单圈坐标，nextCheckpoint.distance 是到门距离。passed 和 splits 每圈重置，splits 仍用比赛累计秒数，last_lap / best_lap 为单圈秒数。正赛进程独立启动。
 - `car.tyres` 含 compound、distance（米）和按左前、右前、左后、右后排列的 life（剩余比例）、temperature / core（胎面和胎体 °C）、damage（永久热衰退）、grip（抓地倍率）。available_sets 为库存，used 为已生效配方。car.pit 的 state 依次为 TRACK、IN、SERVICE、OUT。requested 为预约编号，wait 为剩余停车步数，entry_distance 为到本圈入口的有符号米数，box 为相对计时线米数，speed_limit 为全程通道限速，transit 为当前模式通道推进速度上限，单位 m/s。维修区内 car.left 置 0，实际偏移见 car.lane_offset。
 - 全场 cars 仅公开 s、left、v、length、width、flag、finish、lap、completed、last_lap、compound、age（装胎后过线次数）、lane、stops、strikes、reason、penalty_s。对手胎温、剩余寿命和进站意图不公开。完整遥测供赛后回放使用。
-- short / gp 每车总 CPU 分别 13000 / 80000 ms，整场批测墙钟 120 / 600 秒。首步含启动 1000 ms，之后每步 10 ms，超时次数、单行、总输出及故障处理沿用下表。真人实时赛不设整场墙钟。具体常量由 [budget.py](arena/budget.py) 执行。已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，其默认项目为回旋镖。多圈协议、轮胎、赛程、计分和累计预算由 AIF1 本地制定。
+- short / gp 每车总 CPU 分别 13000 / 80000 ms，整场批测墙钟 120 / 600 秒。首步含启动 1000 ms，之后每步 10 ms，超时次数、单行、总输出及故障处理沿用下表。真人实时赛不设整场墙钟。具体常量由 [budget.py](arena/budget.py) 执行。已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，其默认项目为回旋镖。多圈协议、轮胎、赛程、计分和累计预算由 FM 本地制定。
 
 ## 单圈规则 · sprint-6 / constructor-5
 
@@ -33,7 +33,7 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 
 ## 造车与调校
 
-造车在赛前通过 [Go CLI](../CONSTRUCTOR.md) 完成。组委会用 `--team` 读取各站封存设计，可选 `--db 文件` 指定造车账本，也可用 `--car` 自由练习。统一规格多车赛用 sprint-6，造车多车赛用 constructor-5。单车练习和单车排位用 sprint-5 或 constructor-4。Arena 首页指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应其默认对抗项目。碰撞、旗语、造车和排位均为 AIF1 本地实验规则，计算预算不变。
+造车在赛前通过 [Go CLI](../CONSTRUCTOR.md) 完成。组委会用 `--team` 读取各站封存设计，可选 `--db 文件` 指定造车账本，也可用 `--car` 自由练习。统一规格多车赛用 sprint-6，造车多车赛用 constructor-5。单车练习和单车排位用 sprint-5 或 constructor-4。Arena 首页指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应其默认对抗项目。碰撞、旗语、造车和排位均为 FM 本地实验规则，计算预算不变。
 
 造车模式中各车的 `limits` 已按下压力、车重、悬挂与胎耗分别求解，替代统一弯速。加速按可用功率、牵引上限、空气阻力、坡度和尾流计算。grip-5 尾流最多降低 14% 气阻和 12% 下压力，随距离与横向错位减弱。速度指令范围保持不变。
 
@@ -70,7 +70,7 @@ print(g.result())
 
 ## 计算预算
 
-参照 [Arena 排位赛默认项目的限制表](https://arena.meowllm.top/rank/agents.md) 第 3 节。这里是 AIF1 本地规则，采用赛车自己的观测和计分方式。常量见 [budget.py](arena/budget.py)。
+参照 [Arena 排位赛默认项目的限制表](https://arena.meowllm.top/rank/agents.md) 第 3 节。这里是 FM 本地规则，采用赛车自己的观测和计分方式。常量见 [budget.py](arena/budget.py)。
 
 | 项目 | 上限 | 超限处理 |
 |---|---:|---|
@@ -130,7 +130,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 ## grip-13 重心、双车气流与 ERS
 
-2026-12-14 已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，当前官方项目是回旋镖 1v1。以下是 AIF1 本地模拟，车手输入输出格式与 [计算预算](arena/budget.py) 不变。grip-12 及以前按历史版本复算，旧设计参加新比赛时自动使用下表默认值。统一车仍用固定几何。
+2026-12-14 已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，当前官方项目是回旋镖 1v1。以下是 FM 本地模拟，车手输入输出格式与 [计算预算](arena/budget.py) 不变。grip-12 及以前按历史版本复算，旧设计参加新比赛时自动使用下表默认值。统一车仍用固定几何。
 
 | 免费调校字段 | 范围和步长 | 默认值 | 效果 |
 |---|---|---|---|
@@ -152,7 +152,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 `reasons` 区分指令制动、抓地受限、轮胎侧滑、驶出赛道、接触与撞墙等。擦滑由 `scrub` 显示，撞墙法向速度由 `impact_mps` 记录。旧版回放可显示保护制动、限位和 VSC 截速。实时驾驶的“建议刹车”只作预警。
 
-新回放头含 `physics: "grip-13"`。本地玩法参考 [F1 关于主动空气动力学和超车模式的介绍](https://www.formula1.com/en/latest/article/the-beginner%27s-guide-to-the-2026-regulations.6j0tS0hrHG2T01tpmK6XYz)，资格、倍率和时长由 AIF1 自定。未使用经典 DRS。AI 仍用第三列请求用电，玩家踩油门配合 Shift 或手柄 A / ×。
+新回放头含 `physics: "grip-13"`。本地玩法参考 [F1 关于主动空气动力学和超车模式的介绍](https://www.formula1.com/en/latest/article/the-beginner%27s-guide-to-the-2026-regulations.6j0tS0hrHG2T01tpmK6XYz)，资格、倍率和时长由 FM 自定。未使用经典 DRS。AI 仍用第三列请求用电，玩家踩油门配合 Shift 或手柄 A / ×。
 
 - 车速达到 34 m/s，速度目标不低于当前速度减 0.1 m/s，且后方约 8 m 到前方约 50 m 的采样曲率绝对值都小于 0.0018 /m 时进入直道模式。气阻降低 22%，下压力减少 30%。离开直道或明显制动时自动关闭。
 - 直道上，若进度领先的赛道车辆在前方一秒车程内（按自己的速度折算距离）且前车速度超过 20 m/s，获得 15 步超车窗口。持续接近可刷新，抽头后也能短暂保留。请求增压且仍有电时，最大电机释放功率提高至常规值的 1.65 倍，电量也消耗得更快。离开直道模式即关闭窗口。维修区禁用释放与直道减阻。
@@ -196,7 +196,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 ## 转向模型的范围
 
-2026-12-13 核对 Arena 首页所指的规则页，项目仍为回旋镖 1v1。以下转向、气动和制动都是 AIF1 本地实验规则，计时预算和车手输出格式不变。模型保留自动循迹和只向前推进的赛道坐标，采用小角度侧偏近似。大角度失控和倒车不在标定范围内。grip-4 回放继续用原位置控制、固定速率上限与等效转角。grip-5 回放保留原双轴控制器和固定轮荷分配。
+2026-12-13 核对 Arena 首页所指的规则页，项目仍为回旋镖 1v1。以下转向、气动和制动都是 FM 本地实验规则，计时预算和车手输出格式不变。模型保留自动循迹和只向前推进的赛道坐标，采用小角度侧偏近似。大角度失控和倒车不在标定范围内。grip-4 回放继续用原位置控制、固定速率上限与等效转角。grip-5 回放保留原双轴控制器和固定轮荷分配。
 
 ### grip-6 四轮悬挂与抓地
 
@@ -223,7 +223,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 ### grip-9 维修区与赛后行驶
 
-- 2026-12-13 再次从 Arena 首页核对规则，当前仍为回旋镖项目。以下为 AIF1 本地规则，车手输出和计时预算不变。默认九站 UHD 页面包括八站天梯和巴库表演赛。
+- 2026-12-13 再次从 Arena 首页核对规则，当前仍为回旋镖项目。以下为 FM 本地规则，车手输出和计时预算不变。默认九站 UHD 页面包括八站天梯和巴库表演赛。
 - 进出站由 [维修区控制器](pit.py) 给出参考线、横向速度和横向加速度前馈。车速、转向、横摆、轮载、热磨损和能量由 [比赛引擎](physics.py) 积分。维修区内禁止尾流、增压和主动减阻，保留制动回收。回放 `pit_target` 是接管后的速度目标（m/s），`actions` 仍记录原始车手请求。
 - 摩纳哥限速 60 km/h，其余八站 80 km/h。入口按跨线时刻插值，维修通道及出站步按子步检查，容差 0.01 m/s。连续超速罚 5 秒，恢复合规后再次超速重新判罚。先在维修位停罚，再换胎 25 步。错过车位不换胎，保留预约与罚时。未执行的罚时加入最终用时。
 - 退赛、黑旗或冲线后 `ghost` 为真，播放器以 45% 不透明度保留车辆。退出车身碰撞、尾流、跟车和出站避让。程序被裁判终止时立即退赛，单次动作超时仍按原规则处理。复算按车手报告的终止故障步重放退赛。
@@ -238,7 +238,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 ### grip-11 出站交接
 
-- 2026-12-14 核对 [Arena 首页](https://arena.meowllm.top/rank/)及其[规则页](https://arena.meowllm.top/rank/agents.md)，官方项目仍为回旋镖。以下为 AIF1 本地出站规则，参赛指令、计算预算和维修区限速不变。
+- 2026-12-14 核对 [Arena 首页](https://arena.meowllm.top/rank/)及其[规则页](https://arena.meowllm.top/rank/agents.md)，官方项目仍为回旋镖。以下为 FM 本地出站规则，参赛指令、计算预算和维修区限速不变。
 - 出口前最多 45 米开始汇入，最后 14 米沿赛车线切线稳定车身。[控制器](pit.py)固定使用九站[示范线](guide.py)在出口的横向偏移和前后各 5 米的平均斜率。旧回放按原版本复算。
 - 进站后保持 `ghost=true`。通过出口后，车心距参考线须小于 0.12 米，航向误差小于 0.015 rad，横向速度误差小于 0.25 m/s。前轮转角和横摆角速度相对随弯所需值的误差须分别小于 0.02 rad 和 0.08 rad/s。
 - 多车出站时在汇入前错开放行。解除幽灵前按实际车速和前后车距离复查，车距正在缩小时额外预留 0.35 秒的接近距离。未满足条件时仍为 `OUT`，裁判继续控制。回到 `TRACK` 时同步解除幽灵，下一步执行车手指令。

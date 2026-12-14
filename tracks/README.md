@@ -1,4 +1,4 @@
-# AIF1 八站比赛
+# Formula Meow（FM） 八站比赛
 
 **[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看九站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
@@ -122,5 +122,5 @@ node tracks/test-live.mjs AIF1-Tracks-next.html
 ## 来源
 
 - [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits) 四份原始坐标保存在 source，© Tomislav Bacinger，[MIT](source/LICENSE.md)。
-- [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的 core.py、schedule.py、bt.py、tournament.py 依 [MIT](arena/LICENSE) 使用。AIF1 修改 core.py 和 tournament.py，加入编译限制、进程 CPU 计时和联赛记录。Game 和赛车协议为本地实现。[官方项目列表](https://arena.meowllm.top/api/rank/games) 在 2026-12-13 查询时只列出 soccer_2v2 和 boomerang-1v1，未提供赛车上传或官方排名接口。
-- 手柄使用 [W3C Gamepad 标准映射](https://www.w3.org/TR/gamepad/)。Three.js 及车模、涂装署名详见 [AIF1 车库说明](../README.md) 与 HTML 内的许可。车身角色图的公开改编或商用授权未确认。
+- [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena/tree/c82243dacb86d62c3570a0054a05b5e7e0b33bef/arena) 的 core.py、schedule.py、bt.py、tournament.py 依 [MIT](arena/LICENSE) 使用。FM 修改 core.py 和 tournament.py，加入编译限制、进程 CPU 计时和联赛记录。Game 和赛车协议为本地实现。[官方项目列表](https://arena.meowllm.top/api/rank/games) 在 2026-12-13 查询时只列出 soccer_2v2 和 boomerang-1v1，未提供赛车上传或官方排名接口。
+- 手柄使用 [W3C Gamepad 标准映射](https://www.w3.org/TR/gamepad/)。Three.js 及车模、涂装署名详见 [FM 车库说明](../README.md) 与 HTML 内的许可。车身角色图的公开改编或商用授权未确认。

@@ -227,7 +227,7 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
   controls.querySelector('.export').onclick = ()=>{
     const link=document.createElement('a')
     link.href=URL.createObjectURL(new Blob([JSON.stringify(car,null,2)],{type:'application/json'}))
-    link.download='AIF1-setup.json'
+    link.download='FM-setup.json'
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }

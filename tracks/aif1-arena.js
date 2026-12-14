@@ -1,11 +1,11 @@
 /**
- * AIF1 · Arena 网页接入 / Drop-in, no build step
+ * Formula Meow（FM） · Arena 网页接入 / Drop-in, no build step
  *
  * 在 UTF-8 页面的正文需要显示的位置插入下面一行，按需去掉 data-src。
  * <script src="/aif1-arena.js" data-view="episode" data-src="/race.json"></script>
  * 排位页改用 data-view="rank"。档案和复盘分别用 bot、match，ID 取自地址的 # 片段。
- * 站方可在公共脚本设置 data-rank-base="/rank/aif1/" 注册项目入口。本地预览使用 data-shell="meow"。
- * 单页模式加 data-router="aif1"，或在自定义元素上加 router="aif1"。见 docs/arena-web.md。
+ * 站方可在公共脚本设置 data-rank-base="/rank/fm/" 注册项目入口。本地预览使用 data-shell="meow"。
+ * 单页模式加 data-router="fm"，或在自定义元素上加 router="fm"。见 docs/arena-web.md。
  *
  * 已有前端也可只引入一次脚本，再在任意位置写 <aif1-arena view="rank"></aif1-arena>。
  * const panel = document.querySelector('aif1-arena')
@@ -592,11 +592,11 @@
               <path d="M-65 0Q-45 -35 18 -19L112 0 18 19Q-45 35 -65 0" fill="#171b23"/>
               <circle r="15" cx="-12" fill="#dce8eb"/><path d="M-21 -10v20" stroke="#252e38" stroke-width="7"/>
               <path d="M12 -19Q-70 -24 -47 0Q-70 24 12 19M-64 0h24" fill="none" stroke="#f8833a" stroke-width="5"/>
-              <text x="29" y="7" fill="white" font-family="Arial,sans-serif" font-size="20" font-weight="900" font-style="italic">AIF1</text>
+              <text x="29" y="7" fill="white" font-family="Arial,sans-serif" font-size="20" font-weight="900" font-style="italic">FM</text>
             </g>
           </svg>
           <div class="kicker" id="label"></div>
-          <h1>AIF1 方程式赛车</h1>
+          <h1>Formula Meow</h1>
           <p>设计赛车，编写 AI 车手。从排位赛的飞驰圈到正赛的最后一次进站，每一步都由你的程序决定。</p>
           <nav aria-label="赛事入口"></nav>
         </header>
@@ -699,6 +699,15 @@
   const projectFiles = {rank:'',studio:'studio.html',guide:'guide.html',bot:'bot.html',match:'m.html'}
   const rankBase = address(script?.dataset.rankBase)?.replace(/\/?$/,'/')
 
+  // 老快照中标题可能带旧名，只更新展示文案。 Keep team names and replay data intact.
+  const branded = text => String(text).replace(/\bAIF1\b/gi,'FM')
+  function brandLink(item) {
+    const label = item.querySelector('span') || item
+    if (label.textContent.trim() !== 'FM') label.textContent = 'FM'
+    item.title = 'Formula Meow'
+    item.setAttribute('aria-label','Formula Meow（FM）')
+  }
+
   function gameLink(slug,text,url) {
     const a = node('a')
     a.dataset.game = slug
@@ -719,9 +728,10 @@
         const own = location.href.split(/[?#]/)[0].startsWith(rank)
         let item = games.querySelector('[data-game="aif1"]')
         if (!item) {
-          item = gameLink('aif1','AIF1',rank)
+          item = gameLink('aif1','FM',rank)
           games.append(item)
         }
+        brandLink(item)
         if (!document.getElementById('aif1-switch-fit')) {
           const fit = node('style',`
             @media(max-width:1340px){
@@ -760,12 +770,16 @@
         }
       }
       const nav = document.querySelector('.mw-header .mw-nav')
-      if (nav && address(episode) && !nav.querySelector('[data-game="aif1"]')) {
-        const a = node('a','AIF1')
-        a.dataset.game = 'aif1'
-        a.href = address(episode)
-        if (a.pathname === location.pathname) a.setAttribute('aria-current','page')
-        nav.append(a)
+      if (nav && address(episode)) {
+        let a = nav.querySelector('[data-game="aif1"]')
+        if (!a) {
+          a = node('a')
+          a.dataset.game = 'aif1'
+          a.href = address(episode)
+          if (a.pathname === location.pathname) a.setAttribute('aria-current','page')
+          nav.append(a)
+        }
+        brandLink(a)
       }
     }
     sync()
@@ -793,7 +807,8 @@
       games.append(gameLink(slug,name,arena+'/rank/'+slug+'/'+gamePath(active)))
     }
     const current = go('rank','','','game')
-    current.append(icon('aif1'),node('span','AIF1'))
+    current.append(icon('aif1'),node('span','FM'))
+    brandLink(current)
     current.dataset.game = 'aif1'
     current.setAttribute('aria-current','true')
     games.append(current)
@@ -1051,7 +1066,7 @@
       } else {
         content.append(node('b','编译与体检'),node('pre',diag || (previous ? '已带入对局 #'+repeat+' 的试跑条件。' :
           services.local ? '本机裁判 · 单车排位 + 8 车 12 圈。Ctrl + Enter 试跑，编辑后的代码请在本机终端审核。' :
-          services.run ? '按 Ctrl + Enter 试跑当前代码。' : '离线回放。运行 AIF1-Arena.cmd 可连接本机裁判。')))
+          services.run ? '按 Ctrl + Enter 试跑当前代码。' : '离线回放。请通过本机裁判启动器打开页面后试跑。')))
       }
     }
     const tabs = segments('诊断内容',[['diag','编译与体检'],['log','私密 stderr'],['matches','最近对局'],['api','API Token & CLI']],tab,diagnostics)
@@ -1079,7 +1094,7 @@
       }
       if (!submit && seed.value && !/^\d+$/.test(seed.value)) {diag='种子需要填写非负整数。';switchPane('diag');return}
       if (data.me===null || typeof services[action]!=='function') {
-        diag=data.me===null?'请先登录。':submit?'当前未连接排位提交服务，代码未发送。':'未连接试跑服务。离线包请运行 AIF1-Arena.cmd 打开本机裁判。'
+        diag=data.me===null?'请先登录。':submit?'当前未连接排位提交服务，代码未发送。':'未连接试跑服务。请通过本机裁判启动器打开页面。'
         switchPane('diag')
         link(pane.firstChild,'去登录',data.me===null && data.links?.login,'text-link')
         if (submit) link(pane.firstChild,'前往提交页',data.links?.submit,'text-link')
@@ -1140,7 +1155,7 @@
     section.append(head)
     for (const [name,copy] of [
       ['编写车手','程序逐行读取 JSON 观测。单圈赛输出目标速度、左偏距离和增压开关，多圈赛再加一列轮胎指令。每次输出后立即刷新。'],
-      ['本地试跑','下载 driver.py 放到 AIF1 仓库根目录，在终端执行下面的命令。'],
+      ['本地试跑','下载 driver.py 放到项目根目录，在终端执行下面的命令。'],
       ['查看成绩','从排位总榜打开车队档案，选择参赛记录查看单局成绩和轨迹。点击回放下方的车手名可以单独突出显示。']
     ]) {
       const card = node('div',null,'panel')
@@ -1978,7 +1993,7 @@
     function draw() {
       if (frame) hud.update(frame,focus)
       if (!scene || !frame || host.hidden) return
-      try {scene.render(frame,focus,camera,hud.quality.value,hud.line)} catch(error) {console.warn('AIF1 3D',error);failed()}
+      try {scene.render(frame,focus,camera,hud.quality.value,hud.line)} catch(error) {console.warn('FM 3D',error);failed()}
     }
     function follow(index) {
       focus=index
@@ -2003,7 +2018,7 @@
         scene=loaded
         if (requested==='3d') display('3d')
       } catch(error) {
-        if (!signal.aborted && requested==='3d') {console.warn('AIF1 3D',error);failed()}
+        if (!signal.aborted && requested==='3d') {console.warn('FM 3D',error);failed()}
       } finally {pending=false}
     }
     signal.addEventListener('abort',()=>scene?.dispose(),{once:true})
@@ -2034,7 +2049,7 @@
     return {...replay,archive:null,packed:null,...JSON.parse(raw)}
   }
 
-  function stage(parent, layout, replay, signal, title = "AIF1", moments = [], viewer, trackId, fleet) {
+  function stage(parent, layout, replay, signal, title = "FM", moments = [], viewer, trackId, fleet) {
     if (replay.packed || replay.archive) {
       const loading=node('div','正在载入赛事回放…','rk-card empty')
       parent.append(loading)
@@ -2278,7 +2293,7 @@
       g.font = 'bold '+size+'px system-ui'
       g.fillText(text,x,y,width)
     }
-    draw('AIF1   /   排位赛',58,80,'#f0915f',38)
+    draw('Formula Meow   /   排位赛',58,80,'#f0915f',38)
     draw(raceTitle(id,event),58,160,'#fffefa',50)
     cars.forEach((car,i) => {
       const y=248+i*86
@@ -2286,9 +2301,9 @@
       draw(car.team,166,y,'#fffefa',34,490)
       draw(finishLabel(car),690,y,'#ece9e1',34,260)
     })
-    draw('AI 算法对抗大赛     ·     AIF1',58,canvas.height-42,'#aaa498',24)
+    draw('AI 算法对抗大赛     ·     FM',58,canvas.height-42,'#aaa498',24)
     dialog.append(node('h2','导出战报图'),canvas,wrap('div','flex',button('关闭',()=>dialog.close()),
-      button('下载 PNG',()=>canvas.toBlob(blob=>{if (blob) download('AIF1-'+id+'.png',blob)}),'primary')))
+      button('下载 PNG',()=>canvas.toBlob(blob=>{if (blob) download('FM-'+id+'.png',blob)}),'primary')))
     section.append(dialog)
     dialog.onclose=()=>dialog.remove()
     dialog.showModal()
@@ -2359,7 +2374,7 @@
       rematch.addEventListener('click',()=>{ state.rematch=id },{capture:true})
       side.append(rematch)
     }
-    side.append(node('small','对局号 '+id+' · AIF1/1'))
+    side.append(node('small','对局号 '+id+' · FM'))
     const body = node('div')
     left.append(wrap('div','match-results',node('h2','正赛成绩'),body))
     const headers = [['名次'],['车队'],['发车位','detail'],['排位用时','optional']]
@@ -2450,8 +2465,8 @@
       const view = this.getAttribute('view') || 'episode'
       const router = this.getAttribute('router')
       const hash = location.hash.slice(1)
-      if (router && hash.startsWith(router+'/')) {
-        const [,target,key] = hash.split('/')
+      if (router && (hash.startsWith(router+'/') || (router==='fm' && hash.startsWith('aif1/')))) {
+        const [,target,key] = hash.split('?')[0].split('/')
         if (['rank','episode','bot','match','races','featured','studio','guide'].includes(target)) return [target,decodeURIComponent(key || '')]
       }
       const item = this.getAttribute('item') ?? (!router && ['bot','match'].includes(view) ? decodeURIComponent(hash) : '')
@@ -2501,7 +2516,7 @@
         if (view === 'episode') {
           nav.hidden = true
           episode.hidden = false
-          $('#label').textContent = data.label || 'AI 算法对抗赛  /  AIF1'
+          $('#label').textContent = branded(data.label || 'AI 算法对抗赛  /  FM')
           const actions = $('.hero nav')
           link(actions,'人机对战',links.play,'action primary')
           link(actions,'Bot 对战',links.battle)
@@ -2518,8 +2533,8 @@
         }
         if (localHeader || hostHeader) {
           link(nav,'排位赛',links.hall || (rankBase ? new URL('/rank/',rankBase).href : arena+'/rank/'),'name')
-          if (view !== 'rank') nav.append(this.#go('rank','','AIF1 总榜'))
-          const titles = {rank:'AIF1 总榜',bot:key === 'me' ? '我的 Bot' : '车队档案',
+          if (view !== 'rank') nav.append(this.#go('rank','','FM 总榜'))
+          const titles = {rank:'FM 总榜',bot:key === 'me' ? '我的 Bot' : '车队档案',
             races:'全部场次',match:'单局复盘',featured:'节目回放',studio:'写 Bot',guide:'新手指引'}
           if (view === 'match') nav.append(this.#go('races','','全部场次'))
           if (view === 'featured') nav.append(this.#go('episode','','节目首页'))
@@ -2567,7 +2582,7 @@
         panel.hidden = false
         panel.className = 'rank-only'
         if (view === 'rank') {
-          panel.querySelector('h2').replaceWith(node('h1',data.boardLabel || 'AIF1 · 排位总榜'))
+          panel.querySelector('h2').replaceWith(node('h1',branded(data.boardLabel || 'Formula Meow · 排位总榜')))
           showBoard(panel,ctx,this.#state,this.#go,this.#screen.signal)
         } else {
           panel.replaceChildren()

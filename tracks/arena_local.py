@@ -178,7 +178,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     allowed = approved([*(DRIVERS / name for name in set(TEAMS.values())), *args.trust])
     with server(args.folder, args.port, allowed, args.review) as http:
-        url = f"http://127.0.0.1:{http.server_port}/#aif1/studio"
+        router = "fm" if 'data-router="fm"' in (args.folder / "index.html").read_text("utf8") else "aif1"
+        url = f"http://127.0.0.1:{http.server_port}/#{router}/studio"
         print(f"本机裁判 · {PHYSICS} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
         if args.open:
             webbrowser.open(url)

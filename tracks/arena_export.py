@@ -1,4 +1,4 @@
-"""Export public Arena data and an optional offline AIF1 preview from local CLI output."""
+"""Export public Arena data and an optional offline Formula Meow preview from local CLI output."""
 
 import argparse
 import base64
@@ -6,6 +6,7 @@ from functools import lru_cache
 import gzip
 import json
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parent
 CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s "
@@ -205,13 +206,22 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
     return data
 
 
+def public_titles(data):
+    # 仅迁移展示标题，不改车队或存档。 Leave team names and replay payloads untouched.
+    snapshot = data.copy()
+    for key in ("label", "boardLabel"):
+        if isinstance(snapshot.get(key), str):
+            snapshot[key] = re.sub(r"\bAIF1\b", "Formula Meow", snapshot[key], flags=re.I)
+    return snapshot
+
+
 def preview(data, art=None):
     from arena_assets import offline
     js = (ROOT / "aif1-arena.js").read_text("utf-8").replace("</script>", r"<\/script>")
-    encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+    encoded = json.dumps(public_titles(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     return """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIF1 · 赛事与排位</title>
+<title>Formula Meow（FM） · 赛事与排位</title>
 <style>
 :root{color-scheme:light dark}
 :root[data-theme=dark]{color-scheme:dark}
@@ -221,7 +231,7 @@ body{margin:0;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#e
  --mw-brand:light-dark(#df6636,#e8754a);font:16px/1.6 var(--mw-font)}
 </style>
 <body class="mw-page rk-page">
-<aif1-arena view="rank" router="aif1" shell="meow"></aif1-arena>
+<aif1-arena view="rank" router="fm" shell="meow"></aif1-arena>
 <script>
 const panel=document.querySelector('aif1-arena')
 panel.data=""" + encoded + """
@@ -234,7 +244,7 @@ def website(data, folder, art=None):
     from arena_assets import build
     folder.mkdir(exist_ok=False, parents=True)
     build(folder / "aif1-3d", art)
-    manifest = dict(data, events=[dict(e) for e in data["events"]])
+    manifest = dict(public_titles(data), events=[dict(e) for e in data["events"]])
     for n, entry in enumerate([*manifest["events"], manifest]):
         key = "featured" if entry is manifest else "playback"
         replay = entry.get(key)
@@ -248,9 +258,9 @@ def website(data, folder, art=None):
                                                    allow_nan=False), "utf8")
     (folder / "aif1-arena.js").write_bytes((ROOT / "aif1-arena.js").read_bytes())
     (folder / "index.html").write_text("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>AIF1 · 赛事与排位</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Formula Meow（FM） · 赛事与排位</title>
 <style>:root{color-scheme:light dark}body{margin:0;background:light-dark(#faf8f3,#171613)}</style>
-<body><script src="./aif1-arena.js" data-view="rank" data-shell="meow" data-router="aif1"
+<body><script src="./aif1-arena.js" data-view="rank" data-shell="meow" data-router="fm"
  data-src="./season.json"></script></body></html>""", "utf8")
 
 

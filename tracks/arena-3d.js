@@ -143,7 +143,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     signal.throwIfAborted()
     signal.addEventListener('abort',dispose,{once:true})
     const canvas=document.createElement('canvas')
-    canvas.setAttribute('aria-label','AIF1 三维赛道')
+    canvas.setAttribute('aria-label','Formula Meow 三维赛道')
     const context=canvas.getContext('webgl2',{antialias:true,alpha:false})
     if(!context)throw Error('WebGL 2 不可用')
     web=new T.WebGLRenderer({canvas,context,antialias:true})

@@ -254,7 +254,7 @@ async function choose(id,custom){
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
   $('#duration').textContent='/ '+clock(duration)
   const which=ids.indexOf(id)
-  $('#round').textContent='AIF1   /   ROUND  0'+(which+1)
+  $('#round').textContent='FM   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
   $('p').textContent=track.name
   $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
@@ -580,7 +580,7 @@ $('#load').onchange=async e=>{
       !Array.isArray(r.frames)||!r.frames.length||!r.frames.every((f,i)=>Number.isSafeInteger(f.turn)&&(i?f.turn>r.frames[i-1].turn:f.turn===0)&&Array.isArray(f.cars)&&f.cars.length===r.names.length&&
       f.cars.every(c=>[c.s,c.left,c.v].every(Number.isFinite))))throw Error('format')
     await choose(r.header.track,r)
-  }catch{alert('无法读取该文件。请选择 AIF1 裁判生成的 JSON 或 JSON.GZ 回放。')}
+  }catch{alert('无法读取该文件。请选择 Formula Meow 裁判生成的 JSON 或 JSON.GZ 回放。')}
   e.target.value=''
 }
 async function restart(id){

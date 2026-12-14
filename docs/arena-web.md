@@ -1,4 +1,4 @@
-# Arena 网页关系与 AIF1 接入位置
+# Formula Meow（FM）与 Arena 网页接入
 
 2026-12-14 依据公开 HTML、页面直接引用的 JS 和[项目列表](https://arena.meowllm.top/api/rank/games)核对。下面的路径均相对于 `https://arena.meowllm.top`。图中实线表示页面跳转，虚线表示脚本复用，框内列出的功能留在本页。
 
@@ -68,32 +68,34 @@ flowchart TD
 | [soccer-stats](https://arena.meowllm.top/assets/soccer-stats-B2gOOxPb.js) | `goal_diff_pg`、`possession_pct` | 足球专用统计，供总榜、档案与单局页使用 |
 | [guide](https://arena.meowllm.top/assets/guide-CL8tsq-F.js) / [forum](https://arena.meowllm.top/assets/rank_forum_index-CUvvsY2b.js) | `template`、`limits` / `games`、`cats` | 项目指引与跨项目讨论各有入口 |
 
-## 3. 在 AIF1 中接入
+## 3. 接入 Formula Meow
 
 ### Meow 站内接入
 
-[组件](../tracks/aif1-arena.js)使用普通外部脚本。将 `aif1-arena.js` 与 `aif1-3d/` 目录并排部署，后者包含项目现有 Three.js 运行库、赛车底盘和八站赛道数据。服务器应将 `.js` 和 `.mjs` 作为 JavaScript 模块返回。下面的 `/rank/aif1/` 和 `/ep-aif1/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
+节目标题和战报使用 Formula Meow，顶栏、分站和赛车标识使用 FM。
 
-**公共入口**放在站方公共模板中，每页引入一次。已有项目页无需增设 AIF1 内容容器。
+[组件](../tracks/aif1-arena.js)使用普通外部脚本。将 `aif1-arena.js` 与 `aif1-3d/` 目录并排部署，后者包含项目现有 Three.js 运行库、赛车底盘和八站赛道数据。服务器应将 `.js` 和 `.mjs` 作为 JavaScript 模块返回。下面的 `/rank/fm/` 和 `/ep-fm/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
+
+**公共入口**放在站方公共模板中，每页引入一次。已有项目页无需增设 FM 内容容器。
 
 ```html
-<script defer src="/assets/aif1-arena.js" data-rank-base="/rank/aif1/" data-episode-url="/ep-aif1/"></script>
+<script defer src="/assets/aif1-arena.js" data-rank-base="/rank/fm/" data-episode-url="/ep-fm/"></script>
 ```
 
-- 在 `#rk-hdr .rk-gsw` 追加与足球、回旋镖同级的 AIF1。一旦顶栏重建，再检查入口是否缺失。站方已有相同 `data-game="aif1"` 时复用该节点。
-- 在 AIF1 排位路径下，项目与主导航按地址标记选中，保留公共讨论、节目网站、主题按钮、账号菜单和事件处理。其他项目切换到 AIF1 时，写 Bot、新手指引和我的 Bot 保留对应位置，其他档案及对局回到总榜。
+- 在 `#rk-hdr .rk-gsw` 追加与足球、回旋镖同级的 FM。一旦顶栏重建，再检查入口是否缺失。站方已有相同 `data-game="aif1"` 时复用该节点。
+- 在 FM 排位路径下，项目与主导航按地址标记选中，保留公共讨论、节目网站、主题按钮、账号菜单和事件处理。其他项目切换到 FM 时，写 Bot、新手指引和我的 Bot 保留对应位置，其他档案及对局回到总榜。
 - 在节目区的 `.mw-header .mw-nav` 中加入节目链接。没有确定期号时可省去 `data-episode-url`，原有导航仍由站方负责。
 
-**AIF1 内容**放进站方页面的 `main#page`。每页只放一个对应视图，避免同时加载足球榜单等也会重写该容器的页面脚本。
+**FM 内容**放进站方页面的 `main#page`。每页只放一个对应视图，避免同时加载足球榜单等也会重写该容器的页面脚本。
 
 | 站方 URL 示例 | 内容容器 |
 | --- | --- |
-| `/rank/aif1/` | `<aif1-arena view="rank" src="/season.json"></aif1-arena>` |
-| `/rank/aif1/bot.html#me` 或 `#车队ID` | `<aif1-arena view="bot" src="/season.json"></aif1-arena>` |
-| `/rank/aif1/m.html#场次ID` | `<aif1-arena view="match" src="/season.json"></aif1-arena>` |
-| `/rank/aif1/studio.html` | `<aif1-arena view="studio" src="/season.json"></aif1-arena>`，由站方接入试跑和提交 |
-| `/rank/aif1/guide.html` | `<aif1-arena view="guide"></aif1-arena>` |
-| `/ep-aif1/` | `<aif1-arena view="episode" src="/season.json"></aif1-arena>` |
+| `/rank/fm/` | `<aif1-arena view="rank" src="/season.json"></aif1-arena>` |
+| `/rank/fm/bot.html#me` 或 `#车队ID` | `<aif1-arena view="bot" src="/season.json"></aif1-arena>` |
+| `/rank/fm/m.html#场次ID` | `<aif1-arena view="match" src="/season.json"></aif1-arena>` |
+| `/rank/fm/studio.html` | `<aif1-arena view="studio" src="/season.json"></aif1-arena>`，由站方接入试跑和提交 |
+| `/rank/fm/guide.html` | `<aif1-arena view="guide"></aif1-arena>` |
+| `/ep-fm/` | `<aif1-arena view="episode" src="/season.json"></aif1-arena>` |
 
 站方仍需提供这些路由、注册项目并接入真实数据。公共入口脚本只处理导航，不会创建后端项目、替换登录会话或发起提交。原生顶栏适配依赖本次核对的 DOM 结构，站方改版后需要重新验证选择器。
 
@@ -102,10 +104,10 @@ flowchart TD
 只有在没有 Meow 顶栏的预览页才使用 `data-shell="meow"`。预览沿用同一组导航，头像显示示例队名首字母。写 Bot 可编辑、打开和下载 Python 草稿，提供 `templates.cpp` 后可切换 C++。点击节目网站回到本地节目页，足球、回旋镖和讨论指向公开站点。
 
 ```html
-<script src="/aif1-arena.js" data-view="rank" data-shell="meow" data-router="aif1" data-src="/season.json"></script>
+<script src="/aif1-arena.js" data-view="rank" data-shell="meow" data-router="fm" data-src="/season.json"></script>
 ```
 
-单页入口的地址片段为 `#aif1/episode`、`#aif1/featured`、`#aif1/rank`、`#aif1/bot/me`、`#aif1/bot/车队ID`、`#aif1/races` 和 `#aif1/match/场次ID`。同一份数据传给节目页和总榜，两页分别显示。浏览器前进、后退和刷新均可保留页面位置。每个网页只给一个实例分配该路由前缀。
+单页入口的地址片段为 `#fm/episode`、`#fm/featured`、`#fm/rank`、`#fm/bot/me`、`#fm/bot/车队ID`、`#fm/races` 和 `#fm/match/场次ID`。同一份数据传给节目页和总榜，两页分别显示。浏览器前进、后退和刷新均可保留页面位置。每个网页只给一个实例分配该路由前缀。
 
 **自定义路由**时移除 `data-router`，通过 `links` 覆盖目标。档案和单局读取 `#me`、`#车队ID` 或 `#场次ID`，亦可通过 `item` 明确指定。已用自定义元素的页面可直接给 `panel.data` 赋值。未配置路由和目标链接时，按钮在当前组件内切换，不改宿主 URL。
 
@@ -114,9 +116,9 @@ const panel = document.querySelector('aif1-arena')
 panel.data = {
   ...snapshot,
   links: {
-    episode: '/ep-aif1/', rank: '/rank/aif1/', bot: '/rank/aif1/bot.html',
-    match: '/rank/aif1/m.html', studio: '/rank/aif1/studio.html',
-    guide: '/rank/aif1/guide.html', forum: '/rank/forum/'
+    episode: '/ep-fm/', rank: '/rank/fm/', bot: '/rank/fm/bot.html',
+    match: '/rank/fm/m.html', studio: '/rank/fm/studio.html',
+    guide: '/rank/fm/guide.html', forum: '/rank/forum/'
   }
 }
 ```

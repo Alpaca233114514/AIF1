@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview, project
+from arena_export import export, preview, project, website
 
 
 class ArenaExportTests(unittest.TestCase):
@@ -25,6 +25,17 @@ class ArenaExportTests(unittest.TestCase):
         self.assertNotIn(self.name, preview(data))
         self.assertNotIn("playback", data["events"][0])
         self.assertEqual(data["events"][0]["cars"][0]["team"], self.name)
+
+    def test_legacy_season_title_in_both_exports(self):
+        data = dict(boardLabel="AIF1 · 赛季总榜", events=[], myId="AIF1")
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory) / "site"
+            website(data, site)
+            manifest = json.loads((site / "season.json").read_text("utf8"))
+        self.assertEqual(manifest["boardLabel"], "Formula Meow · 赛季总榜")
+        self.assertEqual(manifest["myId"], "AIF1")
+        self.assertIn("Formula Meow · 赛季总榜", preview(data))
+        self.assertEqual(data["boardLabel"], "AIF1 · 赛季总榜")
 
     def test_track_and_order(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=[self.name],

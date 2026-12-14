@@ -1,4 +1,4 @@
-# AIF1 九站赛道 HD 与 UHD
+# Formula Meow（FM） 九站赛道 HD 与 UHD
 
 ## UHD
 
@@ -56,7 +56,7 @@ GLB 内嵌路面、胎印、围网、观众和环境纹理。动态阴影、天�
 
 ## 独立构建
 
-HD 与 UHD 共用本目录的模型生成器和查看器。构建使用现有 Node 24、Three.js 和 Playwright Core，测试使用本机 Chrome。在 AIF1 根目录运行以下命令。输出选用不存在的新文件名和目录，避免覆盖原有数据。
+HD 与 UHD 共用本目录的模型生成器和查看器。构建使用现有 Node 24、Three.js 和 Playwright Core，测试使用本机 Chrome。在 FM 根目录运行以下命令。输出选用不存在的新文件名和目录，避免覆盖原有数据。
 
 ```powershell
 npm ci --ignore-scripts
