@@ -1,3 +1,4 @@
+import base64
 import gzip
 import json
 import tempfile
@@ -67,7 +68,29 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual(race["pitLane"]["boxes"], [-5])
             self.assertEqual(race["track"], "shanghai")
             self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
-                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN"))
+                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1))
+
+    def test_full_race_signals(self):
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),
+                   names=[self.name], frames=[dict(turn=i, cars=[dict(s=i*6, lap=1, v=60, penalty_s=p,
+                   tyres=dict(life=[.92]*4, temperature=[80]*4), wheel_load=[2000]*4)],
+                   control=dict(flag="YELLOW" if i==1 else "GREEN"), actions=[dict(secret="private")],
+                   telemetry=[dict(throttle=.75, brake=0, secret="private")]) for i,p in enumerate([0,5,0])],
+                   result=dict(self.result, stats=dict(self.result["stats"],
+                               penalties=[dict(turn=1, seat=0, reason="yellow_speed", seconds=5)])))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "race.json.gz"
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            data = export(self.board, self.history, featured=path, packed=True)
+            race = data["featured"]
+            self.assertEqual(race["laps"], 12)
+            self.assertGreater(len(data["layouts"]["shanghai"]["guide"]), 1000)
+            self.assertEqual([m["kind"] for m in race["moments"]], ["control","penalty","control","control"])
+            rows = json.loads(gzip.decompress(base64.b64decode(race["packed"])))
+            self.assertNotIn("private", json.dumps(rows))
+            self.assertEqual(rows["flags"], ["GREEN","YELLOW","GREEN"])
+            self.assertEqual(rows["telemetry"][1][0][:6], [.75,0,None,[2000]*4,[92]*4,[80]*4])
 
 
 if __name__ == "__main__":

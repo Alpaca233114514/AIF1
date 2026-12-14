@@ -218,17 +218,46 @@ try {
     page.setDefaultTimeout(20000)
     await page.goto(pathToFileURL(process.argv[2]).href)
     const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
+    let checks=0
     const checkStage = async () => {
       const canvas = pick('.rk-stage[data-mode="3d"] canvas')
       await canvas.waitFor()
       assert.ok(await canvas.evaluate(el=>el.width>200 && el.getContext('webgl2')!==null))
       const url = page.url()
       const range = pick('.stage input[type=range]')
+      const quality=pick('.rk-watch select')
+      assert.equal(await quality.inputValue(),'uhd')
+      assert.equal(await canvas.getAttribute('data-quality'),'uhd')
+      if (!checks++) {
+        const batches=Number(await canvas.getAttribute('data-batches'))
+        for(const level of ['hd','standard','uhd']){
+          await quality.selectOption(level)
+          assert.equal(await canvas.getAttribute('data-quality'),level)
+          if (level!=='uhd') assert.ok(Number(await canvas.getAttribute('data-batches'))<batches)
+        }
+        await pick('.rk-watch button').nth(2).click()
+        const incident=pick('.rk-stewards [data-kind=penalty]').first()
+        if (await incident.count()) {
+          await incident.click()
+          assert.ok(Number(await range.inputValue())>0)
+        }
+        await pick('.rk-watch button').nth(2).click()
+      }
       await range.fill('30')
+      await visit('遥测')
+      assert.match(await pick('.rk-lap').innerText(),/12 圈/)
+      assert.ok(Number(await pick('.rk-kmh').innerText())>0)
+      assert.match(await pick('.rk-wheels').innerText(),/kN.*°C/)
+      assert.match(await pick('.rk-inputs').innerText(),/%/)
+      await visit('遥测')
       await pick('.stage .legend button').nth(1).click()
       await visit('4×')
       const old = await canvas.elementHandle()
       await visit('2D')
+      await visit('赛车线')
+      assert.equal(await pick('g[aria-label="示范赛车线"]').isVisible(),false)
+      await visit('赛车线')
+      assert.ok(await pick('g[aria-label="示范赛车线"]').isVisible())
       assert.equal(await pick('.rk-stage canvas').isVisible(),false)
       assert.equal(await range.inputValue(),'30')
       await visit('3D')
@@ -314,6 +343,7 @@ try {
     page.setDefaultTimeout(30000)
     await page.goto(origin+'index.html#aif1/rank')
     await pick('#rows tbody').waitFor()
+    assert.ok(!requests.some(p=>p.endsWith('.gz')))
     assert.ok(!requests.some(p=>p.startsWith('/aif1-3d/')))
     await panel.evaluate(el=>{
       el.services = {

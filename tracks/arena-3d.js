@@ -4,8 +4,11 @@ import {MeshoptDecoder} from 'meshopt'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
 import {makeModel} from './model.mjs'
+import {makeModel as circuitModel} from './circuit.mjs'
+import {surface} from './surfaces.mjs'
+import {detail,skyDome} from './detail.js'
 import {pose,chaseView} from './camera.js'
-import {motion,rig,place,pitGhost,releaseCar} from './motion.js'
+import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -13,18 +16,48 @@ async function asset(file,signal) {
   return res.arrayBuffer()
 }
 
-function scenery(batches,palette) {
+function scenery(batches,palette,appearance) {
   const group=new T.Group()
-  for(const [name,b] of batches) {
+  const maps=new Map(),materials=new Map()
+  function material(name) {
+    if(materials.has(name))return materials.get(name)
+    const m=new T.MeshStandardMaterial({name,color:palette[name],side:T.DoubleSide,roughness:.88})
+    if(name==='Lamp')m.emissive.setRGB(1,.94,.72)
+    if(appearance) {
+      const {key,mat}=appearance(name)
+      m.roughness=mat.pbrMetallicRoughness.roughnessFactor
+      m.metalness=mat.pbrMetallicRoughness.metallicFactor
+      m.transparent=mat.alphaMode==='BLEND'
+      m.alphaTest=mat.alphaCutoff||0
+      if(mat.emissiveFactor)m.emissive.fromArray(mat.emissiveFactor)
+      if(key&&!maps.has(key)) {
+        const {data,width,height}=surface(key)
+        const map=new T.DataTexture(data,width,height)
+        map.colorSpace=T.SRGBColorSpace
+        map.wrapS=map.wrapT=T.RepeatWrapping
+        map.generateMipmaps=true
+        map.magFilter=T.LinearFilter
+        map.minFilter=T.LinearMipMapLinearFilter
+        map.needsUpdate=true
+        maps.set(key,map)
+      }
+      m.map=maps.get(key)||null
+    }
+    materials.set(name,m)
+    return m
+  }
+  for(const [cell,b] of batches) {
+    const name=b.key||cell
     if(name==='Checkpoint')continue
     const geo=new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(b.xyz,3))
     geo.setAttribute('normal',new T.Float32BufferAttribute(b.normals,3))
+    if(b.uv?.length)geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2))
+    if(b.min)geo.boundingBox=new T.Box3(b.min,b.max)
     geo.setIndex(b.indices)
-    const mat=new T.MeshStandardMaterial({color:palette[name],side:T.DoubleSide,roughness:.88})
-    if(name==='Lamp')mat.emissive.setRGB(1,.94,.72)
-    const mesh=new T.Mesh(geo,mat)
-    mesh.receiveShadow=true
+    const mesh=new T.Mesh(geo,material(name))
+    mesh.receiveShadow=!mesh.material.transparent
+    mesh.castShadow=!!appearance&&mesh.receiveShadow&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(name)
     group.add(mesh)
   }
   return group
@@ -65,7 +98,7 @@ function disposeScene(scene) {
   }
 }
 
-export async function createViewer({host,trackId,replay,colors,signal,onError},read=asset) {
+export async function createViewer({host,trackId,replay,colors,signal,onError,guide},read=asset) {
   if(!/^[a-z0-9_-]+$/.test(trackId))throw Error('未知赛道')
   const [json,glb]=await Promise.all([read(trackId+'.json',signal),read('chassis.glb',signal)])
   signal.throwIfAborted()
@@ -118,10 +151,34 @@ export async function createViewer({host,trackId,replay,colors,signal,onError},r
     Object.assign(sun.shadow.camera,{near:1,far:350,left:-32,right:32,top:32,bottom:-32})
     sun.shadow.camera.updateProjectionMatrix()
     scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
-    scene.add(makeModel(track,replay.pitLane,true,scenery))
+    web.toneMapping=T.ACESFilmicToneMapping
+    const sky=skyDome(T)
+    const lighting=detail(T,web,scene,sun,sky)
+    lighting.sunlight(pose(track,0))
+    sky.material.uniforms.haze.value.copy(scene.fog.color)
+    scene.add(sky)
+    let model,quality
+    const circuit={t:track,root:scene}
+    function setQuality(level) {
+      if(quality===level)return
+      const uhd=level==='uhd'
+      const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
+        circuitModel(track,replay.pitLane,true,uhd,scenery)
+      if(uhd)lighting.scenery(next)
+      next.traverse(o=>{
+        const m=o.material
+        if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
+      })
+      if(model){scene.remove(model);disposeScene(model)}
+      model=next
+      scene.add(model)
+      quality=canvas.dataset.quality=level
+      sky.visible=level!=='standard'
+      canvas.dataset.batches=model.children.length
+    }
     cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i]))
     scene.add(...cars)
-    const cam=new T.PerspectiveCamera(55,1,.08,2600)
+    const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()
     pivot.position.set(0,3,-10)
     orbit=new OrbitControls(pivot,canvas)
@@ -132,7 +189,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError},r
     orbit.rotateSpeed=.6
     orbit.enabled=false
     let frame,focus=0,mode='chase',visible=false
-    const direction=new T.Vector3(180,380,260).normalize()
+    const direction=sky.material.uniforms.light.value
     // 里程和姿态共用父播放器的两个采样帧。 Share the parent player's interpolation interval.
     function stateAt(index,i,v) {
       const row=replay.frames[index]
@@ -144,7 +201,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError},r
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
-      const scale=Math.min(devicePixelRatio,1.5,Math.sqrt(1800000/(w*h)))
+      const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
+      const scale=Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
       const width=Math.round(w*scale),height=Math.round(h*scale)
       if(canvas.width!==width||canvas.height!==height) {
         web.setSize(width,height,false)
@@ -178,6 +236,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError},r
       }
       cam.position.copy(eye)
       cam.lookAt(look)
+      sky.position.copy(eye)
+      if(quality==='uhd')lighting.visibility(model,cam,mode!=='air')
       sun.position.copy(target.p).addScaledVector(direction,150)
       sun.target.position.copy(target.p)
       web.render(scene,cam)
@@ -188,7 +248,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError},r
     observer.observe(host)
     host.append(canvas)
     return {
-      render(next,seat,camera) {
+      render(next,seat,camera,level='uhd',line=true) {
+        setQuality(level)
+        showGuide(circuit,pose,guide,line)
         frame=next
         focus=seat
         mode=camera

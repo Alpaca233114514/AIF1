@@ -9,6 +9,7 @@ import re
 ROOT = Path(__file__).resolve().parent
 THREE = ROOT.parent / "node_modules" / "three"
 EXAMPLES = THREE / "examples/jsm"
+HD = ROOT.parent / "circuit-hd"
 MODULES = {
     "three.core.min.js": THREE / "build/three.core.min.js",
     "three.js": THREE / "build/three.module.min.js",
@@ -19,6 +20,11 @@ MODULES = {
     "room.js": EXAMPLES / "environments/RoomEnvironment.js",
     "guardrails.mjs": ROOT / "guardrails.mjs",
     "model.mjs": ROOT / "model.mjs",
+    "png.mjs": ROOT / "arena-texture.js",
+    "surfaces.mjs": HD / "surfaces.mjs",
+    "city.mjs": HD / "baku/city.mjs",
+    "circuit.mjs": HD / "model.mjs",
+    "detail.js": HD / "detail.js",
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
     "arena-3d.js": ROOT / "arena-3d.js",
@@ -28,6 +34,8 @@ MODULES = {
 def sources():
     aliases = {n[:-3]: "./" + n for n in ("three.js", "loader.js", "meshopt.js", "orbit.js", "room.js")}
     aliases["../utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
+    aliases["../tracks/guardrails.mjs"] = "./guardrails.mjs"
+    aliases["./baku/city.mjs"] = "./city.mjs"
 
     def rewrite(match):
         name = match[2]

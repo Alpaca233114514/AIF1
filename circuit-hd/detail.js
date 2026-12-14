@@ -171,3 +171,37 @@ export function detail(T,web,scene,sun,sky){
   }
   return {align,car,scenery,samples,sunlight,shadow,bindShadows,visibility}
 }
+
+export function skyDome(T){
+  const V=T.Vector3
+  const sky=new T.Mesh(new T.SphereGeometry(6500,40,20),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,uniforms:{light:{value:new V()},haze:{value:new T.Color()}},
+    vertexShader:`varying vec3 ray;
+      void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec3 ray;
+    uniform vec3 light,haze;
+    float hash(vec2 p){
+      vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float noise(vec2 p){
+      vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+    }
+    void main(){
+      vec3 r=normalize(ray);
+      float y=max(r.y,0.);
+      vec3 col=mix(haze,vec3(.055,.29,.67),1.-exp(-y*4.8));
+      vec2 p=3.1*r.xz/(y+.09);
+      float cloud=.5*noise(p)+.28*noise(p*2.05)+.15*noise(p*4.1)+.07*noise(p*8.3);
+      col=mix(col,vec3(.99,.97,.95),smoothstep(.48,.76,cloud)*smoothstep(.008,.16,y)*.84);
+      float glow=max(dot(r,light),0.);
+      col+=vec3(1.,.8,.47)*(.52*pow(glow,12.)+1.4*pow(glow,480.));
+      gl_FragColor=vec4(col,1.);
+      #include <colorspace_fragment>
+    }`
+  }))
+  sky.renderOrder=-100
+  return sky
+}

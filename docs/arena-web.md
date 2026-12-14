@@ -145,7 +145,23 @@ panel.data = {
 
 点击车手名切换焦点，3D 支持跟车、环绕、航拍。环绕视角可拖动旋转、滚轮缩放、双击复位。点击剧场放大原舞台，按 Esc 或点击收起还原，不打开新页。画面切换、剧场和关键时刻共用相同的进度、倍速与播放状态。
 
+3D 首次使用 UHD，可切换 HD 和标准。高清两档共用高清赛道的建模与纹理生成代码，UHD 增加分区细节、高清路面、远景剔除及材质处理。按容器大小与设备像素比渲染，UHD 像素预算上限为 3840 × 2160。浏览器记住画质和赛车线选择。
+
+绿色、黄色和红色赛车线对应 Vector 单车示范圈的加速、收油和制动。跟车时显示速度、名次、圈数、旗语和未执行的罚时。遥测面板展示实际踏板、制动力、能量、走线、转向、轮胎、四轮载荷及圈速。裁判列表按时间列出旗语、判罚和进站执行罚时的记录。点击带有车手的判罚会定位并跟车，最终成绩使用裁判结算后的时间。
+
 站方试跑回调需返回对应场次的 `event.playback` 与 `layout`。字段由 `arena_export.project` 产生，`track` 使用天梯目录中的赛道 ID，`frames` 每行为秒数与按发车顺序排列的累计里程。`poses[帧][车手]` 按 `poseKeys` 提供横向位置、速度、转向、进站状态等。`pitLane` 和 `designs` 为可选渲染参数。旧数据缺少姿态时仅能根据里程估算中心线上的运动。三维赛车按席位着色，不依赖私有角色贴图。
+
+### 本机试跑
+
+在完整演示包中运行 `AIF1-Arena.cmd`，或在仓库根目录执行以下命令。需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++，内置对手也有 C++ 车手。双击离线 HTML 只播放存档。
+
+```powershell
+python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
+```
+
+本地服务仅绑定 127.0.0.1，默认端口 8766。试跑为演示车队 apex-reserve 新建临时账本，执行准入、单车排位、按排位结果发车、12 圈比赛及动作复算。种子控制对手抽取，赛道决定原裁判使用的赛道编号。试跑不计入已导出的排行榜。Ctrl+C 停止。
+
+此服务**没有不可信程序沙箱**，只用于自己的电脑。默认仅运行内置车手和启动时 `--trust 路径` 指定的源码快照。启动器开启 `--review`，修改后的草稿须在本机终端按提示检查临时文件并输入 `RUN` 才会执行。不要运行陌生代码，不要将服务公开部署。站方使用自己的隔离执行环境与下方服务接口。
 
 ### 站方服务
 
@@ -176,11 +192,14 @@ panel.data = {
 ```powershell
 ./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
 ./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
-python -X utf8 tracks/arena_assets.py dist/aif1-3d
-python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --out season.json --preview AIF1-Arena-local.html
+python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --site dist/meow-judge11 --preview AIF1-Arena-local.html
+python -X utf8 tracks/test_arena_export.py
+python -X utf8 tracks/test_arena_local.py
 node tracks/test-arena.mjs
 ```
 
 [导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
 
-部署与离线打包需要仓库已锁定的 Three.js 依赖。离线 HTML 内嵌模块和模型，打开时无需联网。2D 按累计里程在中心线上插值，3D 使用原观赛器的赛道几何、姿态与镜头算法。关键时刻由领先变化、进站次数和退赛标志提取。仅含动作的 12 圈记录通过现有 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。[f1-circuits](https://github.com/bacinger/f1-circuits)、赛车底盘及渲染依赖的许可见资源目录的 `CREDITS.txt` 和离线 HTML 内嵌署名。
+`--site` 生成网页、组件、三维资源和独立的 `race-N.gz`，只在打开对应的比赛时读取帧。请将压缩文件作为二进制文件原样提供，不要再添加 Content-Encoding。示例站点按页面同目录解析归档名。使用 `--out season.json` 可得到包含全部压缩帧的单个数据文件，适合嵌入其他路径的页面。部署与离线打包需要仓库已锁定的 Three.js 依赖。
+
+离线 HTML 内嵌模块和模型，打开时无需联网。2D 按累计里程和横向偏移插值，3D 使用原观赛器的赛道几何、姿态与镜头算法。仅含动作的 12 圈记录和稀疏采样的大奖赛通过 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。[f1-circuits](https://github.com/bacinger/f1-circuits)、赛车底盘及渲染依赖的许可见资源目录的 `CREDITS.txt` 和离线 HTML 内嵌署名。

@@ -37,7 +37,7 @@ const textures={
 }
 const large=new Set(['Guardrail','RailWeb','RailPost','Steel','White','Red','Timber','Canopy','Frond','Glass',
   'DarkGlass','Skyline','Roof','Trim','Stone','Cloud','Sand','OchreWall','Panel','Shale','Mesh','Reflector'])
-function writer(uhd){
+function writer(uhd,buildScene){
   const batches=new Map()
   function quad(key,a,b,c,d,uv){
     // 分区后相机和阴影分别剔除不可见几何。 Both cameras can cull independent spatial batches.
@@ -58,7 +58,24 @@ function writer(uhd){
     }
     m.indices.push(k,k+1,k+2,k,k+2,k+3)
   }
+  function appearance(name){
+    const baseColorFactor=[...new Color(colors[name]).toArray(),1]
+    const mat={name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor,metallicFactor:0,roughnessFactor:.88}}
+    if(name==='Guardrail')Object.assign(mat.pbrMetallicRoughness,{metallicFactor:.42,roughnessFactor:.39})
+    if(name==='Lamp')mat.emissiveFactor=[1,.94,.72]
+    const pbr=mat.pbrMetallicRoughness
+    if(['Glass','DarkGlass','Water'].includes(name)){pbr.roughnessFactor=.22;pbr.metallicFactor=.44}
+    if(['Alloy','Rib','Steel','Trim'].includes(name)){pbr.roughnessFactor=.38;pbr.metallicFactor=.57}
+    if(name==='Signal')mat.emissiveFactor=[.86,.018,.005]
+    if(name==='ShadowLine'||name==='Mesh')mat.alphaMode='BLEND'
+    if(name==='Canopy'||name==='Frond')Object.assign(mat,{alphaMode:'MASK',alphaCutoff:.39})
+    if(uhd&&['Glass','DarkGlass'].includes(name))Object.assign(pbr,{roughnessFactor:.17,metallicFactor:.58})
+    if(uhd&&name==='Asphalt')pbr.roughnessFactor=.76
+    const key=textures[name] && ((uhd&&({Asphalt:'tarmac',Audience:'spectators'})[name])||textures[name][0])
+    return {mat,key}
+  }
   function finish(track){
+    if(buildScene)return buildScene(batches,colors,appearance)
     const doc={asset:{version:'2.0',generator:'AIF1 Circuit HD',copyright:'Layout derived from Tomislav Bacinger (MIT), see source/LICENSE.md'},
       scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],buffers:[],bufferViews:[],accessors:[],
       extras:{id:track.id,length:track.length,sectors:track.sectors,checkpoints:track.checkpoints,axes:track.axes,estimates:track.estimates}}
@@ -87,20 +104,9 @@ function writer(uhd){
     }
     function material(name){
       if(materials.has(name))return materials.get(name)
-      const baseColorFactor=[...new Color(colors[name]).toArray(),1]
-      const mat={name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor,metallicFactor:0,roughnessFactor:.88}}
-      if(name==='Guardrail')Object.assign(mat.pbrMetallicRoughness,{metallicFactor:.42,roughnessFactor:.39})
-      if(name==='Lamp')mat.emissiveFactor=[1,.94,.72]
-      const pbr=mat.pbrMetallicRoughness
-      if(['Glass','DarkGlass','Water'].includes(name)){pbr.roughnessFactor=.22;pbr.metallicFactor=.44}
-      if(['Alloy','Rib','Steel','Trim'].includes(name)){pbr.roughnessFactor=.38;pbr.metallicFactor=.57}
-      if(name==='Signal')mat.emissiveFactor=[.86,.018,.005]
-      if(name==='ShadowLine'||name==='Mesh')mat.alphaMode='BLEND'
-      if(name==='Canopy'||name==='Frond')Object.assign(mat,{alphaMode:'MASK',alphaCutoff:.39})
-      if(uhd&&['Glass','DarkGlass'].includes(name))Object.assign(pbr,{roughnessFactor:.17,metallicFactor:.58})
-      if(uhd&&name==='Asphalt')pbr.roughnessFactor=.76
-      if(textures[name]){
-        const key=(uhd&&({Asphalt:'tarmac',Audience:'spectators'})[name])||textures[name][0]
+      const {mat,key}=appearance(name)
+      if(key){
+        const pbr=mat.pbrMetallicRoughness
         if(!images.has(key)){
           const png=surface(key),pad=Buffer.alloc((4-png.length%4)%4)
           const index=doc.images.length
@@ -132,8 +138,8 @@ function writer(uhd){
   }
   return {quad,finish}
 }
-export function makeModel(track,pit=null,rails=true,uhd=false){
-  const {quad,finish}=writer(uhd)
+export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
+  const {quad,finish}=writer(uhd,buildScene)
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
