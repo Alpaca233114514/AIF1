@@ -193,6 +193,8 @@ python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
 
 站点需更新整个 `aif1-3d/` 目录和主脚本。默认使用条纹与车号。制作本地预览可在 `arena_export.py` 命令中加 `--livery-art 目录`，目录中只放要打包的 `<车衣键>.webp` 侧箱图。站点按需加载图片，单文件预览内嵌图片。角色图的来源及发布限制见[车库说明](garage.md)。
 
+有完整气动参数时，可切换到「气动模拟」试调车速、两翼攻角和离地间隙。页面按 [Machine.forces](../tracks/constructor.py) 和 [physics.aero](../tracks/physics.py) 的平路工况计算，假定无损伤、无尾流、未启用直道减阻。差值始终与同车速下的原设定比较。等效气动中心距前轴的距离为轴距乘以后轴下压力占比。重心高度采用[悬挂模型](../tracks/suspension.py)，静态前后配重固定为 48∶52。试调只在当前页面生效，不写回设计或比赛记录。
+
 ### 导出与本地验证
 
 在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。

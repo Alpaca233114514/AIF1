@@ -32,6 +32,7 @@ MODULES = {
     "arena-3d.js": ROOT / "arena-3d.js",
 }
 GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "liveries.js",
+          "arena-aero.js": ROOT / "arena-aero.js",
           "arena-garage.js": ROOT / "arena-garage.js"}
 
 

@@ -1,5 +1,6 @@
 import {teams} from './liveries.js'
 import {art} from './art.js'
+import {addAero} from './arena-aero.js'
 
 const keys = Object.keys(teams).sort((a,b)=>teams[a].no-teams[b].no)
 const choices = new Map()
@@ -262,4 +263,5 @@ export function drawGarage(slot,{id,version,design,link,livery:key}) {
   }
   select.onchange = ()=>save(select.value)
   choose(livery(id,key,true).key)
+  addAero(slot,design)
 }
