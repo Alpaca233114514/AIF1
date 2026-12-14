@@ -244,6 +244,7 @@ def website(data, folder, art=None):
     from arena_assets import build
     folder.mkdir(exist_ok=False, parents=True)
     build(folder / "aif1-3d", art)
+    (folder / "LICENSE.txt").write_bytes((ROOT.parent / "LICENSE").read_bytes())
     manifest = dict(public_titles(data), events=[dict(e) for e in data["events"]])
     for n, entry in enumerate([*manifest["events"], manifest]):
         key = "featured" if entry is manifest else "playback"

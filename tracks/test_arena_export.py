@@ -31,6 +31,9 @@ class ArenaExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             site = Path(directory) / "site"
             website(data, site)
+            self.assertTrue((site / "LICENSE.txt").is_file())
+            self.assertTrue((site / "aif1-3d/fuhd.js").is_file())
+            self.assertFalse(list(site.rglob("*.webp")))
             manifest = json.loads((site / "season.json").read_text("utf8"))
         self.assertEqual(manifest["boardLabel"], "Formula Meow · 赛季总榜")
         self.assertEqual(manifest["myId"], "AIF1")

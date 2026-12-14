@@ -109,7 +109,7 @@ go build -trimpath ./cmd/aif1
 
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
-本地独立构建可指定新文件名，已有同名文件会保留。默认构建[九站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。
+本地独立构建可指定新文件名，已有同名文件会保留。默认构建[九站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。用 `npm run build:race -- --fuhd` 构建[九站 FUHD](circuit-hd/README.md#fuhd)，双击 `AIF1-FUHD.html` 默认进入流畅模式。准备静态服务器时使用[分场次站点包](docs/arena-web.md#静态回放站点)。
 
 ```powershell
 npm run build:race -- --output AIF1-Vector.html
