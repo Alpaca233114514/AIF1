@@ -6,11 +6,11 @@ from pathlib import Path
 import re
 import sqlite3
 
-from constructor import Machine, FIELDS
+from constructor import Machine, FIELDS, normalize
 from game import Game, IDS, ROOT, DT, carry_over, CIRCUITS, DESIGN_RULES, FIRST_SEASON
 
 DB = ROOT / "runs" / "constructors.sqlite3"
-PRESETS = [json.loads((ROOT/"designs"/(name+".json")).read_text("utf-8"))
+PRESETS = [normalize(json.loads((ROOT/"designs"/(name+".json")).read_text("utf-8")))
            for name in ("astra", "swift", "apex")]
 
 
@@ -23,7 +23,7 @@ def trial(design, track, reserve=0, carry=None):
         safe = min(sqrt((v*.98)**2+54*max(0, k*obs["stride"]-15))
                    for k,v in enumerate(obs["limits"]))
         m = game.machines[0]
-        push = (c["energy_kj"]-min(c["energy_kj"], m.motor*m.deploy*DT) >= reserve
+        push = (c["energy_kj"]-min(c["energy_kj"], m.draw*DT) >= reserve
                 and c["v"] < 65 and safe > c["v"]+12)
         game.step({0: dict(v=min(96, safe), left=0., boost=int(push))})
         peak = max(peak, c["v"])

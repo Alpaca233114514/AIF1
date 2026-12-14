@@ -2,7 +2,9 @@
 from math import radians, sin, sqrt
 from pathlib import Path
 import json
-from steering import FRONT
+from steering import FRONT, Geometry, WHEELBASE
+from suspension import CG
+from dynamics import battery_draw
 
 # 名称、单位、下限、上限、步长、基准、免费调校。 Label, unit, range, step, default, setup.
 FIELDS = {
@@ -15,11 +17,15 @@ FIELDS = {
         "chord": ("翼弦长度", "m", .26, .48, .01, .36, False),
         "angle": ("攻角", "°", 0, 40, 1, 24, True)},
     "floor": {
+        "load_pct": ("底板负荷", "%", 85, 115, 1, 100, True),
+        "cp_offset_mm": ("底板气动中心偏移", "mm", -200, 200, 5, 0, True),
         "channel_depth": ("通道深度", "m", .04, .12, .001, .08, False),
         "diffuser_angle": ("扩散器角度", "°", 4, 16, 1, 10, False)},
     "suspension": {
         "stiffness": ("弹簧刚度", "N/mm", 35, 95, 1, 65, True),
         "ride_height": ("离地间隙", "m", .03, .075, .001, .04, True),
+        "front_weight": ("前轴静态配重", "%", 44, 52, .5, 48, True),
+        "cg_offset_mm": ("重心高度微调", "mm", -40, 40, 1, 0, True),
         "damping": ("阻尼比", "", .3, .9, .01, .6, True)},
     "power_unit": {
         "power_kw": ("峰值功率", "kW", 600, 800, 5, 750, False),
@@ -70,28 +76,41 @@ def wing(w):
 
 
 class Machine:
-    def __init__(self, raw, legacy=False):
+    def __init__(self, raw, legacy=False, *, adjustable=True):
         self.legacy = legacy
         d = self.design = normalize(raw)
         front, fl, fd = wing(d["front_wing"])
         rear, rl, rd = wing(d["rear_wing"])
         floor, s, p, c = (d[k] for k in ("floor", "suspension", "power_unit", "cooling"))
+        self.adjustable = adjustable and not legacy
+        self.geometry = Geometry(s["front_weight"]/100)
+        self.cg_height = CG+s["ride_height"]-.04+s["cg_offset_mm"]/1000
+        self.floor_shift = floor["cp_offset_mm"]/(1000*WHEELBASE)
+        loading = floor["load_pct"]/100
+        if not self.adjustable:
+            # 旧版回放严格比对设计头。 Preserve the original replay header shape.
+            for part,key in (("suspension","front_weight"),("suspension","cg_offset_mm"),
+                             ("floor","cp_offset_mm"),("floor","load_pct")):
+                if d[part].pop(key) != FIELDS[part][key][5]:
+                    raise ValueError("旧版物理不支持重心和气动中心调校")
         depth, ramp = floor["channel_depth"]/.08, floor["diffuser_angle"]/10
         duct, core = c["intake_area"]/.12, c["core_depth"]/.055
         self.power = p["power_kw"]
         self.motor = p["boost_kw"]
         self.deploy = p["deploy"]/100
+        normal = self.motor*self.deploy
+        self.draw = battery_draw(normal) if self.adjustable else normal
         self.mass = max(800., 762 + 12*(front+rear) + 6*depth + .065*(self.power-600)
                         + .05*self.motor + 14*duct*core)
         self.width = max(1.881, d["front_wing"]["width"])
         self.length = 5.394
-        self.drag = .76+fd+rd+.135*duct+.04*core+.055*depth*ramp
+        self.drag = .76+fd+rd+.135*duct+.04*core+.055*depth*ramp*loading**2
         self.cool = .019*duct**.85*core**.55
         # 前后轴负载不均会限制可用抓地。 Axle imbalance limits usable aero grip.
         self.aero_bias = fl-.51*(fl+rl)
         self.balance = abs(self.aero_bias)
         self.wings = fl+rl-1.3*self.balance
-        self.floor = 1.8*depth*(.45+.55*ramp)
+        self.floor = 1.8*depth*(.45+.55*ramp)*loading
         self.sensitivity = depth*ramp
         self.gap = s["ride_height"]*1000
         self.spring = (s["stiffness"]-65)/30
@@ -117,6 +136,12 @@ class Machine:
             loss = (clearance-optimum)*self.sensitivity/(13 if clearance < optimum else 24)
         return self.wings+self.floor/(1+loss**2)
 
+    def front_load(self, down, q):
+        # 气动作用点固定在车身坐标内，移动配重不会移动翼面。
+        # Offset only the floor moment, independently of the mass distribution.
+        floor_load = down-q*self.wings
+        return max(0., min(down, FRONT*down+q*self.aero_bias-self.floor_shift*floor_load))
+
     def grip(self, bump):
         return 2.08*(1-.035*self.spring**2-.025*self.damper**2
                      -.09*bump*(1+.65*self.spring+.3*self.damper)-.035*self.balance)
@@ -134,7 +159,12 @@ class Machine:
                 v = (lo+hi)/2
                 area = self.aero(bump,v)
                 if axles:
-                    area = max(0.,min(area+self.aero_bias/FRONT, area-self.aero_bias/(1-FRONT)))
+                    if self.floor_shift or self.geometry.front != FRONT:
+                        front = self.front_load(area,1.)
+                        share = self.geometry.front
+                        area = min(front/share,(area-front)/(1-share))
+                    else:
+                        area = max(0.,min(area+self.aero_bias/FRONT, area-self.aero_bias/(1-FRONT)))
                 if v*v*abs(curvature) <= grip*(9.81+.6*v*v*area/self.mass):
                     lo = v
                 else:
@@ -178,5 +208,7 @@ class Machine:
         scales = [(190,350),(100,160),(90,120),(150,350),(2.25,.85),(165,65)]
         scores = [max(0,min(100,round((x-lo)/(hi-lo)*100))) for x,(lo,hi) in zip(values,scales)]
         return dict(mass=round(self.mass,1), width=self.width, length=self.length, power=self.power,
+                    cg_mm=round(1000*self.geometry.a), cg_height_mm=round(1000*self.cg_height),
+                    cp_mm=round(1000*WHEELBASE*(1-self.front_load(load,.6*(200/3.6)**2)/load)),
                     drag=round(drag), downforce=round(load), cost=self.cost, costs=self.costs,
                     values=[round(x,2) for x in values], scores=scores)

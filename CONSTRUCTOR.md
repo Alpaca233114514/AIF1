@@ -29,7 +29,7 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 
 | 命令 | 输入和结果 | 资源变化 |
 |---|---|---|
-| schema | 16 个字段的上下限、步长、单位和免费调校标志 setup，另有赛道顺序和性能卡指标顺序 | 无 |
+| schema | 20 个字段的上下限、步长、单位和免费调校标志 setup，另有赛道顺序和性能卡指标顺序 | 无 |
 | status | revision、phase、budget、tests、upgrades、registered、locked、last | 无 |
 | edit | 输出可提交的纯设计 JSON。适合管道或保存到新文件 | 无 |
 | preview | design、card、quote 与当前 state。quote.price 是按当前登记设计计算的费用 | 无 |
@@ -48,7 +48,9 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 
 ## 造车约束和物理模型
 
-每队一亿虚拟资金、季前 100 次测试、上海 → 摩纳哥 → 巴塞罗那 → 迈阿密各 20 次、3 次重大升级。结构成本由翼面面积、底板几何复杂度、动力与散热规格推导。整车首次制造另含 1500 万统一底盘和基础件。翼角、悬挂刚度、离地间隙、阻尼比、增压释放比例共六项可免费调校。更换整件按新件计价，不折抵旧件。
+每队一亿虚拟资金、季前 100 次测试、上海 → 摩纳哥 → 巴塞罗那 → 迈阿密各 20 次、3 次重大升级。结构成本由翼面面积、底板几何复杂度、动力与散热规格推导。整车首次制造另含 1500 万统一底盘和基础件。前后翼角、悬挂刚度、离地间隙、阻尼比、增压释放比例、前轴配重、重心高度微调、底板负荷和底板气动中心偏移共十项可免费调校。更换整件按新件计价，不折抵旧件。
+
+grip-13 可用 `aif1 edit --set suspension.front_weight=49 --set suspension.cg_offset_mm=-15 --set floor.cp_offset_mm=-80 --set floor.load_pct=106` 生成设计。字段范围、气流和电量模型见[选手协议](tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。重心和气动中心都从前轴向后量，性能卡给出 `cg_mm`、`cg_height_mm` 和 200 km/h 时的 `cp_mm`。调校不会改写已封存的分站设计。
 
 统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 AIF1 游戏规则。
 

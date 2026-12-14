@@ -139,8 +139,8 @@ function annotations(design) {
     ['动力单元',value('power_unit','power_kw',' kW'),'峰值功率',657,169,704],
     ['尾翼攻角',...wing('rear_wing'),1028,149,978],
     ['前翼攻角',...wing('front_wing'),107,310,154],
-    ['离地间隙',mm('suspension','ride_height'),'静态车高',426,326,375],
-    ['底板通道',mm('floor','channel_depth'),'通道深度 · 扩散器 '+value('floor','diffuser_angle','°'),606,319,679],
+    ['离地间隙',mm('suspension','ride_height'),'前配重 '+(Number(design?.suspension?.front_weight??48))+'% · 重心 '+Math.round(250+1000*(design?.suspension?.ride_height??.04)+Number(design?.suspension?.cg_offset_mm??0))+' mm',426,326,375],
+    ['底板通道',mm('floor','channel_depth'),'扩散器 '+value('floor','diffuser_angle','°')+' · 负荷 '+Number(design?.floor?.load_pct??100)+'% · '+Number(design?.floor?.cp_offset_mm??0)+' mm',606,319,679],
     ['增压电机',value('power_unit','boost_kw',' kW'),'增压释放 '+value('power_unit','deploy','%'),787,282,860]
   ]
 }
@@ -207,8 +207,7 @@ const style = `
 }
 `
 
-export function drawGarage(slot,{id,version,design,link,livery:key}) {
-  const data = annotations(design)
+export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSetup}) {
   slot.className = ''
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
@@ -217,10 +216,9 @@ export function drawGarage(slot,{id,version,design,link,livery:key}) {
         <defs><marker id="arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8" markerHeight="7" orient="auto">
           <path d="M0 0L12 5L0 10L3 5Z" fill="var(--accent)" stroke="var(--paper)" stroke-width=".6"/></marker></defs>
         <g class="car-body"></g>
-        ${data.map(leader).join('')}
+        <g class="leaders"></g>
       </svg>
-      <div class="part-list">${data.map(([title,value,details],i)=>
-        `<div><strong>${i+1}</strong>${title}<b>${value}</b><span>${details}</span></div>`).join('')}</div>
+      <div class="part-list"></div>
     </div>
     <div class="garage-tools"><strong>官方车衣</strong><select aria-label="选择官方车衣"></select>
       <div class="swatches" role="group" aria-label="车衣配色"></div></div>`
@@ -231,7 +229,14 @@ export function drawGarage(slot,{id,version,design,link,livery:key}) {
   const select = slot.querySelector('select')
   const swatches = slot.querySelector('.swatches')
   const body = slot.querySelector('.car-body')
-  slot.querySelector('svg').setAttribute('aria-label','F1 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
+  function specs(car) {
+    const data = annotations(car)
+    slot.querySelector('.leaders').innerHTML=data.map(leader).join('')
+    slot.querySelector('.part-list').innerHTML=data.map(([title,value,details],i)=>
+      `<div><strong>${i+1}</strong>${title}<b>${value}</b><span>${details}</span></div>`).join('')
+    slot.querySelector('svg').setAttribute('aria-label','F1 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
+  }
+  specs(design)
   function colors(el,t) {
     for (const part of ['base','dark','flash','line','ink']) el.style.setProperty('--'+part,t[part])
   }
@@ -263,5 +268,5 @@ export function drawGarage(slot,{id,version,design,link,livery:key}) {
   }
   select.onchange = ()=>save(select.value)
   choose(livery(id,key,true).key)
-  addAero(slot,design)
+  addAero(slot,design,{saved,saveSetup,specs})
 }

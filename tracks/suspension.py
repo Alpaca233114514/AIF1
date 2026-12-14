@@ -1,6 +1,6 @@
 """Four sprung corners. Wheel order FL, FR, RL, RR. SI except exported stroke."""
 from math import sqrt
-from steering import A, B, FRONT, WHEELBASE
+from steering import STANDARD, WHEELBASE
 
 TRACK = 1.62
 CG = .29
@@ -10,11 +10,13 @@ class Suspension:
     def __init__(self, car, machine=None):
         self.mass = machine.mass if machine else 800.
         setup = machine.design["suspension"] if machine else {}
-        self.height = CG+setup.get("ride_height",.04)-.04
+        self.geometry = machine.geometry if machine else STANDARD
+        front = self.geometry.front
+        self.height = machine.cg_height if machine else CG
         self.pitch_height = self.height
         self.k = 3000.*setup.get("stiffness",65.)
         damping = setup.get("damping",.6)
-        self.sprung = [self.mass*f*.5 for f in (FRONT,FRONT,1-FRONT,1-FRONT)]
+        self.sprung = [self.mass*f*.5 for f in (front,front,1-front,1-front)]
         self.d = [2*damping*sqrt(self.k*m) for m in self.sprung]
         self.reset(car)
 
@@ -62,10 +64,10 @@ class Suspension:
                  wheel_grip=[round(x,2) for x in self.limits])
 
 
-def road_height(game,s,left):
+def road_height(game,s,left,geometry=STANDARD):
     # 前后轮沿各自里程采样路肩。 Sample the kerb separately under each contact patch.
     heights = []
-    for axle in (s+A,s-B):
+    for axle in (s+geometry.a,s-geometry.b):
         p = game.index(axle)
         edge = game.rows[p][7]
         width = game.bounds[p]-edge+1.1

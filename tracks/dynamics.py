@@ -52,6 +52,16 @@ def brake_limit(v):
     return min(46., 20.+.0045*v*v)
 
 
+def battery_draw(kw):
+    # 大功率放电的额外损耗。 Extra losses only above the standard 100 kW.
+    return kw*(1+.0025*max(0.,kw-100.))
+
+
+def motor_limit(budget):
+    # 反解放电曲线，最后一个子步也不能透支。 Invert the curve for a nearly empty pack.
+    return budget if budget<=100. else 2*budget/(.75+sqrt(.5625+.01*budget))
+
+
 def power_limit(v, mass, down, base_kw, deployment, derate, tyre):
     kw = (base_kw+deployment)*(1-derate)
     traction = (.89+kw/1800+deployment/1000)*(9.81+.42*down/mass)
@@ -74,12 +84,22 @@ def brake_capacity(game, i):
     return min(46.,mu*(9.81+load*(1-.65*c["aero_damage"])))
 
 
+def wake_strength(gap, offset, speed):
+    # 车心相距一车长才形成完整尾流。 Fade the wake for overlapping cars and low speeds.
+    alignment = max(0., 1-abs(offset)/2.8)
+    strength = alignment*min(1.,abs(gap)/5.394)*(min(speed,40.)/40.)**2
+    if gap > 0:
+        return strength*clamp((55-gap)/42,0.,1.), 0.
+    return 0., strength*clamp((18+gap)/12,0.,1.)
+
+
 def control(game, i, previous, active, target, request, yellow, state=None):
     c = game.cars[i] if state is None else state
     v = c["v"]
     p = game.index(c["s"])
     straight = not yellow and v >= 34 and game.straights[p] and target >= v-.1
-    draft = 0.
+    draft = relief = 0.
+    wake = getattr(game,"aero_energy",False)
     close = False
     if not yellow:
         for j in active:
@@ -89,18 +109,24 @@ def control(game, i, previous, active, target, request, yellow, state=None):
             gap = other["s"]-c["s"]
             if game.multi:
                 gap %= game.length
+            if wake:
+                signed = gap-game.length if game.multi and gap>game.length/2 else gap
+                if -18 < signed < 55:
+                    tow, push = wake_strength(signed,c["left"]-other["left"],min(v,other["v"]))
+                    draft, relief = max(draft,tow),max(relief,push)
             if gap <= 0 or gap > 100:
                 continue
             if gap <= v and other["v"] > 20 and other["s"] > c["s"]:
                 close = True
-            alignment = max(0., 1-abs(c["left"]-other["left"])/2.8)
-            draft = max(draft, alignment*clamp((55-gap)/42, 0., 1.))
+            if not wake:
+                alignment = max(0., 1-abs(c["left"]-other["left"])/2.8)
+                draft = max(draft, alignment*clamp((55-gap)/42, 0., 1.))
     # 出弯追近后保留短暂窗口，允许抽头。 Latch eligibility for the pull-out.
     ticks = max(0,c["attack_ticks"]-1) if straight else 0
     if straight and close:
         ticks = 15
     c.update(straight=straight, attack_ticks=ticks)
-    return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0)
+    return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0), relief
 
 
 def settle(c, old, distance, k, dt):

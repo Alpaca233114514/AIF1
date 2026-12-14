@@ -36,7 +36,7 @@ def equipment(entry,track):
 
 def ticket(entry,track):
     d = equipment(entry,track)
-    setup = [float(d[p][k]) for p,group in FIELDS.items() for k,spec in group.items() if spec[-1]]
+    setup = [float(d[p].get(k,spec[5])) for p,group in FIELDS.items() for k,spec in group.items() if spec[-1]]
     return dump([entry["version"],*setup])
 
 

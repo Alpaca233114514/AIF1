@@ -13,7 +13,7 @@ CAR = ("team version car grid place status qualifying finish adjusted_time penal
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s race_flag blue_for "
-        "vsc_delta energy_kj deployment_kw regen_kw overtake").split()
+        "vsc_delta energy_kj deployment_kw regen_kw overtake aero_front aero_rear").split()
 RULINGS = dict(rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
@@ -42,7 +42,7 @@ def telemetry(car, trace):
     return [trace.get("throttle"), trace.get("brake"), trace.get("brake_n"),
             [round(x) for x in car.get("wheel_load", [])], values("life", 100), values("temperature", 1),
             [r for r in trace.get("reasons", []) if r in RULINGS or r in ("slip", "traction_recovery", "pit_brake")],
-            bool(trace.get("kerb"))]
+            bool(trace.get("kerb")), trace.get("drag_n"), trace.get("draft"), trace.get("relief"), trace.get("motor_kw")]
 
 
 def select(obj, keys):
@@ -163,7 +163,7 @@ def project(replay, track, names, layouts):
         output["telemetry"] = traces
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 13)}:
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 14)}:
         from constructor import FIELDS
         output["designs"] = [
             dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})
