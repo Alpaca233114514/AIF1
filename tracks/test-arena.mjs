@@ -304,10 +304,13 @@ try {
       assert.equal(await canvas.getAttribute('data-quality'),'uhd')
       if (!checks++) {
         const batches=Number(await canvas.getAttribute('data-batches'))
-        for(const level of ['hd','standard','uhd']){
+        for(const level of ['fuhd','hd','standard','fuhd','uhd']){
           await quality.selectOption(level)
           assert.equal(await canvas.getAttribute('data-quality'),level)
-          if (level!=='uhd') assert.ok(Number(await canvas.getAttribute('data-batches'))<batches)
+          const count=Number(await canvas.getAttribute('data-batches'))
+          if (level==='fuhd')assert.ok(count>batches)
+          else if (level!=='uhd')assert.ok(count<batches)
+          assert.equal(await canvas.evaluate(el=>el.getContext('webgl2').getError()),0)
         }
         await pick('.rk-watch button').nth(2).click()
         const incident=pick('.rk-stewards [data-kind=penalty]').first()

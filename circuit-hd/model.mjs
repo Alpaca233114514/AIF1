@@ -259,10 +259,11 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       const verge=street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
       edge(verge,0,limit,-.012)
       if(fuhd&&verge==='Verge'){
-        for(let j=0;j<5;j++){
-          const x=1.73+(limit-2.12)*extra(),t=extra(),h=.06+.16*extra()
-          const p=a.pos(sign*(w+x),-.025).lerp(b.pos(sign*(b.w+x),-.025),t)
-          const r=a.l.clone().multiplyScalar(.47).addScaledVector(a.t,extra()-.5)
+        for(let j=0;j<8;j++){
+          const x=1.76+(limit-2.2)*extra(),t=extra(),h=.044+.093*extra()
+          const p=a.pos(sign*(w+x),-.033).lerp(b.pos(sign*(b.w+x),-.033),t)
+          const angle=extra()*Math.PI
+          const r=a.l.clone().multiplyScalar(.29*Math.cos(angle)).addScaledVector(a.t,.31*Math.sin(angle))
           const blade=(side,y)=>vec(p,[r,side],[up,y])
           quad('Tuft',blade(-1,0),blade(-1,h),blade(1,h),blade(1,0),tex(0,1,1,0))
         }
@@ -735,18 +736,29 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       for(let k=0;k<2;k++)quad(k===0?'Ridge':'Mist',a[k],a[k+1],b[k+1],b[k])
     }
   }
+  function fir(p,top,angle){
+    const width=top*(.19+.12*extra())
+    for(let j=0;j<3;j++){
+      const a=angle+j*Math.PI/3
+      const point=(s,y)=>p(width*s*Math.cos(a),y,width*s*Math.sin(a))
+      quad('Fir',point(-1,-2),point(-1,top),point(1,top),point(1,-2),tex(0,1,1,0))
+    }
+  }
   function tree(f,x,outer){
     const base=ground-f.p.y-3,height=(mia?7.5:5.6)+rand()*5+(outer?3:0)
     const p=(a,b,c)=>f.pos(x+a,b,c)
     const lean=rand()*1.6-.8
     if(fuhd&&!mia&&!street&&id!=='silverstone'&&(outer||extra()<(id==='spa'?.75:.23))){
       const top=height*(id==='spa'?1.85:1.41)
-      const width=top*(.13+.11*extra())
-      beam('Timber',p(0,base,0),p(0,top*.74,0),.18)
-      for(let j=0;j<3;j++){
-        const a=lean+j*Math.PI/3
-        const point=(s,y)=>p(width*s*Math.cos(a),y,width*s*Math.sin(a))
-        quad('Fir',point(-1,-.85),point(-1,top),point(1,top),point(1,-.85),tex(0,1,1,0))
+      beam('Timber',p(0,base,0),p(0,top*.22,0),.14)
+      fir(p,top,lean)
+      if(outer||id==='spa'){
+        for(let j=0;j<(id==='spa'?5:2);j++){
+          const offset=x+Math.sign(x)*(6+extra()*34)
+          if(!clear(f,offset,7))continue
+          const along=extra()*7-3.5
+          fir((a,b,c)=>f.pos(offset+a,b,c+along),top*(.52+extra()*.62),extra()*3)
+        }
       }
       rand();rand()
       return

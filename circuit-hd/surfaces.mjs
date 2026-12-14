@@ -25,9 +25,9 @@ export function surface(name){
     bytes=texture(384,768,(x,y)=>{
       const u=x/384,v=y/768,t=Math.abs(u*2-1)
       const a=noise(u,v,18,38),b=noise(u,v,94,128)
-      const tier=Math.sin(85*v-8*t+3*a)
+      const tier=Math.sin(85*v-8*t+4*a+9*Math.sin(v*6))
       const spread=(.05+.86*v)*(.84+.14*tier+.38*a+.31*b)
-      const c=.88+.42*tier+.91*a+.89*b+.26*seed()-.29*v
+      const c=1.13+.27*tier+.76*a+.81*b+.28*seed()-.27*v
       return [54*c,81*c,57*c,255*Math.min((spread-t)*24,(.96-v+.08*a+.09*b)*29)]
     },true)
   }else if(name==='tuft'){
