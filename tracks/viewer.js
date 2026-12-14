@@ -2,7 +2,7 @@ import {clock,speedometer,standings,sectors as colors,describeTrack,gridColors,m
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
+import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver,carIndex} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -43,6 +43,7 @@ const loader=new GLTFLoader(),cache=new Map()
 let showProfile
 const ids=['shanghai','monaco','barcelona','miami']
 const skin=['04-gemini','06-gpt','03-claude']
+if(window.liveryDriver)skin.push('featured-car')
 const fleet=await Promise.all(skin.map(async name=>{
   const car=(await loader.parseAsync(await unpack(name),'')).scene
   car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
@@ -267,8 +268,7 @@ async function choose(id,custom){
   carColors=gridColors(replay.names)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
-    const j=['Attack','Pace','Cruise'].indexOf(name)
-    const car=fleet[j<0?i%3:j].clone()
+    const car=fleet[carIndex(name,i,window.liveryDriver)].clone()
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
@@ -608,7 +608,7 @@ if(live){
   await startLive()
 }else{
   const params=new URLSearchParams(location.search)
-  const initial=params.get('view')
+  const initial=params.get('view')??(window.liveryDriver?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
   await choose(ids.includes(params.get('track'))?params.get('track'):'shanghai')
 }

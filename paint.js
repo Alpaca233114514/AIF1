@@ -92,7 +92,9 @@ export function paintAtlas(t, image, scale=1) {
   return map
 }
 
-export function unwrap(mesh) {
+// Custom layouts can reuse seam splitting and the decoded geometry.
+export function unwrap(mesh,layout) {
+  const {width=3072,height=2048}=layout??{}
   const g=mesh.geometry
   const attr=g.attributes.position, point=new T.Vector3()
   const byZone=new Map()
@@ -105,20 +107,23 @@ export function unwrap(mesh) {
     point.copy(abc[0]).add(abc[1]).add(abc[2]).multiplyScalar(1/3)
     const {x,y,z}=point, a=Math.abs(x)
     let zone='side'
-    if(z < -2.02) zone=a>.54?'rear':'wing'
+    if(layout) zone=layout.island(point,mesh)
+    else if(z < -2.02) zone=a>.54?'rear':'wing'
     else if(z>1.84 && (a>.16 || y<.235)) zone=a>.842?'front':'wing'
     else if(z>1.12 || (z>.54 && y>.55 && a<.25)) zone='nose'
     else if(z < -1.72 || (z>.29 && a>.47) || (z>-.32 && y>.75) || y>.92) zone='wing'
     else if(z<-.27 && a<.19 && y>.63) zone='spine'
     else if(z<-.25 && a<.223 && y>.45) zone='wing'
-    if(zone==='side' && x<0 && z>.17)zone='label'
+    if(!layout && zone==='side' && x<0 && z>.17)zone='label'
     for(let j=0;j<3;j++){
       const id=g.index.getX(i+j), v=abc[j]
       const key=zone+':'+id+':'+Math.sign(x)
       if(!byZone.has(key)){
         let u=2600,w=1980
         const side=x>0?1:-1
-        if(zone==='side'||zone==='label'){
+        if(layout){
+          [u,w]=layout.project(zone,v,side)
+        }else if(zone==='side'||zone==='label'){
           u=zone==='label'?v.z*1000-250:1200-v.z*1000
           w=1170-v.y*1000
         }else if(zone==='spine'){
@@ -135,7 +140,7 @@ export function unwrap(mesh) {
           w=Math.max(1305,Math.min(2010,1510+(.184-v.y)*1500))
         }else if(mesh.material.name.endsWith('SECONDARY')){u=2508;w=2010}
         byZone.set(key,original.length)
-        original.push({id,u:Math.max(5,Math.min(3067,u))/3072,w:Math.max(5,Math.min(2043,w))/2048})
+        original.push({id,u:Math.max(5,Math.min(width-5,u))/width,w:Math.max(5,Math.min(height-5,w))/height})
       }
       index.push(byZone.get(key))
     }

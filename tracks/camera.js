@@ -106,7 +106,11 @@ export function cameras(ctrl,cam,live){
     ctrl.maxPolarAngle=1.51
     ctrl.screenSpacePanning=key!=='free'
     if(key==='orbit'){
-      local.position.set(0,3.6,-12)
+      const angle=new URLSearchParams(location.search).get('angle')
+      if(angle==='side'||(!angle&&window.liveryDriver)){
+        const scale=Math.max(1,1.56*innerHeight/innerWidth)
+        local.position.set(4.95,1.03,1.45).multiplyScalar(scale)
+      }else local.position.set(0,3.6,-12)
       ctrl.target.set(0,0,0)
       ctrl.update()
     }

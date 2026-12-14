@@ -8,7 +8,7 @@ import { assetURL } from './show-car.js'
 
 export { teams }
 
-export async function createCar(){
+export async function createCar(layout){
   const {scene:car}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetURL('chassis'))
   car.updateMatrixWorld(true)
   const paint=new T.MeshStandardMaterial({metalness:.18,roughness:.32})
@@ -38,7 +38,7 @@ export async function createCar(){
       o.geometry.setAttribute('normal',floats)
     }
     if(o.material.name.startsWith('EXT_PAINT')){
-      unwrap(o)
+      unwrap(o,layout)
       o.material=paint
     }
     else if(o.material.name==='EXT_TYRE'){
