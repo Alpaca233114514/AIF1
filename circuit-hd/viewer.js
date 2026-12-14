@@ -66,7 +66,7 @@ function lightView(s){
   sun.shadow.camera.updateProjectionMatrix()
   sky.position.copy(cam.position)
 }
-const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:smooth?uhd.shadow.filter:undefined}:uhd?.shadow)
+const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filter}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 const colors=['#ff674f','#53c7ff','#ffd254']
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
@@ -413,7 +413,7 @@ function view(key){
   camera.select(mode)
   fitPixels()
   web.setSize(W,H);cam.aspect=W/H/(split?2:1);cam.clearViewOffset()
-  cam.near=chase?.12:.45;cam.far=12000;cam.fov=chase?(split?71:W<H?68:56):mode==='free'?52:32
+  cam.near=chase&&!(film&&mode==='chase')?.12:.45;cam.far=12000;cam.fov=chase?(split?71:W<H?68:56):mode==='free'?52:32
   cam.updateProjectionMatrix()
   sky.visible=!top
   const haze=sky.material.uniforms.haze.value.setHex(track.id==='barcelona'?0xfbe7ce:track.id==='miami'?0xc7ecff:0xd7e5f0)

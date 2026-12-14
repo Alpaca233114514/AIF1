@@ -23,16 +23,17 @@ export function detail(T,web,scene,sun,sky){
   }
   const shadow={nearEnd:22,farStart:36,filter(shader){
     // 双线性深度比较，减少每个像素的重复采样。 Four comparisons reconstruct a continuous shadow edge.
-    const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace(
+    const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace('shadowCoord.z += shadowBias;',
+      'shadowCoord.z += shadowBias; vec2 slope = receiverSlope(shadowCoord.xyz, shadowMapSize);').replace(
       /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
       `#if defined( SHADOWMAP_TYPE_PCF )
         vec2 px = shadowCoord.xy * shadowMapSize - .5;
         vec2 f = fract(px), unit = 1. / shadowMapSize;
         vec2 p = (floor(px) + .5) * unit;
-        float z = shadowCoord.z;
+        float z = shadowCoord.z - dot(f,slope);
         shadow = mix(
-          mix(texture2DCompare(shadowMap, p, z), texture2DCompare(shadowMap, p + vec2(unit.x,0.), z), f.x),
-          mix(texture2DCompare(shadowMap, p + vec2(0.,unit.y), z), texture2DCompare(shadowMap, p + unit, z), f.x), f.y);
+          mix(texture2DCompare(shadowMap, p, z), texture2DCompare(shadowMap, p + vec2(unit.x,0.), z+slope.x), f.x),
+          mix(texture2DCompare(shadowMap, p + vec2(0.,unit.y), z+slope.y), texture2DCompare(shadowMap, p + unit, z+slope.x+slope.y), f.x), f.y);
       #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk)
   }}

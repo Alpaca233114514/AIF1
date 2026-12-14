@@ -30,11 +30,18 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       uniform mat4 farMatrix;
       uniform sampler2D farMap;
       uniform bool farEnabled;
+      // 每个阴影采样点按接收面的斜率修正深度。 Project the receiver plane onto each shadow texel.
+      vec2 receiverSlope(vec3 coord,vec2 size){
+        vec3 plane=cross(dFdx(coord),dFdy(coord));
+        if(abs(plane.z)<1e-16)return vec2(0.);
+        return clamp(-plane.xy/(plane.z*size),vec2(-.003),vec2(.003));
+      }
       float aifShadow(float local){
         if(!farEnabled)return local;
         float d=distance(cameraPosition,trackPosition);
-        if(d<${nearEnd}.)return local;
         vec3 uv=(farMatrix*vec4(trackPosition,1.)).xyz*.5+.5;
+        vec2 slope=receiverSlope(uv,vec2(${size}.));
+        if(d<${nearEnd}.)return local;
         vec2 edge=abs(uv.xy-.5);
         float weight=(1.-smoothstep(.45,.495,max(edge.x,edge.y)))*(1.-smoothstep(290.,390.,d));
         float farLight=1.;
@@ -42,11 +49,11 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
           vec2 pixel=uv.xy*float(${size})-.5;
           vec2 f=fract(pixel);
           ivec2 p=ivec2(floor(pixel));
-          float z=uv.z-.00051;
+          float z=uv.z-.00016-dot(f,slope);
           float a=step(z,texelFetch(farMap,p,0).r);
-          float b=step(z,texelFetch(farMap,p+ivec2(1,0),0).r);
-          float c=step(z,texelFetch(farMap,p+ivec2(0,1),0).r);
-          float e=step(z,texelFetch(farMap,p+ivec2(1,1),0).r);
+          float b=step(z+slope.x,texelFetch(farMap,p+ivec2(1,0),0).r);
+          float c=step(z+slope.y,texelFetch(farMap,p+ivec2(0,1),0).r);
+          float e=step(z+slope.x+slope.y,texelFetch(farMap,p+ivec2(1,1),0).r);
           farLight=mix(1.,mix(mix(a,b,f.x),mix(c,e,f.x),f.y),weight);
         }
         return mix(local,farLight,smoothstep(${nearEnd}.,${farStart}.,d));

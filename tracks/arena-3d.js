@@ -262,11 +262,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
+      const near=film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
       const scale=film?budget.ratio(w,h,devicePixelRatio):Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
       const width=Math.round(w*scale),height=Math.round(h*scale)
-      if(canvas.width!==width||canvas.height!==height) {
+      if(canvas.width!==width||canvas.height!==height||cam.near!==near) {
         web.setSize(width,height,false)
+        cam.near=near
         cam.aspect=w/h
         cam.fov=cam.aspect<1.2?69:55
         cam.updateProjectionMatrix()

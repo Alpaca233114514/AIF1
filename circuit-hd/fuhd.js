@@ -185,7 +185,9 @@ function weather(material,grain){
     shader.fragmentShader='uniform sampler2D aggregateMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec2 planeUV=trackPosition.xz+trackPosition.y*vec2(.73,.91);
-      vec3 chip=texture2D(aggregateMap,planeUV*.37).rgb-.5;
+      vec2 footprint=fwidth(planeUV);
+      float resolved=1.-smoothstep(.008,.048,max(footprint.x,footprint.y));
+      vec3 chip=(texture2D(aggregateMap,planeUV*.37).rgb-.5)*resolved;
       float patchiness=texture2D(aggregateMap,planeUV*.0017).b-.5;
       float wear=texture2D(aggregateMap,planeUV*.014).b-.5;
       diffuseColor.rgb*=1.+.23*patchiness+.18*wear+.46*chip.b;
@@ -252,8 +254,8 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     shadow.mapSize.set(px,px)
   }
   resolution(Math.min(smooth?1536:3072,web.capabilities.maxTextureSize))
-  Object.assign(shadow,smooth?{bias:oldShadow.bias,normalBias:oldShadow.normalBias,radius:1}:
-    {bias:-.000038,normalBias:.014,radius:1.28})
+  // 双面路肩的顶点法线可能朝下。 Avoid pushing reversed kerb normals under the road.
+  Object.assign(shadow,{bias:smooth?-.000046:-.000028,normalBias:0,radius:1})
   sun.color.setHex(0xffe0b6)
   sun.intensity=4.25
   hemi.color.setHex(0xaccdff)
