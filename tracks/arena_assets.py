@@ -26,6 +26,7 @@ MODULES = {
     "circuit.mjs": HD / "model.mjs",
     "detail.js": HD / "detail.js",
     "stream.js": HD / "stream.js",
+    "temporal.js": HD / "temporal.js",
     "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
     "motion.js": ROOT / "motion.js",

@@ -49,8 +49,8 @@ const sky=skyDome(T)
 scene.add(sky)
 const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
 const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky,smooth):null
-function drawScene(){
-  if(film&&mode!=='map')film.draw(scene,cam)
+function drawScene(frame){
+  if(film&&mode!=='map')film.draw(scene,cam,frame)
   else web.render(scene,cam)
 }
 function lightView(s,ahead=[]){
@@ -259,6 +259,7 @@ function updateMap(){
 }
 function setPlay(on){
   budget?.reset()
+  film?.reset?.()
   if(on)padWarning=''
   playing=on;last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
@@ -408,6 +409,7 @@ function selectShot(i){
 }
 function view(key){
   if(!track)return
+  film?.reset?.()
   mode=key
   const W=innerWidth,H=innerHeight,chase=following(mode),top=mode==='map'
   document.body.classList.toggle('chase',chase)
@@ -616,10 +618,11 @@ function render(take){
       web.setScissor(width*i,0,width,height)
       const ahead=film&&!live&&!take&&mode==='chase'&&playing?
         previewDistances(replay.frames,now,parseFloat($('#rate').value),focus,replay.header.dt):[]
-      lightView(s,ahead);drawScene()
+      lightView(s,ahead)
+      drawScene(take||split?null:{mode,time:now,running:playing,car:vehicles[focus]})
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)
-  }else {lightView();drawScene()}
+  }else {lightView();drawScene({mode,time:now,running:playing})}
   const gates=[0,track.sectors[0],track.sectors[0]+track.sectors[1]]
   for(const [i,el] of [...$('#labels').children].entries()){
     const p=pose(track,gates[i]).p.project(cam)

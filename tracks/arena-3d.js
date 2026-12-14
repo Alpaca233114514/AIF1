@@ -314,7 +314,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
       stream?.view(cam,sun,state.s,ahead)
-      if(film)film.draw(scene,cam)
+      if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
       else web.render(scene,cam)
     }
     orbit.addEventListener('change',draw)
@@ -324,7 +324,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     host.append(canvas)
     return {
       due(t){return !film||budget.due(t)},
-      resetClock(){budget.reset()},
+      resetClock(){budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
         showGuide(circuit,pose,guide,line)
@@ -335,7 +335,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         orbit.enabled=camera==='orbit'
         draw()
       },
-      hide(){visible=false;orbit.enabled=false},
+      hide(){visible=false;orbit.enabled=false;film?.reset?.()},
       dispose
     }
   } catch(error) {

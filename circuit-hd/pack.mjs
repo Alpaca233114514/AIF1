@@ -38,6 +38,7 @@ const modules={
   'director':'./tracks/director.js',
   'detail':'./circuit-hd/detail.js',
   './stream.js':'./circuit-hd/stream.js',
+  './temporal.js':'./circuit-hd/temporal.js',
   './fuhd.js':'./circuit-hd/fuhd.js',
   'driver':'./tracks/arena-driver.mjs',
   'main':'./circuit-hd/viewer.js'

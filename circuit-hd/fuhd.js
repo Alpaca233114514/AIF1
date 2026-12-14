@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {corridor,localLight} from './stream.js'
+import {temporal} from './temporal.js'
 
 // 天空每站烘一次，车漆与背景使用同一个 HDR 立方体。 Bake a shared HDR sky for paint and backdrop.
 function atmosphere(web,light,hdr,smooth){
@@ -242,7 +243,7 @@ export function playbackBudget(fps=30){
 export function fuhdLighting(web,scene,sun,sky,smooth=false){
   const hemi=scene.children.find(o=>o.isHemisphereLight)
   const hdr=web.extensions.has('EXT_color_buffer_float')
-  const effects=smooth?null:finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
+  const effects=smooth?(hdr?temporal(web):null):finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
   const light=localLight()
   const original={environment:scene.environment,environmentIntensity:scene.environmentIntensity,
     background:scene.background,fog:scene.fog}
@@ -342,5 +343,5 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     for(const m of converted.values())m.dispose()
     grain.dispose()
   }
-  return {illuminate,draw:effects?.draw??((world,cam)=>web.render(world,cam)),scenery,paint,dispose}
+  return {illuminate,draw:effects?.draw??((world,cam)=>web.render(world,cam)),reset:effects?.reset,scenery,paint,dispose}
 }
