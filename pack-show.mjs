@@ -38,6 +38,7 @@ for(const [name,file] of Object.entries(modules)){
   if(/<\/script/i.test(code))throw Error('Cannot embed '+file)
   parts.push('<script type="text/plain" data-module="'+name+'">'+code+'</script>')
 }
+const missing=[]
 for(const key of ['chassis',...Object.keys(teams)]){
   const model=key==='chassis'
   let bytes,mime=model?'model/gltf-binary':'image/png'
@@ -45,6 +46,7 @@ for(const key of ['chassis',...Object.keys(teams)]){
     bytes=await readFile('assets/'+key+(model?'.glb':'.png'))
   }catch(error){
     if(model||error.code!=='ENOENT')throw error
+    missing.push(key)
     bytes=Buffer.from(racingStripes(teams[key]))
     mime='image/svg+xml'
   }
@@ -60,4 +62,5 @@ const html=(await read('index.html'))
     '<!--\n'+credits+'\n-->\n'+parts.join('\n')+'\n<script>('+boot.toString()+')()</script>')
 const output=process.argv[2] || 'AIF1-Garage-25.html'
 await writeFile(output,html,{flag:'wx'})
+if(missing.length)console.warn('Using racing stripes for missing artwork:',missing.join(', '))
 console.log(output,Buffer.byteLength(html),'bytes')
