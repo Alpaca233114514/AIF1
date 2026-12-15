@@ -304,17 +304,39 @@ export function highlights(replay){
 
 export function pitGuide(path,length,geometry){
   const {notice,ribbon}=geometry
-  return path.map(([y,tone],i)=>{
+  return path.map((point,i)=>{
+    const [y,tone]=point
     const s=i*length/path.length
     const k=(s>length/2?s-length:s)-notice
-    if(k<0||k>=ribbon.length-1)return [y,tone]
+    if(k<0||k>=ribbon.length-1)return point
     const j=Math.floor(k),[a,u,phase]=ribbon[j],[b,v]=ribbon[j+1]
     const weight=lerp(u,v,k-j)
-    return [lerp(y,lerp(a,b,k-j),weight),weight>.02?phase:tone]
+    return [lerp(y,lerp(a,b,k-j),weight),...(weight>.02?[phase]:point.slice(1))]
   })
 }
 
-export function showGuide(circuit,pose,path,enabled,lane,phase){
+const guideTones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
+
+function updateGuide(mesh,speed){
+  if(!Number.isFinite(speed)||mesh.guideSpeed===speed)return
+  mesh.guideSpeed=speed
+  const color=mesh.geometry.attributes.color
+  let changed=false
+  // 每个箭头有十二个顶点，只更新变色的箭头。 Reuse the mesh and recolour changed chevrons.
+  for(let i=0;i<mesh.guideLimits.length;i++){
+    const limit=mesh.guideLimits[i]
+    if(!limit)continue
+    const phase=speed>limit+1?2:speed>=limit-3?1:0
+    if(phase===mesh.guidePhases[i])continue
+    mesh.guidePhases[i]=phase
+    const tone=guideTones[phase]
+    for(let j=i*12;j<i*12+12;j++)color.setXYZ(j,tone.r,tone.g,tone.b)
+    changed=true
+  }
+  if(changed)color.needsUpdate=true
+}
+
+export function showGuide(circuit,pose,path,enabled,lane,phase,speed){
   const pit=lane?.geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)
   const key=pit?'pitArrows':'raceArrows'
   if(circuit.guide)circuit.guide.visible=false
@@ -323,11 +345,11 @@ export function showGuide(circuit,pose,path,enabled,lane,phase){
     if(circuit.guide)circuit.guide.visible=false
     return
   }
-  if(circuit.guide){circuit.guide.visible=true;return}
+  if(circuit.guide){circuit.guide.visible=true;updateGuide(circuit.guide,speed);return}
   const track=circuit.t,ds=track.length/path.length
   if(pit)path=pitGuide(path,track.length,lane.geometry)
   const positions=[],colors=[]
-  const tones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
+  const limits=[],phases=[]
   // 箭头两翼分别贴合道路，避免急弯内侧穿出路面。 Sample both wings on the curved road surface.
   for(let i=0;i<path.length;i+=2){
     const vertex=(d,x,h)=>{
@@ -336,7 +358,9 @@ export function showGuide(circuit,pose,path,enabled,lane,phase){
       const {p,left,forward}=pose(track,u*ds,offset+x)
       return p.addScaledVector(forward.cross(left).normalize(),h)
     }
-    const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=tones[path[i][1]]
+    const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=guideTones[path[i][1]]
+    limits.push(path[i][2])
+    phases.push(path[i][1])
     for(const x of [-.48,.48]){
       const b=vertex(.08,x,.09),c=vertex(-.58,x,.09)
       for(const p of [a,b,c,a,c,d]){
@@ -356,6 +380,9 @@ export function showGuide(circuit,pose,path,enabled,lane,phase){
       'diffuseColor.a *= smoothstep(6.5, 12.0, 1.0 / gl_FragCoord.w);\n#include <opaque_fragment>')
   }
   circuit.guide=circuit[key]=new T.Mesh(geometry,material)
+  circuit.guide.guideLimits=limits
+  circuit.guide.guidePhases=phases
+  updateGuide(circuit.guide,speed)
   circuit.root.add(circuit.guide)
 }
 

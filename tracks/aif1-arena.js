@@ -1870,7 +1870,7 @@
     }
     const hud={quality,line:read('line')!=='off',refresh:()=>{}}
     const line=toggle('赛车线',hud.line,on=>{hud.line=on;save('line',on?'on':'off');hud.refresh()})
-    line.title='示范赛车线 · 绿加速 / 黄收油 / 红制动'
+    line.title='动态赛车线 · 绿加速 / 黄收油 / 红制动'
     line.hidden=!layout.guide?.length
     panel.hidden=incidents.hidden=true
     toggle('遥测',false,on=>{panel.hidden=!on;hud.refresh()})
@@ -1892,6 +1892,7 @@
         return Number.isFinite(start)&&Number.isFinite(end)?start+f*(end-start):fallback
       }
       const v=mix('v',(b[i+1]-a[i+1])/(b[0]-a[0]))
+      hud.guideSpeed=v
       pace.textContent=Math.max(0,Math.round(v*3.6))
       const order=names.map((_,j)=>j)
       const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
@@ -1976,7 +1977,7 @@
       for (const [i,btn] of [...modes.children].entries()) btn.setAttribute('aria-pressed',String(i===Number(next==='3d')))
       status.hidden=true
       if (next==='2d') scene?.hide()
-      else draw()
+      draw()
     }
     function failed() {
       if (signal.aborted) return
@@ -2085,28 +2086,47 @@
     }
     const line=svg('g',{'aria-label':'示范赛车线'})
     const geometry=replay.pitLane?.geometry
-    let pitVisible
-    function drawGuide(usePit){
-      if(!layout.guide||pitVisible===usePit)return
-      pitVisible=usePit
-      line.replaceChildren()
-      const phases=['','','']
-      let prior
-      layout.guide.forEach(([offset,phase],i)=>{
+    const strokes=['#36ff9b','#ffda36','#ff4335'].map(stroke=>{
+      const part=svg('path',{fill:'none',stroke,'stroke-width':r*.24,'stroke-linecap':'round'})
+      line.append(part)
+      return part
+    })
+    let pitVisible,segments2d,lastSpeed
+    function guideSegments(usePit){
+      const points=layout.guide.map(([offset,phase,limit],i)=>{
         if(usePit){
           const s=i*length/layout.guide.length
           const row=geometry.ribbon[Math.round((s>length/2?s-length:s)-geometry.notice)]
-          if(row){offset+=(row[0]-offset)*row[1];if(row[1]>.02)phase=row[2]}
+          if(row){
+            offset+=(row[0]-offset)*row[1]
+            if(row[1]>.02){phase=row[2];limit=null}
+          }
         }
         const u=i*path.length/layout.guide.length,j=Math.floor(u)
         const [x,z]=path[j],[nx,nz]=path[(j+1)%path.length]
         const dx=nx-x,dz=nz-z,scale=offset/(Math.hypot(dx,dz)||1)
         const p=(x+(u-j)*dx+dz*scale).toFixed(1)+' '+(z+(u-j)*dz-dx*scale).toFixed(1)
-        if (prior) phases[phase]+='M'+prior+'L'+p
-        prior=p
+        return {p,phase,limit}
       })
-      phases.forEach((d,i)=>line.append(svg('path',{d,fill:'none',stroke:['#36ff9b','#ffda36','#ff4335'][i],
-        'stroke-width':r*.24,'stroke-linecap':'round'})))
+      return points.map(({p,phase,limit},i)=>({d:'M'+points.at(i-1).p+'L'+p,phase,limit}))
+    }
+    function drawGuide(usePit,speed){
+      if(!hud.line||!layout.guide||surface.dataset.mode==='3d')return
+      if(pitVisible!==usePit){
+        segments2d=guideSegments(usePit)
+        pitVisible=usePit
+      }else if(lastSpeed===speed)return
+      lastSpeed=speed
+      let changed=false
+      for(const part of segments2d){
+        const limit=part.limit
+        const tone=limit&&Number.isFinite(speed)?(speed>limit+1?2:speed>=limit-3?1:0):part.phase
+        if(part.tone!==tone){part.tone=tone;changed=true}
+      }
+      if(!changed)return
+      const phases=['','','']
+      for(const part of segments2d)phases[part.tone]+=part.d
+      strokes.forEach((part,i)=>part.setAttribute('d',phases[i]))
     }
     map.append(line)
     const legend = node('div',null,'legend')
@@ -2204,8 +2224,9 @@
     const update=hud.update
     hud.update=(frame,focus)=>{
       const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
-      drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)))
       update.call(hud,frame,focus)
+      frame.guideSpeed=hud.guideSpeed
+      drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)),frame.guideSpeed)
     }
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}
     hud.refresh()

@@ -25,7 +25,7 @@ try {
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
-    layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]]}},
+    layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]],guide:[[0,2,25],[0,0,25],[0,1,25],[0,2,25]]}},
     myId:'B',links:{submit:'javascript:alert(1)'}
   }
   let requests = 0
@@ -81,9 +81,12 @@ try {
   await pick('.rk-sheet .rk-cell').first().click()
   await pick('.stage').waitFor()
   const slider = pick('.stage input')
+  const lineColor=()=>pick('.stage svg g[aria-label] path').evaluateAll(parts=>parts.filter(p=>p.getAttribute('d')).map(p=>p.getAttribute('stroke')))
+  assert.deepEqual(await lineColor(),['#36ff9b'])
   await pick('.stage .controls [aria-label="播放"]').click()
   await page.waitForFunction(()=>Number(document.querySelector('aif1-arena').shadowRoot.querySelector('.stage input').value)>0)
   await slider.fill('2')
+  assert.deepEqual(await lineColor(),['#ff4335'])
   assert.equal(await pick('.stage .controls [aria-label="播放"]').count(),1)
   await pick('[aria-label="前进一步"]').click()
   assert.equal(await slider.inputValue(),'3')
@@ -92,6 +95,11 @@ try {
   await pick('[aria-label="后退一步"]').click()
   assert.equal(await slider.inputValue(),'1')
   assert.deepEqual(await opacity(),[1,1,1])
+  await slider.fill('0')
+  await pick('.legend button').nth(2).click()
+  assert.deepEqual(await lineColor(),['#ff4335'])
+  await pick('.legend button').first().click()
+  assert.deepEqual(await lineColor(),['#36ff9b'])
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')
