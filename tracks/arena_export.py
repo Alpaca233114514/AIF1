@@ -14,7 +14,7 @@ CAR = ("team version car grid place status qualifying finish adjusted_time penal
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
-        "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear").split()
+        "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
 RULINGS = dict(pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")

@@ -1,7 +1,8 @@
-// The simulation has no gearbox or engine RPM channel. This visual-only
-// eight-speed profile is deterministic when seeking or changing drivers.
+// 旧回放按车速估算。 Estimate only for legacy recordings.
 const shiftAt=[105,142,177,211,242,274,310,375]
-export function displayDrive(kmh){
+export function displayDrive(kmh,car){
+  if(Number.isInteger(car?.gear)&&car.gear>=1&&car.gear<=8&&Number.isFinite(car.rpm))
+    return {gear:car.gear,level:Math.max(0,Math.min(10,9.2*car.rpm/12000))}
   const gear=shiftAt.findIndex(limit=>kmh<limit)
   const index=gear<0?shiftAt.length-1:gear
   return {gear:index+1,level:Math.max(0,Math.min(10,9.2*kmh/shiftAt[index]))}
@@ -62,7 +63,7 @@ export function mountDial(root){
       <path pathLength="100" stroke="var(--energy)" mask="url(#cellMask)"/>
     </g>
   </svg>
-  <div id="gear" aria-label="模拟挡位"><b></b></div>
+  <div id="gear" aria-label="挡位"><b></b></div>
   <div id="readout"><b id="speed"></b><small>KM/H</small></div>
   <div id="energy" hidden>
     <div><svg viewBox="0 0 14 20" aria-hidden="true"><path d="M8 0 0 12h6l-1 8 9-12H8z"/></svg><strong></strong></div>
@@ -92,10 +93,11 @@ export function mountDial(root){
   const digits=$('#speed'),needle=$('#needle'),gear=$('#gear b')
   const energy=$('#energy'),cells=$('#cells'),charge=$('#charge')
   const percent=$('#energy strong'),mode=$('#energy span')
-  let previous=-1,priorPower
-  return (speed,power)=>{
-    if(speed!==previous){
-      const drive=displayDrive(speed)
+  let previous=-1,priorPower,priorDrive
+  return (speed,power,car)=>{
+    const drive=displayDrive(speed,car)
+    if(speed!==previous||drive.gear!==priorDrive?.gear||drive.level!==priorDrive?.level){
+      priorDrive=drive
       digits.textContent=speed
       gear.textContent=drive.gear
       needle.setAttribute('transform','rotate('+(start+90+step*drive.level)+' '+cx+' '+cy+')')

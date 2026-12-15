@@ -102,7 +102,7 @@ go build -trimpath ./cmd/aif1
 
 视频封装使用 [Mediabunny 1.66.7](https://github.com/Vanilagy/mediabunny/tree/v1.66.7)（MPL-2.0），离线包内含许可和源码地址。浏览器回归测试运行 `node tracks/test-director.mjs AIF1-UHD.html`。
 
-跟车和环绕视角共用右下角仪表。车速和 ERS 来自回放，蓝色表示制动回收，黄色表示释放。当前引擎没有挡位和发动机转速数据，中央数字和 0～10 弧形指针由车速模拟，仅用于观赛。可用 `?track=shanghai&view=free&driver=Vector` 指定离线回放打开时的赛道、视角和车手。
+跟车和环绕视角共用右下角仪表。车速和 ERS 来自回放，蓝色表示制动回收，黄色表示释放。带 gear 和 rpm 的回放使用物理挡位与转速，旧回放按车速估算。可用 `?track=shanghai&view=free&driver=Vector` 指定离线回放打开时的赛道、视角和车手。
 
 | 自由视角 | 操作 |
 | --- | --- |

@@ -8,6 +8,8 @@ assert.deepEqual(displayDrive(0),{gear:1,level:0})
 assert.equal(displayDrive(351).gear,8)
 assert.ok(displayDrive(105).level<displayDrive(104).level)
 assert.equal(displayDrive(500).level,10)
+assert.deepEqual(displayDrive(100,{gear:2,rpm:9000}),{gear:2,level:6.9})
+assert.deepEqual(displayDrive(100,{gear:1}),displayDrive(100))
 for(const distance of [4,5,12,60]){
   const near=orbitNear(new V(distance,0,0))
   assert.ok(near>0 && near<=2.5 && distance-near>=3.25)

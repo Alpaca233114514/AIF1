@@ -321,7 +321,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     if(film)car.driverPose=bindDriver(car)
     vehicles.push(car)
@@ -597,7 +597,7 @@ function render(take){
     const strategy=request?'　预约 '+['','软','中','硬'][request]+'胎':''
     if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+strategy+'\n'+cp
     if(chosen){
-      speedometer(speed,power)
+      speedometer(speed,power,a[i])
       showTelemetry(replay.frames[idx],i)
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp

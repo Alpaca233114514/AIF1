@@ -325,7 +325,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           target=point
           state=s
           const power=Number.isFinite(snap.energy_kj)?powerStatus({attack_ticks:0,...snap}):null
-          speedometer(Math.max(0,Math.round(s.speed*3.6)),power)
+          speedometer(Math.max(0,Math.round(s.speed*3.6)),power,snap)
         }
       }
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
