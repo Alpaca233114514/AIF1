@@ -284,6 +284,7 @@ function setPlay(on){
   playing=on;last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
 }
+let loopStarted=false
 async function choose(id,custom){
   const ticket=++request
   studio.loading()
@@ -375,6 +376,11 @@ async function choose(id,custom){
   $('#status').hidden=true
   document.body.dataset.track=id
   studio.ready()
+  // 首站请求可能已被切站取代。 Only the first completed selection starts the render loop.
+  if(!loopStarted){
+    loopStarted=true
+    requestAnimationFrame(loop)
+  }
 }
 let shot=0
 const shots={
@@ -758,4 +764,3 @@ if(live){
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
   await choose(ids.includes(params.get('track'))?params.get('track'):window.liveryDriver?'shanghai':'baku')
 }
-requestAnimationFrame(loop)
