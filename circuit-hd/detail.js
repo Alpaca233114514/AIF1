@@ -15,9 +15,9 @@ export function detail(T,web,scene,sun,sky){
   web.toneMappingExposure=1.09
   scene.environmentIntensity=.41
   sky.renderOrder=100
-  function sunlight(start){
+  function sunlight(start,low=false){
     const light=sky.material.uniforms.light.value
-    light.copy(start.left).multiplyScalar(-.91).addScaledVector(start.forward,.36).addScaledVector(up,.72).normalize()
+    light.copy(start.left).multiplyScalar(low?-.49:-.91).addScaledVector(start.forward,low?.87:.36).addScaledVector(up,low?.39:.72).normalize()
     axisX.crossVectors(up,light).normalize()
     axisY.crossVectors(light,axisX)
   }
@@ -52,7 +52,7 @@ export function detail(T,web,scene,sun,sky){
     model.traverse(o=>{
       if(!o.isMesh)return
       const m=o.material
-      const distance=({RailPost:280,Reflector:230,RailWeb:290,Mesh:360,Shale:240})[m.name]
+      const distance=({Bolt:80,Tuft:105,RailPost:280,Reflector:230,RailWeb:290,Mesh:360,Shale:240})[m.name]
       if(distance)parts.push([o,o.geometry.boundingBox,distance])
       o.matrixAutoUpdate=false
       o.renderOrder=({Asphalt:1,Pit:1,Ground:5,Urban:5,Dry:5,Canopy:4,Frond:4,Marble:3,Stucco:3,Roof:2,Glass:3})[m.name]??0

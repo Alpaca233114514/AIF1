@@ -4,6 +4,7 @@ import {Vector3 as V, Color} from 'three'
 import {bakuCity} from './baku/city.mjs'
 import {randomStream,surface} from './surfaces.mjs'
 const colors={
+  Fir:0xffffff, Tuft:0xffffff, Crag:0x77816c, Forest:0x3c5545, Bolt:0x667078,
   ...railColors,
   Canopy:0xffffff, Frond:0xffffff, Shale:0x7f8287, Stucco:0xffe5c1, Marble:0xdfeefe,
   Limestone:0xe0bf8d, Turret:0xf2d3a1, Caspian:0x157fa1,
@@ -26,6 +27,7 @@ const vec=(p,...moves)=>{
   return v
 }
 const textures={
+  Fir:['fir',1],Tuft:['tuft',1],Crag:['stone',30],Forest:['leaves',16],
   Canopy:['canopy',1],Frond:['frond',1],Shale:['kerb',1],Stucco:['facade',1],Marble:['facade',1],
   Limestone:['masonry',5.6],Turret:['masonry',5.6],Caspian:['water',20],
   Cloud:['stone',12],OchreWall:['stone',12],Sand:['stone',12],
@@ -35,9 +37,9 @@ const textures={
   Water:['water',16],Concrete:['stone',4],White:['stone',4],Red:['stone',4],Lane:['stone',4],
   Roof:['stone',9],Aqua:['stone',5],Pink:['stone',5],Grid:['stone',4]
 }
-const large=new Set(['Guardrail','RailWeb','RailPost','Steel','White','Red','Timber','Canopy','Frond','Glass',
+const large=new Set(['Fir','Tuft','Bolt','Guardrail','RailWeb','RailPost','Steel','White','Red','Timber','Canopy','Frond','Glass',
   'DarkGlass','Skyline','Roof','Trim','Stone','Cloud','Sand','OchreWall','Panel','Shale','Mesh','Reflector'])
-function writer(uhd,buildScene){
+function writer(uhd,buildScene,fuhd){
   const batches=new Map()
   function quad(key,a,b,c,d,uv){
     // 分区后相机和阴影分别剔除不可见几何。 Both cameras can cull independent spatial batches.
@@ -68,7 +70,7 @@ function writer(uhd,buildScene){
     if(['Alloy','Rib','Steel','Trim'].includes(name)){pbr.roughnessFactor=.38;pbr.metallicFactor=.57}
     if(name==='Signal')mat.emissiveFactor=[.86,.018,.005]
     if(name==='ShadowLine'||name==='Mesh')mat.alphaMode='BLEND'
-    if(name==='Canopy'||name==='Frond')Object.assign(mat,{alphaMode:'MASK',alphaCutoff:.39})
+    if(['Canopy','Frond','Fir','Tuft'].includes(name))Object.assign(mat,{alphaMode:'MASK',alphaCutoff:.39})
     if(uhd&&['Glass','DarkGlass'].includes(name))Object.assign(pbr,{roughnessFactor:.17,metallicFactor:.58})
     if(uhd&&name==='Asphalt')pbr.roughnessFactor=.76
     const key=textures[name] && ((uhd&&({Asphalt:'tarmac',Audience:'spectators'})[name])||textures[name][0])
@@ -80,7 +82,7 @@ function writer(uhd,buildScene){
       scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],buffers:[],bufferViews:[],accessors:[],
       extras:{id:track.id,length:track.length,sectors:track.sectors,checkpoints:track.checkpoints,axes:track.axes,estimates:track.estimates}}
     const bin=[],images=new Map(),materials=new Map()
-    if(uhd)doc.asset.generator='AIF1 Circuit UHD'
+    if(uhd)doc.asset.generator=fuhd?'AIF1 Circuit FUHD':'AIF1 Circuit UHD'
     doc.images=[];doc.textures=[]
     let offset=0
     function store(data,index,extra={},size=3){
@@ -138,8 +140,8 @@ function writer(uhd,buildScene){
   }
   return {quad,finish}
 }
-export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
-  const {quad,finish}=writer(uhd,buildScene)
+export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=false){
+  const {quad,finish}=writer(uhd,buildScene,fuhd)
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
@@ -162,6 +164,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
     quad(color,a,A,B,b);quad(color,b,B,C,c);quad(color,c,C,E,e);quad(color,e,E,A,a)
   }
   const rand=randomStream(6398)
+  // 新细节独立采样，保持原赛道地标位置。 Separate streams preserve existing landmarks.
+  const extra=randomStream(913)
   function beam(key,a,b,r){
     const dir=b.clone().sub(a).normalize()
     const u=new V().crossVectors(dir,Math.abs(dir.y)>.98?new V(1,0,0):up).normalize()
@@ -254,6 +258,16 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
       const inner=a.k*sign>0
       const verge=street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
       edge(verge,0,limit,-.012)
+      if(fuhd&&verge==='Verge'){
+        for(let j=0;j<8;j++){
+          const x=1.76+(limit-2.2)*extra(),t=extra(),h=.044+.093*extra()
+          const p=a.pos(sign*(w+x),-.033).lerp(b.pos(sign*(b.w+x),-.033),t)
+          const angle=extra()*Math.PI
+          const r=a.l.clone().multiplyScalar(.29*Math.cos(angle)).addScaledVector(a.t,.31*Math.sin(angle))
+          const blade=(side,y)=>vec(p,[r,side],[up,y])
+          quad('Tuft',blade(-1,0),blade(-1,h),blade(1,h),blade(1,0),tex(0,1,1,0))
+        }
+      }
       if(curve||Math.abs(frames[(i+8)%n].k)>.005||Math.abs(frames[(i+n-8)%n].k)>.005){
         const curb=i%2?'White':mia?'Pink':'Red',cw=street?.54:sha?1.02:1.12
         edge(curb,0,cw*.23,.007,.045)
@@ -278,6 +292,9 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
       const post=f=>sign*(f.w+wall(f,limit))
       quad('Mesh',a.pos(post(a),layer),b.pos(post(b),layer),b.pos(post(b),3.34),a.pos(post(a),3.34),tex(0,0,1,1))
       if(rails)guardrail(quad,box,a,b,sign,w+wall(a,limit),b.w+wall(b,limit),i)
+      if(fuhd&&rails&&i%2===0){
+        for(const h of [.322,.632,.942])box('Bolt',a,post(a)-sign*.158,h,0,.033,.045,.052)
+      }
       edge('White',limit,limit+.24,layer)
       edge('Steel',limit+.24,limit+.24,layer,-.38)
       if(bridge)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
@@ -697,15 +714,55 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene){
       const a=j*Math.PI/64,h=(sha||id==='silverstone'||id==='monza'?23:id==='spa'?135:70)*(1.3+.38*Math.cos(7*a)+.31*Math.sin(13*a)+rand()*.27)
       return [0,1,2].map(k=>new V(cx+Math.cos(a)*((x1-x0)*.72+k*78),ground+(k===0?-12:k===1?h*.52:h),cz+Math.sin(a)*((z1-z0)*.72+k*78)))
     })
-    for(const [j,a] of ridge.entries()){
+    if(fuhd){
+      // 多重山脊共用闭合断面。 Closed profiles keep the layered silhouettes continuous.
+      const count=640,high=id==='spa'?133:id==='suzuka'?91:id==='barcelona'?74:22
+      const contours=Array.from({length:count},(_,i)=>{
+        const a=i*Math.PI*2/count
+        return Array.from({length:12},(_,j)=>{
+          const r=38*j+12*Math.sin(19*a+j*.5)
+          const h=high*(1.1+.32*Math.sin(6*a+j*.4)+.18*Math.cos(17*a-j*.2)
+            +.1*Math.sin(39*a+j*.67)+.055*Math.sin(81*a)+.052*extra())
+          return new V(cx+Math.cos(a)*((x1-x0)*.74+r),
+            ground-19+(h+19)*j/11,cz+Math.sin(a)*((z1-z0)*.74+r))
+        })
+      })
+      for(const [i,row] of contours.entries()){
+        const next=contours[(i+1)%count]
+        for(let j=0;j<11;j++)quad(j<7?'Forest':'Crag',row[j],row[j+1],next[j+1],next[j])
+      }
+    }else for(const [j,a] of ridge.entries()){
       const b=ridge[(j+1)%ridge.length]
       for(let k=0;k<2;k++)quad(k===0?'Ridge':'Mist',a[k],a[k+1],b[k+1],b[k])
+    }
+  }
+  function fir(p,top,angle){
+    const width=top*(.19+.12*extra())
+    for(let j=0;j<3;j++){
+      const a=angle+j*Math.PI/3
+      const point=(s,y)=>p(width*s*Math.cos(a),y,width*s*Math.sin(a))
+      quad('Fir',point(-1,-2),point(-1,top),point(1,top),point(1,-2),tex(0,1,1,0))
     }
   }
   function tree(f,x,outer){
     const base=ground-f.p.y-3,height=(mia?7.5:5.6)+rand()*5+(outer?3:0)
     const p=(a,b,c)=>f.pos(x+a,b,c)
     const lean=rand()*1.6-.8
+    if(fuhd&&!mia&&!street&&id!=='silverstone'&&(outer||extra()<(id==='spa'?.75:.23))){
+      const top=height*(id==='spa'?1.85:1.41)
+      beam('Timber',p(0,base,0),p(0,top*.22,0),.14)
+      fir(p,top,lean)
+      if(outer||id==='spa'){
+        for(let j=0;j<(id==='spa'?5:2);j++){
+          const offset=x+Math.sign(x)*(6+extra()*34)
+          if(!clear(f,offset,7))continue
+          const along=extra()*7-3.5
+          fir((a,b,c)=>f.pos(offset+a,b,c+along),top*(.52+extra()*.62),extra()*3)
+        }
+      }
+      rand();rand()
+      return
+    }
     beam('Timber',p(0,base,0),p(lean,height,0),mia?.17:.22)
     if(mia){
       for(let j=0;j<15;j++){

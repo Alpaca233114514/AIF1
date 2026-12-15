@@ -22,7 +22,8 @@ try{
     await page.screenshot({path:shots+'/track-'+name+'.jpg',quality:90})
   }
   await ready('baku')
-  const uhd=await page.locator('body').getAttribute('data-quality')==='uhd'
+  const quality=await page.locator('body').getAttribute('data-quality')
+  const fuhd=quality==='fuhd',uhd=fuhd||quality==='uhd'
   assert.equal(await page.textContent('#shots [aria-pressed=true]'),'T8 城堡弯')
   await snap('baku-opening')
   if(uhd){
@@ -69,7 +70,7 @@ try{
       assert.equal(d.suggestedFilename(),id+'.'+ext)
       const lane=await page.evaluate(id=>window.replays[id].header.pit_lane,id)
       const json=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
-      const expected=ext==='glb'?makeModel(JSON.parse(json),lane,true,uhd):json
+      const expected=ext==='glb'?makeModel(JSON.parse(json),lane,true,uhd,undefined,fuhd):json
       assert.ok((await readFile(await d.path())).equals(expected))
     }
     await page.click('button[data-mode=model]')

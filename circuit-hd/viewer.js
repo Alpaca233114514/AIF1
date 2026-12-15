@@ -8,6 +8,8 @@ import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome} from 'detail'
+import {fuhdLighting} from './fuhd.js'
+import {seatDriver,bindDriver} from 'driver'
 
 const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
@@ -16,9 +18,12 @@ web.setPixelRatio(Math.min(2,devicePixelRatio))
 $('#scene').append(web.domElement)
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(),ctrl=new OrbitControls(cam,web.domElement)
 const camera=cameras(ctrl,cam,document.body.dataset.live==='1')
-const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
-scene.environment=env.fromScene(room,.05).texture
-env.dispose();room.dispose()
+const quality=document.body.dataset.quality
+if(quality!=='fuhd'){
+  const env=new T.PMREMGenerator(web),room=new RoomEnvironment()
+  scene.environment=env.fromScene(room,.05).texture
+  env.dispose();room.dispose()
+}
 scene.environmentIntensity=.36
 web.shadowMap.enabled=true
 web.shadowMap.type=T.PCFShadowMap
@@ -34,10 +39,15 @@ sun.shadow.radius=2
 scene.add(sun,sun.target,new T.HemisphereLight(0xebf3ff,0x999586,1.02))
 const sky=skyDome(T)
 scene.add(sky)
-const uhd=document.body.dataset.quality==='uhd'?detail(T,web,scene,sun,sky):null
+const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
+const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky):null
+function drawScene(){
+  if(film&&mode!=='map')film.draw(scene,cam)
+  else web.render(scene,cam)
+}
 function lightView(s){
   if(mode==='map')return
-  const chase=following(mode),center=chase?cam.getWorldDirection(new V()).multiplyScalar(18).add(cam.position):ctrl.target.clone()
+  const chase=following(mode),center=chase?cam.getWorldDirection(new V()).multiplyScalar(film?7:18).add(cam.position):ctrl.target.clone()
   const span=chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83))
   const light=sky.material.uniforms.light.value
   atlas.prepare(circuit,s,light,split)
@@ -49,15 +59,16 @@ function lightView(s){
   sun.shadow.camera.updateProjectionMatrix()
   sky.position.copy(cam.position)
 }
-const atlas=shadowAtlas(web,uhd?.shadow)
+const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 const colors=['#ff674f','#53c7ff','#ffd254']
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
 const skin=['04-gemini','06-gpt','03-claude']
 const fleet=await Promise.all(skin.map(async name=>{
   const car=(await loader.parseAsync(await unpack(name),'')).scene
+  if(film)seatDriver(car)
   car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
-  if(uhd){uhd.car(car);return car}
+  if(uhd){uhd.car(car);film?.paint(car,atlas);return car}
   const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
   contact.name='GroundShadow'
   contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
@@ -204,6 +215,7 @@ async function load(id){
     o.receiveShadow=!mat.transparent
     o.castShadow=!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
   })
+  film?.scenery(model,atlas)
   const ribbon=new T.Group(),box=new T.Box3(),parts=[[],[],[]]
   const row=t.samples
   for(const [i,a] of row.entries()){
@@ -273,7 +285,7 @@ async function choose(id,custom){
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
   $('#duration').textContent='/ '+clock(duration)
   const which=ids.indexOf(id)
-  $('#round').textContent=(uhd?'AIF1 UHD':'AIF1')+'   /   ROUND  0'+(which+1)
+  $('#round').textContent=(film?'AIF1 FUHD':uhd?'AIF1 UHD':'AIF1')+'   /   ROUND  0'+(which+1)
   $('h1').textContent=track.cn
   $('p').textContent=track.name
   document.querySelector('nav [data-track="'+id+'"]').scrollIntoView({inline:'nearest',block:'nearest'})
@@ -301,6 +313,7 @@ async function choose(id,custom){
     }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
+    if(film)car.driverPose=bindDriver(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -397,8 +410,12 @@ function view(key){
   const haze=sky.material.uniforms.haze.value.setHex(track.id==='barcelona'?0xfbe7ce:track.id==='miami'?0xc7ecff:0xd7e5f0)
   const startPose=pose(track,0)
   sky.material.uniforms.light.value.copy(startPose.left).multiplyScalar(-.75).addScaledVector(startPose.forward,-.52).addScaledVector(up,.92).normalize()
-  if(uhd)uhd.sunlight(startPose)
+  if(uhd)uhd.sunlight(startPose,!!film)
   scene.fog=top?null:new T.Fog(haze,chase?210:280,chase?1350:1700)
+  if(film){
+    if(top)scene.background=null
+    else film.illuminate(track.id)
+  }
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -524,6 +541,7 @@ function render(take){
     const state=motion(a[i],b[i],seconds,fraction)
     const {s,left}=state,point=pose(track,s,left),p=point.p
     place(car,point,state)
+    car.driverPose?.(state)
     const chosen=i===focus
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
@@ -585,10 +603,10 @@ function render(take){
       cam.position.copy(eye);cam.lookAt(target)
       web.setViewport(width*i,0,width,height)
       web.setScissor(width*i,0,width,height)
-      lightView(s);web.render(scene,cam)
+      lightView(s);drawScene()
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)
-  }else {lightView();web.render(scene,cam)}
+  }else {lightView();drawScene()}
   const gates=[0,track.sectors[0],track.sectors[0]+track.sectors[1]]
   for(const [i,el] of [...$('#labels').children].entries()){
     const p=pose(track,gates[i]).p.project(cam)

@@ -33,7 +33,7 @@ try{
     const ids=await page.evaluate(()=>Object.keys(window.replays))
     results.push({page,report,ids,errors})
   }
-  for(const id of ['shanghai','monaco','barcelona','miami','baku']){
+  for(const id of new Set(results.flatMap(r=>r.ids))){
     const group=results.filter(r=>r.ids.includes(id))
     for(const {page,report} of group){
       await page.evaluate(id=>document.querySelector('button[data-track="'+id+'"]').click(),id)
