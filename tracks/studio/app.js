@@ -30,7 +30,8 @@ const money=n=>(n/10000).toLocaleString('zh-CN',{maximumFractionDigits:2})+' 万
 const time=n=>n==null?'未完赛':Math.floor(n/60)+':'+(n%60).toFixed(3).padStart(6,'0')
 const icon=(path,view='0 0 24 24')=>'<svg aria-hidden="true" viewBox="'+view+'"><path d="'+path+'"/></svg>'
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(icons[el.dataset.icon]))
-let team='AIF1', design, baseline, card, state, quote, catalog, keys, tracks, slot=0
+const defaultTeam='AIF1'
+let team=defaultTeam, design, baseline, card, state, quote, catalog, keys, tracks, slot=0
 let version=0, timer, messageTimer, reshape=()=>{}
 const el=(tag,txt='',cls='')=>{
   const e=document.createElement(tag)
@@ -236,8 +237,9 @@ $('#season').onclick=()=>{
   const input=el('input'),line=el('div','','row'),button=el('button','切换'),label=el('label','车队')
   input.id='team'
   label.htmlFor=input.id
-  input.value=team
-  button.onclick=()=>{$('#dialog').close();run('preview',null,true,input.value.trim())}
+  input.placeholder='默认车队'
+  input.value=team===defaultTeam?'':team
+  button.onclick=()=>{$('#dialog').close();run('preview',null,true,input.value.trim()||defaultTeam)}
   line.append(label,input,button)
   $('#content').append(line)
   row('已登记赛车',state.registered?.car_name||'尚未制造')

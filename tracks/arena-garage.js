@@ -33,7 +33,7 @@ function wheel(x) {
     ${ring(58,'#e6e3d5',2.2,'68 23.1')}${ring(53,'#777874',.7)}
     <path id="sidewall${x}" d="M-55 0a55 55 0 0 1 110 0" fill="none" stroke="none"/>
     <text fill="#f5f2e9" font-size="8" letter-spacing="2" font-weight="900" stroke="none">
-      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">AIF1</textPath></text>
+      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">FM</textPath></text>
     <circle r="46" fill="#161b1c" stroke="#090c0d" stroke-width="2"/>
     ${ring(45,'#a6a9a1',1.7)}${ring(41,'#585e5d',1)}${ring(36,'#717575',.8,'1 4')}
     ${Array.from({length:12},(_,i)=>`<g transform="rotate(${i*30})">
@@ -229,7 +229,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
     <div class="blueprint">
-      <svg viewBox="0 0 1120 452" role="img" aria-label="F1 赛车左视图与部件参数">
+      <svg viewBox="0 0 1120 452" role="img" aria-label="FM 赛车左视图与部件参数">
         <defs><marker id="arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8" markerHeight="7" orient="auto">
           <path d="M0 0L12 5L0 10L3 5Z" fill="var(--accent)" stroke="var(--paper)" stroke-width=".6"/></marker></defs>
         <g class="car-body"></g>
@@ -241,7 +241,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
       <div class="livery-picker"><select aria-label="选择车衣"></select><small hidden></small></div>
       <div class="swatches" role="group" aria-label="车衣配色"></div></div>`
   const header = slot.querySelector('.garage-head')
-  header.querySelector('b').textContent = design?.car_name || (design ? 'F1' : '暂无设计数据')
+  header.querySelector('b').textContent = design?.car_name || (design ? 'FM' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
   if (link) header.append(link)
   const select = slot.querySelector('select')
@@ -253,7 +253,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     slot.querySelector('.leaders').innerHTML=data.map(leader).join('')
     slot.querySelector('.part-list').innerHTML=data.map(([title,value,details],i)=>
       `<div><strong>${i+1}</strong>${title}<b>${value}</b><span>${details}</span></div>`).join('')
-    slot.querySelector('svg').setAttribute('aria-label','F1 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
+    slot.querySelector('svg').setAttribute('aria-label','FM 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
   }
   specs(design)
   function colors(el,t) {

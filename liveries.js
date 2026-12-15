@@ -42,5 +42,5 @@ export const teams={
   ernie:wrap('10','ERNIE','文心','1744bb 0a1f65 42cbd7 f7cd74',meow),
   'ernie-s':wrap('20','ERNIE S','文心 · 小','eafaff 103896 17bfff 617bfc 143589',meow),
   doubao:wrap('21','DOUBAO','豆包','6937c0 23125e 00caff e7abff'),
-  'quartermaster-race':wrap('88','AIF1','军需官','faf4e7 064333 cd1829 e1af41 202129',meow)
+  'quartermaster-race':wrap('88','FM','军需官','faf4e7 064333 cd1829 e1af41 202129',meow)
 }

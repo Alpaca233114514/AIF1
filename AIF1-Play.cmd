@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo AIF1  /  LOCAL RACE
+echo Formula Meow (FM)  /  LOCAL RACE
 echo 1   Watch Attack vs Vector    1 lap
 echo 2   Player vs Vector          Gamepad or WASD + Left Shift
 echo 3   Two players               Gamepads or WASD + Left Shift  /  Arrows + Right Shift

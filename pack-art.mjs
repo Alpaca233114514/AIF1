@@ -12,7 +12,7 @@ for(const list of ['selected','extra']){
 }
 const groups=['01 主力壁纸','02 扩展壁纸','03 军需官']
 const cards=[]
-const notes=['AIF1 · 本地画集','角色插画由 ImageGen 生成，参考作品权利归各自作者。未确认公开分发或商业使用许可。',meow,
+const notes=['Formula Meow · 本地画集','角色插画由 ImageGen 生成，参考作品权利归各自作者。未确认公开分发或商业使用许可。',meow,
   '军需官为节目组原创。Meow art/ 的 MIT 许可见 meow-LICENSE.txt，旧版 Sonnet 头像另列。','']
 await mkdir(output)
 for(const group of groups)await mkdir(join(output,group))

@@ -9,6 +9,6 @@
 
 原始中心线来自 [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/tree/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits)，© Tomislav Bacinger，[MIT 许可](source/LICENSE.md)。使用 it-1922、gb-1948、jp-1962、be-1925 四份 GeoJSON。高差参考 [Formula 1 高程资料](https://www.formula1.com/en/latest/article/highs-and-lows-which-f1-track-has-the-most-elevation-changes-.7I9JEcBw3R2AqXbnJ6hyvc)。
 
-生成器沿距离平滑中心线，校准起点和圈长，斯帕 La Source 略加宽以容纳防撞墙。弯心里程、沿程坡度、路宽、维修区、地形与建筑均为近似。每弯有入弯、弯心、出弯三道检查门。铃鹿 T9 之后从下层穿过，T15 前从上层返回。调校方向仅供试车参考，各站共用同一物理模型。数据中的 laps 为现实赛历参考，比赛圈数按 AIF1 模式决定。
+生成器沿距离平滑中心线，校准起点和圈长，斯帕 La Source 略加宽以容纳防撞墙。弯心里程、沿程坡度、路宽、维修区、地形与建筑均为近似。每弯有入弯、弯心、出弯三道检查门。铃鹿 T9 之后从下层穿过，T15 前从上层返回。调校方向仅供试车参考，各站共用同一物理模型。数据中的 laps 为现实赛历参考，比赛圈数按 FM 模式决定。
 
 根目录运行 `node tracks/build.mjs monza silverstone suzuka spa` 可重新生成这四站的 JSON 和基础 GLB。运行 `npm run build:race` 会生成九站 UHD 离线版。可在地图查看分段，在模型模式选择机位后切到跟车。实时驾驶示例为 `python -X utf8 tracks/race.py --track suzuka --humans 1 --mode short`。

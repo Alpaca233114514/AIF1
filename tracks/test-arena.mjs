@@ -11,12 +11,13 @@ try {
   const page = await browser.newPage({offline:true})
   const errors = []
   page.on('pageerror',e=>errors.push(e.message))
-  page.on('console',m=>{if(m.text().startsWith('AIF1 3D'))console.log(m.text().slice(0,380))})
+  page.on('console',m=>{if(m.text().startsWith('FM 3D'))console.log(m.text().slice(0,380))})
   page.setDefaultTimeout(5000)
   const origin = 'https://aif1.invalid/'
   const teams = ['A / 甲#1','B','C']
   const start = teams.map((team,i)=>({team,version:2,place:i+1,grid:i+1,finish:82+i}))
   const fixture = {
+    label:'AIF1 · 上海站',boardLabel:'AIF1 · 赛季积分',
     board:{standings:teams.map((team,i)=>({team,version:2,rank:i+1,rating:1600-i*100,races:i+1})),
       poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
     events:[
@@ -32,9 +33,9 @@ try {
   await page.route('**/*',async r=>{
     const path = r.request().url().slice(origin.length)
     if (path.startsWith('rank/')) {
-      const own = path.startsWith('rank/aif1/')
+      const own = path.startsWith('rank/fm/')
       return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><main id="page">'+
-        '<script src="/arena.js" data-rank-base="/rank/aif1/" data-episode-url="/ep-test/" '+
+        '<script src="/arena.js" data-rank-base="/rank/fm/" data-episode-url="/ep-test/" '+
         (own ? 'data-view="rank" data-src="/feed"' : '')+'></script></main>'})
     }
     if (path==='') return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><script src="/arena.js" data-view="episode" data-router="demo" data-src="/feed"></script>'})
@@ -54,12 +55,15 @@ try {
   await page.goto(origin)
   await visit('重试')
   await pick('#race tbody').waitFor()
+  assert.equal(await pick('.hero h1').innerText(),'Formula Meow')
+  assert.equal(await pick('#label').textContent(),'FM · 上海站')
   assert.deepEqual(await pick('#race tbody td:first-child').allTextContents(),['1','1','—'])
   assert.equal(await pick('#rank').isVisible(),false)
   await visit('排位总榜')
   await pick('#rows tbody').waitFor()
   assert.equal(await pick('a[href^="javascript:"]').count(),0)
   assert.equal(await pick('#episode').isVisible(),false)
+  assert.equal(await pick('#rank h1').innerText(),'FM · 赛季积分')
   await pick('.matrix summary').click()
   assert.equal(await pick('.matrix tbody tr:first-child td:nth-child(3)').innerText(),'1/0/0')
   await pick('th button').filter({hasText:'场次'}).click()
@@ -80,6 +84,7 @@ try {
   await visit('v2')
   await pick('.rk-sheet .rk-cell').first().click()
   await pick('.stage').waitFor()
+  assert.doesNotMatch(await pick('article').innerText(),/AIF1/i)
   const slider = pick('.stage input')
   await pick('.stage .controls [aria-label="播放"]').click()
   await page.waitForFunction(()=>Number(document.querySelector('aif1-arena').shadowRoot.querySelector('.stage input').value)>0)
@@ -264,18 +269,23 @@ try {
   await page.goto(origin+'rank/soccer/bot.html#me')
   await insertHost()
   const host=page.locator('#rk-hdr')
-  assert.equal(await host.locator('[data-game="aif1"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  const game=host.locator('[data-game="aif1"]')
+  assert.equal(await game.innerText(),'FM')
+  assert.equal(await game.getAttribute('title'),'Formula Meow')
+  await game.locator('span').evaluate(el=>{el.textContent='AIF1'})
+  await game.locator('span').filter({hasText:'FM'}).waitFor()
+  assert.equal(await host.locator('[data-game="aif1"]').getAttribute('href'),origin+'rank/fm/bot.html#me')
   assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'soccer')
   assert.equal(await panel.count(),0)
-  await page.goto(origin+'rank/aif1/')
+  await page.goto(origin+'rank/fm/')
   await insertHost()
   await pick('#rows tbody').waitFor()
   assert.equal(await pick('.rk-hdr,#rank .head nav').count(),0)
   assert.equal(await host.locator('[data-game][aria-current]').getAttribute('data-game'),'aif1')
   assert.equal(await host.locator('[data-nav][aria-current]').getAttribute('data-nav'),'board')
-  assert.equal(await host.locator('[data-nav="me"]').getAttribute('href'),origin+'rank/aif1/bot.html#me')
+  assert.equal(await host.locator('[data-nav="me"]').getAttribute('href'),origin+'rank/fm/bot.html#me')
   assert.equal(await host.locator('[data-nav="forum"]').getAttribute('href'),'/rank/forum/')
-  assert.equal(await pick('#rows .name').first().getAttribute('href'),origin+'rank/aif1/bot.html#'+encodeURIComponent(teams[0]))
+  assert.equal(await pick('#rows .name').first().getAttribute('href'),origin+'rank/fm/bot.html#'+encodeURIComponent(teams[0]))
   await host.locator('.mw-theme').click()
   await host.locator('#rk-acct').click()
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
@@ -430,7 +440,7 @@ try {
       return r.fulfill({path:root+url.pathname,...(/\.m?js$/.test(url.pathname)?{contentType:'text/javascript'}:{})})
     })
     page.setDefaultTimeout(30000)
-    await page.goto(origin+'index.html#aif1/rank')
+    await page.goto(origin+'index.html#fm/rank')
     await pick('#rows tbody').waitFor()
     assert.ok(!requests.some(p=>p.endsWith('.gz')))
     assert.ok(!requests.some(p=>p.startsWith('/aif1-3d/')))
@@ -479,7 +489,7 @@ try {
     assert.deepEqual(errors,[])
     assert.ok(!requests.includes('/aif1-3d/arena-driver.mjs'))
     console.log('Hosted modules, Studio callback, track replacement, 2D preference and mobile theater passed')
-    await page.goto(origin+'index.html#aif1/rank')
+    await page.goto(origin+'index.html#fm/rank')
     await pick('#rows tbody').waitFor()
     const samples=await page.evaluate(async()=>{
       const {createViewer}=await import('./aif1-3d/arena-3d.js')

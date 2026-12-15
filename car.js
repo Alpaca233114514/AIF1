@@ -48,7 +48,7 @@ export async function createCar(){
     else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
   })
   car.name='AIF1'
-  const credits='F1 2026 concept (polygon model) by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK via https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md, https://creativecommons.org/licenses/by/4.0/. AIF1 added UVs and wheel markings.'
+  const credits='F1 2026 concept (polygon model) by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK via https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md, https://creativecommons.org/licenses/by/4.0/. Formula Meow added UVs and wheel markings.'
   car.userData.credits=credits
   paint.color.set('#e8ebee')
   let revision=0
