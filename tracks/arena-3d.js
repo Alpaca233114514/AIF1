@@ -325,7 +325,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           target=point
           state=s
           const power=Number.isFinite(snap.energy_kj)?powerStatus({attack_ticks:0,...snap}):null
-          speedometer(Math.max(0,Math.round(s.speed*3.6)),power,snap)
+          speedometer(Math.max(0,Math.round(s.speed*3.6)),power,start,end,f)
         }
       }
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
@@ -365,7 +365,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         sun.shadow.camera.updateProjectionMatrix()
       }
       cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(eye)
-      lighting.align(center,radius)
+      lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus].position:null)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
       stream?.view(cam,sun,state.s,ahead)

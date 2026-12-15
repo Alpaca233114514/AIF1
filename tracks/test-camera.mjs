@@ -8,7 +8,16 @@ assert.deepEqual(displayDrive(0),{gear:1,level:0})
 assert.equal(displayDrive(351).gear,8)
 assert.ok(displayDrive(105).level<displayDrive(104).level)
 assert.equal(displayDrive(500).level,10)
-assert.deepEqual(displayDrive(100,{gear:2,rpm:9000}),{gear:2,level:6.9})
+const high={gear:1,rpm:12000},low={gear:2,rpm:7900}
+assert.deepEqual(displayDrive(100,low),{gear:2,level:4.6})
+assert.equal(displayDrive(0,{gear:1,rpm:3800}).level,0)
+for(const [from,to] of [[high,low],[low,high]]){
+  const mid=displayDrive(105,from,to,.5)
+  assert.equal(mid.gear,from.gear)
+  assert.ok(Math.abs(mid.level-6.9)<1e-8)
+  assert.deepEqual(displayDrive(105,from,to,1),displayDrive(105,to))
+}
+assert.ok(displayDrive(105,{v:28},{v:30},.5).level<displayDrive(100).level)
 assert.deepEqual(displayDrive(100,{gear:1}),displayDrive(100))
 for(const distance of [4,5,12,60]){
   const near=orbitNear(new V(distance,0,0))

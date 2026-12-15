@@ -1,11 +1,20 @@
 // 旧回放按车速估算。 Estimate only for legacy recordings.
 const shiftAt=[105,142,177,211,242,274,310,375]
-export function displayDrive(kmh,car){
+function sample(kmh,car){
   if(Number.isInteger(car?.gear)&&car.gear>=1&&car.gear<=8&&Number.isFinite(car.rpm))
-    return {gear:car.gear,level:Math.max(0,Math.min(10,9.2*car.rpm/12000))}
+    return {gear:car.gear,level:Math.max(0,Math.min(10,9.2*(car.rpm-3800)/8200))}
   const gear=shiftAt.findIndex(limit=>kmh<limit)
   const index=gear<0?shiftAt.length-1:gear
   return {gear:index+1,level:Math.max(0,Math.min(10,9.2*kmh/shiftAt[index]))}
+}
+
+// 用回放时间驱动指针，跳转和倍速播放不依赖上一帧。 Sample replay time without wall-clock lag.
+export function displayDrive(kmh,car,next,fraction=0){
+  if(!next)return sample(kmh,car)
+  const a=sample(Number.isFinite(car?.v)?car.v*3.6:kmh,car)
+  const b=sample(Number.isFinite(next.v)?next.v*3.6:kmh,next)
+  if(fraction>=1)return b
+  return {gear:a.gear,level:a.level+(b.level-a.level)*fraction}
 }
 
 const cx=135,cy=116,start=120,step=24
@@ -94,8 +103,8 @@ export function mountDial(root){
   const energy=$('#energy'),cells=$('#cells'),charge=$('#charge')
   const percent=$('#energy strong'),mode=$('#energy span')
   let previous=-1,priorPower,priorDrive
-  return (speed,power,car)=>{
-    const drive=displayDrive(speed,car)
+  return (speed,power,car,next,fraction)=>{
+    const drive=displayDrive(speed,car,next,fraction)
     if(speed!==previous||drive.gear!==priorDrive?.gear||drive.level!==priorDrive?.level){
       priorDrive=drive
       digits.textContent=speed

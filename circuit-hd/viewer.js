@@ -69,7 +69,7 @@ function drawScene(frame){
   if(film&&mode!=='map')film.draw(scene,cam,frame)
   else web.render(scene,cam)
 }
-function lightView(s,ahead=[]){
+function lightView(s,ahead=[],anchor){
   if(mode==='map')return
   const chase=following(mode)
   const close=film&&mode==='chase'&&!studio.busy?film.chaseShadows(atlas):null
@@ -79,7 +79,7 @@ function lightView(s,ahead=[]){
   const light=sky.material.uniforms.light.value
   atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
   if(uhd&&!film)uhd.visibility(circuit.model,cam,chase)
-  if(uhd)uhd.align(center,span)
+  if(uhd)uhd.align(center,span,anchor)
   sun.position.copy(center).addScaledVector(light,240)
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
@@ -337,7 +337,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     if(film)car.driverPose=bindDriver(car)
     vehicles.push(car)
@@ -614,7 +614,7 @@ function render(take){
     const strategy=request?'　预约 '+['','软','中','硬'][request]+'胎':''
     if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+strategy+'\n'+cp
     if(chosen){
-      speedometer(speed,power,a[i])
+      speedometer(speed,power,a[i],b[i],fraction)
       showTelemetry(replay.frames[idx],i)
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
@@ -632,7 +632,8 @@ function render(take){
       web.setScissor(width*i,0,width,height)
       const ahead=film&&!live&&!take&&mode==='chase'&&playing?
         previewDistances(replay.frames,now,parseFloat($('#rate').value),focus,replay.header.dt):[]
-      lightView(s,ahead)
+      const car=vehicles[split?i:focus]
+      lightView(s,ahead,!take&&cam.position.distanceTo(car.position)<20?car.position:null)
       drawScene(take||split?null:{mode,time:now,running:playing,car:vehicles[focus]})
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)

@@ -37,11 +37,11 @@ export function detail(T,web,scene,sun,sky){
       #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk)
   }}
-  function align(center,span){
-    // 光源投影对齐像素，抑制行驶时的闪烁。 Lock shadow texels to world coordinates.
+  function align(center,span,anchor){
+    // 近景以跟拍车为网格原点，远景仍对齐世界。 Snap relative to the tracked car, otherwise to the world.
     const pitch=span*2/sun.shadow.mapSize.x
     for(const axis of [axisX,axisY]){
-      const d=center.dot(axis)
+      const d=center.dot(axis)-(anchor?anchor.dot(axis):0)
       center.addScaledVector(axis,Math.round(d/pitch)*pitch-d)
     }
   }
