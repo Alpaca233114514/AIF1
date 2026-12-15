@@ -180,10 +180,15 @@ class DynamicsTests(unittest.TestCase):
                 exit_offset=c["left"]
                 self.assertGreater(t["throttle"],.5)
                 break
-        # 通过最低速点后允许开油。 Require trail braking until the speed minimum, then allow pickup.
+        # 最低速采样步可能已经补油抵消侧滑损失。 Scrub can still slow the car on the throttle pickup tick.
         slowest = min(range(len(apex)),key=lambda i:apex[i][0])
         self.assertGreaterEqual(slowest,1)
-        self.assertTrue(all(t["brake"]>0 for _,t in apex[:slowest+1]))
+        self.assertTrue(all(t["brake"]>0 for _,t in apex[:slowest]))
+        speed,trace = apex[slowest]
+        if not trace["brake"]:
+            self.assertGreater(trace["throttle"],0.)
+            self.assertLess(apex[slowest-1][0]-speed,DT*(trace["resist"]+trace["scrub"]))
+            self.assertTrue(all(not t["brake"] for _,t in apex[slowest:]))
         self.assertGreater(len(trail),7)
         self.assertGreater(trail[0][0]-trail[-1][0],.3)
         self.assertGreater(trail[-1][1]-trail[0][1],.12)
