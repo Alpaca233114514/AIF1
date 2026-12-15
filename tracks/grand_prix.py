@@ -4,13 +4,13 @@ import legacy_physics
 import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
 from arena import budget
-from game import Game, DT, MARGIN, PHYSICS
+from game import Game, DT, MARGIN, PHYSICS, PIT_VERSIONS
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-6"
+VERSION = "constructor-gp-7"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -36,12 +36,14 @@ class GrandPrix(Game):
         if mode not in ("short","gp"):
             raise ValueError("unknown race mode")
         self.mode = mode
-        self.current_pits = self.physics=="grip-14" and not (legacy_guidance or legacy_pits)
+        self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
-        if self.physics!="grip-14" and self.rules==VERSION:
+        if self.physics not in PIT_VERSIONS and self.rules==VERSION:
             self.rules = "constructor-gp-4"
         elif not self.current_pits and self.rules==VERSION:
             self.rules = "constructor-gp-5"
+        elif self.physics=="grip-14" and self.rules==VERSION:
+            self.rules = "constructor-gp-6"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -76,9 +78,9 @@ class GrandPrix(Game):
         self.history = [[] for _ in self.cars]
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
         self.legacy_guidance = legacy_guidance
-        self.stewards = PitControl(self) if self.physics=="grip-14" else None
+        self.stewards = PitControl(self) if self.physics in PIT_VERSIONS else None
         if experimental_limits and (not self.stewards or mode!="short" or not penalties):
-            raise ValueError("experimental limits require grip-14 short with penalties")
+            raise ValueError("experimental limits require grip-14 or later short with penalties")
         self.experimental_limits = experimental_limits
         self.peak = [0.]*n
         self.sample_stride = 1

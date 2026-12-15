@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from math import atan, ceil, floor, sqrt
 
 from contacts import Contacts, Motion
+import gearbox
 from dynamics import CAPACITY, SUBSTEPS, battery_draw, motor_limit, clamp, control, power_limit, settle
 from race_control import running
 from steering import FRONT, WHEELBASE, reset_turn, turn
@@ -54,6 +55,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     pedal = command.get("pedal")
     last = c.get("line_target",offset)
     v, left, side = c["v"], c["left"], c["lateral_v"]
+    # 滚动起步先匹配车速。 Match the initial ratio for a rolling start.
+    if "gear" in c and not game.turn and c["gear"] == 1 and v >= gearbox.SPEEDS[0]:
+        c["gear"] = 1+sum(v >= limit for limit in gearbox.SPEEDS[:-1])
     base_kw = machine.power-machine.motor if machine else 620.
     normal = machine.motor*machine.deploy if machine else 100.
     motor = normal*(1.65 if c["attack_ticks"] else 1.)
@@ -97,7 +101,14 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         if boost and requested>0:
             budget = c["energy_kj"]/h
             deployment = min(motor,motor_limit(budget) if updated else budget)
-        kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
+        engine_kw = base_kw
+        if "gear" in c:
+            power,coupling = gearbox.advance(c,v,round(h*1000))
+            engine_kw *= power*coupling
+            deployment *= coupling
+            if coupling < 1:
+                trace["shift"] = True
+        kw,thrust = power_limit(v,mass,down,engine_kw,deployment,derate,tyre)
         thrust = min(rear,thrust*(1-.72*c["slip"]))
         if game.progressive_grip and route is None:
             # 外轮越过路肩后牵引渐降。 Reduce drive progressively as the outside tyres leave the kerb.

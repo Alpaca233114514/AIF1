@@ -35,7 +35,7 @@ class Balance(unittest.TestCase):
         old = json.loads((ROOT/"designs/astra.json").read_text("utf8"))
         self.assertEqual(normalize(old),design())
         before = Game(1,0,[old],physics="grip-12")
-        new = Game(1,0,[design()])
+        new = Game(1,0,[design()],physics="grip-14")
         self.assertEqual(before.header()["designs"],[old])
         self.assertEqual(before.by_seat,new.by_seat)
         for speed in [96]*30+[0]*8:
