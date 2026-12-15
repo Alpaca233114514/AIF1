@@ -180,9 +180,6 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
     const span=96
     atlas=shadowAtlas(web,{filter:lighting.shadow.filter,nearEnd:68,farStart:82})
-    sun.shadow.mapSize.set(2048,2048)
-    sun.shadow.normalBias=.036
-    sun.shadow.bias=-.00012
     Object.assign(sun.shadow.camera,{near:.5,far:500,left:-span,right:span,top:span,bottom:-span})
     sun.shadow.camera.updateProjectionMatrix()
     sky.material.uniforms.haze.value.copy(scene.fog.color)
@@ -357,8 +354,11 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
       atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
-      const close=mode==='chase'&&(film||quality==='uhd')?(film||lighting).chaseShadows(atlas):null
-      if(!close)atlas.range.set(68,82)
+      const close=atlas.closeView(mode==='air'?null:eye.distanceTo(target.p))
+      if(!film){
+        sun.shadow.normalBias=close?.006:.036
+        sun.shadow.bias=close?-.000022:-.00012
+      }
       const radius=close?.span??span
       if(sun.shadow.camera.right!==radius){
         Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius})

@@ -158,5 +158,15 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       })
     }
   }
-  return {receive,prepare,reset,dispose,range}
+  function closeView(distance=0){
+    if(distance===null){
+      range.set(nearEnd,farStart)
+      return null
+    }
+    // 给前移和像素对齐留余量。 Keep the blend inside the shifted, texel-snapped frustum.
+    const span=Math.max(32,Math.ceil(distance)+14)
+    range.set(span-13,span-5)
+    return {span,lead:4}
+  }
+  return {receive,prepare,reset,dispose,range,closeView}
 }

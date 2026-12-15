@@ -16,7 +16,7 @@ const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
 const quality=document.body.dataset.quality||'hd'
 const picker=$('#quality')
-const levels={standard:['标准',1280*720,.75,512],hd:['HD',1920*1080,1,1024],uhd:['UHD',3840*2160,2,1280]}
+const levels={standard:['标准',1280*720,.75,512],hd:['HD',1920*1080,1,1024],uhd:['UHD',3840*2160,2,3072]}
 let level=quality
 if(quality==='fuhd'){
   picker.hidden=true
@@ -72,8 +72,11 @@ function drawScene(frame){
 function lightView(s,ahead=[],car,speed){
   if(mode==='map')return
   const chase=following(mode)
-  const close=mode==='chase'&&!studio.busy&&(film||car)?(film||uhd)?.chaseShadows(atlas):null
-  if(!close&&uhd)atlas.range.set(film?23:uhd.shadow.nearEnd,film?32:uhd.shadow.farStart)
+  const close=atlas.closeView(!studio.busy&&chase&&car?cam.position.distanceTo(car.position):null)
+  if(!film){
+    sun.shadow.normalBias=close?.006:uhd?.019:.042
+    sun.shadow.bias=close?-.000022:uhd?-.000067:-.00018
+  }
   const center=chase?cam.getWorldDirection(new V()).multiplyScalar(close?.lead??(film?7:18)).add(cam.position):ctrl.target.clone()
   const span=close?.span??(chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83)))
   const light=sky.material.uniforms.light.value
@@ -693,7 +696,7 @@ picker.onchange=()=>{
   const [label,,,size]=levels[level]
   sun.shadow.map?.dispose()
   sun.shadow.map=null
-  sun.shadow.mapSize.set(size,size)
+  sun.shadow.mapSize.setScalar(Math.min(size,web.capabilities.maxTextureSize))
   fitPixels()
   showProfile=describeTrack(track,ids.indexOf(track.id)+1,ids.length,label)
   dirty=true

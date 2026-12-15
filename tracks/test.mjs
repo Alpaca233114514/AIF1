@@ -191,6 +191,13 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     }
   })
   const material=new MeshStandardMaterial(),shader={...ShaderLib.standard,uniforms:{}}
+  for(const distance of [9,18,27.4,54]){
+    const {span,lead}=shadows.closeView(distance)
+    assert.ok(distance<shadows.range.x && shadows.range.x<shadows.range.y)
+    assert.ok(shadows.range.y+lead<span)
+  }
+  assert.equal(shadows.closeView(null),null)
+  assert.deepEqual(shadows.range.toArray(),[52,82])
   shadows.receive(material)
   material.onBeforeCompile(shader)
   assert.match(shader.fragmentShader,/aifShadow\( getShadow\( directionalShadowMap/)
