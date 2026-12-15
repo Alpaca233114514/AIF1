@@ -146,7 +146,7 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
     write(cells[1],names[i].slice(0,14))
     write(cells[2],gp?c.compound[0]:'')
     cells[2].style.color=compoundColor[c.compound]||''
-    write(cells[3],gp?c.age+'圈 · P'+c.stops:'')
+    write(cells[3],gp?c.age+'圈 · PIT '+c.stops:'')
     let state
     if(c.flag==='BLACK')state='DSQ'
     else if(c.flag==='RETIRED')state='DNF'
