@@ -429,7 +429,8 @@ function render(take){
   const focus=take?.seat??$('#driver').selectedIndex
   showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (a[focus].pit?.phase||!a[focus].lane||a[focus].lane==='TRACK'),
-    replay.header.pit_lane,a[focus].pit?.phase)
+    replay.header.pit_lane,a[focus].pit?.phase,
+    a[focus].v+fraction*(b[focus].v-a[focus].v))
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1

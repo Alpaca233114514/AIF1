@@ -1,6 +1,6 @@
 import {chaseView,pose as trackPose} from './camera.js'
 import {showGuide} from './motion.js'
-import {Group,Vector3 as V} from 'three'
+import {Color,Group,Vector3 as V} from 'three'
 import assert from 'node:assert/strict'
 
 const straight=(_,s)=>({p:new V(0,0,s),forward:new V(0,0,1),left:new V(1,0,0)})
@@ -33,4 +33,15 @@ assert.ok(geometry.boundingBox.getSize(new V()).x<1)
 assert.ok(material.transparent&&!material.depthWrite&&material.opacity<=.5)
 showGuide(circuit,straight,path,false)
 assert.equal(circuit.guide.visible,false)
+const live={root:new Group(),t:{length:100}}
+const guide=path.map((_,i)=>[0,2,i===0?50:90])
+for(const [speed,hex] of [[40,0x36ff9b],[49,0xffda36],[60,0xff4335],[40,0x36ff9b]]){
+  showGuide(live,straight,guide,true,null,null,speed)
+  const colors=live.guide.geometry.attributes.color
+  const at=i=>new Color().fromBufferAttribute(colors,i).getHex()
+  assert.equal(at(0),hex)
+  assert.equal(at(11),hex)
+  assert.equal(at(12),0x36ff9b)
+  assert.equal(live.root.children.length,1)
+}
 console.log('Camera and racing line OK')

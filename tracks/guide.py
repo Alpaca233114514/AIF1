@@ -25,7 +25,10 @@ def guide(track):
     if not car["finish"] or car["misses"]:
         raise ValueError(f"invalid demonstration lap for {track}")
     # 起跑格偏移不应让下一圈的示范线跳变。 Blend the grid launch into the periodic plan.
+    # 标准抓地力下倒推的制动速度，跨起点连续。 Periodic braking envelope at nominal grip.
+    limits = plan.profiles[5]
     for i,point in enumerate(path):
+        point.append(round(limits[i]**.5, 2))
         weight=min(1.,min(i,len(path)-i)*race.ds/100)
         point[0]=round(plan.line[i]+weight*(point[0]-plan.line[i]),3)
     return path
