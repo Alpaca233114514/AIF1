@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-const usage = `Formula Meow（FM） 造车 CLI · JSON on stdout, JSON errors on stderr
+const usage = `AIF1 造车 CLI · JSON on stdout, JSON errors on stderr
 aif1 schema | status
 aif1 rank games | spec | me | test | submit | status | board | opponents | matches | replay | test-replay | logs
   运行 aif1 rank --help 查看 Meow 参数。加 --local 使用本机裁判。

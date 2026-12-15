@@ -2050,6 +2050,9 @@
       const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
         local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
         ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
+      for(const order of replay.giveBack?.[at]||[]){
+        status.push(names[order.seat]+' → '+names[order.other]+' 还位 '+(order.ticks_left/10).toFixed(1)+' s')
+      }
       for(const ticket of get('pending_penalties')||[]){
         if(ticket.type==='TIME')continue
         const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'

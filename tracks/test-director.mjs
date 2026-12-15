@@ -25,7 +25,7 @@ try{
     const event=page.waitForEvent('download')
     await page.click(selector)
     const download=await event
-    if (name.endsWith('.mp4')) assert.match(download.suggestedFilename(),/^FM-/)
+    if (name.endsWith('.mp4')) assert.match(download.suggestedFilename(),/^AIF1-/)
     assert.ok(download.suggestedFilename().endsWith(name.slice(name.indexOf('.'))))
     const path=resolve(folder,name)
     await download.saveAs(path)

@@ -1,6 +1,6 @@
 import {displayDrive} from './instruments.js'
 import {chaseView,followRig,orbitNear,pose as trackPose} from './camera.js'
-import {showGuide} from './motion.js'
+import {showGuide,sportingFlags} from './motion.js'
 import {Color,Group,Vector3 as V} from 'three'
 import assert from 'node:assert/strict'
 
@@ -74,3 +74,16 @@ for(const [speed,hex] of [[40,0x36ff9b],[49,0xffda36],[60,0xff4335],[40,0x36ff9b
   assert.equal(live.root.children.length,1)
 }
 console.log('Camera and racing line OK')
+
+{
+  const car={race_flag:'GREEN',strikes:0,blue_for:null}
+  const control={incidents:[],reviews:[],give_back:[{seat:1,other:0,ticks_left:32}]}
+  const frame={cars:[car,car],control},penalty={}
+  const draw=()=>sportingFlags(frame,frame,0,i=>['pace','attack'][i],{style:{}},penalty)
+  draw()
+  assert.match(penalty.textContent,/attack → pace.*3\.2 s/)
+  control.give_back=[]
+  control.reviews=[{seat:1,other:0,decision:'returned'}]
+  draw()
+  assert.match(penalty.textContent,/已还位给 pace/)
+}

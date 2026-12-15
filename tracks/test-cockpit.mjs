@@ -81,7 +81,7 @@ try{
   assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
   await page.click('#details')
   assert.ok(await page.isVisible('#throttle'))
-  if(await page.evaluate(()=>['grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16'].includes(window.replays.shanghai.header.physics))){
+  if(await page.evaluate(()=>['grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17'].includes(window.replays.shanghai.header.physics))){
     assert.ok(await page.isVisible('#loads'))
     assert.match(await page.textContent('#steering'),/前轮 -?\d+\.\d{2}°/)
     assert.equal(await page.locator('#loads b').count(),4)

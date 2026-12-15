@@ -205,7 +205,7 @@ export function director({live,web,cam,ctrl,pose,view,state,draw,seek,setPlay}){
     const list=shots.length?shots:[current()]
     if(!list.every(valid))return note.textContent='请检查入点、出点和回放时长。'
     const before=state(),position=ctrl.object.position.clone(),target=ctrl.target.clone(),ratio=web.getPixelRatio()
-    const name=filename(before.track.id,'FM')+'.mp4'
+    const name=filename(before.track.id,'AIF1')+'.mp4'
     const height=encode?+$('#resolution').value:720,width=height*16/9,fps=+$('#fps').value
     const timeline=list.map(s=>prepareShot(s,before,pose))
     const total=timeline.reduce((n,s)=>n+length(s),0)
