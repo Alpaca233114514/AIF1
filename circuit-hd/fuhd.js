@@ -338,9 +338,9 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     shadow.map=null
     shadow.mapSize.set(px,px)
   }
-  resolution(Math.min(smooth?1536:3072,web.capabilities.maxTextureSize))
+  resolution(Math.min(smooth?3072:4096,web.capabilities.maxTextureSize))
   // 双面路肩的顶点法线可能朝下。 Avoid pushing reversed kerb normals under the road.
-  Object.assign(shadow,{bias:smooth?-.000046:-.000028,normalBias:0,radius:1})
+  Object.assign(shadow,{bias:smooth?-.000022:-.000017,normalBias:0,radius:1})
   sun.color.setHex(0xffe0b6)
   sun.intensity=4.25
   hemi.color.setHex(0xaccdff)
@@ -359,11 +359,6 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     scene.background=environment.texture
     const haze=({spa:0xb9cbd3,barcelona:0xe2cfb9,miami:0xb3d4e1,baku:0xd6d2ca})[id]??0xc2d0dc
     scene.fog=new T.FogExp2(haze,id==='spa'?.00155:.00126)
-  }
-  function chaseShadows(atlas){
-    // 保留镜头后侧的过渡余量。 Keep the blend inside the light camera even behind the eye.
-    atlas.range.set(19,27)
-    return {span:32,lead:4}
   }
   function scenery(model,atlas,track){
     const materials=new Map()
@@ -434,5 +429,5 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     for(const m of converted.values())m.dispose()
     grain.dispose()
   }
-  return {illuminate,chaseShadows,draw:effects?.draw??((world,cam)=>web.render(world,cam)),reset:effects?.reset,scenery,paint,dispose}
+  return {illuminate,draw:effects?.draw??((world,cam)=>web.render(world,cam)),reset:effects?.reset,scenery,paint,dispose}
 }

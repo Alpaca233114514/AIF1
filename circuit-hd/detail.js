@@ -9,7 +9,8 @@ export function detail(T,web,scene,sun,sky){
   hemi.intensity=1.32
   sun.color.setHex(0xffeacc)
   sun.intensity=3.36
-  sun.shadow.mapSize.set(1280,1280)
+  const pixels=Math.min(3072,web.capabilities.maxTextureSize)
+  sun.shadow.mapSize.set(pixels,pixels)
   sun.shadow.normalBias=.019
   sun.shadow.bias=-.000067
   web.toneMappingExposure=1.09
@@ -22,18 +23,25 @@ export function detail(T,web,scene,sun,sky){
     axisY.crossVectors(light,axisX)
   }
   const shadow={nearEnd:22,farStart:36,filter(shader){
-    // 双线性深度比较，减少每个像素的重复采样。 Four comparisons reconstruct a continuous shadow edge.
+    // 二次样条权重让阴影跨像素平滑移动。 Quadratic B-spline weights smooth sub-texel motion.
     const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace('shadowCoord.z += shadowBias;',
       'shadowCoord.z += shadowBias; vec2 slope = receiverSlope(shadowCoord.xyz, shadowMapSize);').replace(
       /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
       `#if defined( SHADOWMAP_TYPE_PCF )
-        vec2 px = shadowCoord.xy * shadowMapSize - .5;
-        vec2 f = fract(px), unit = 1. / shadowMapSize;
-        vec2 p = (floor(px) + .5) * unit;
-        float z = shadowCoord.z - dot(f,slope);
-        shadow = mix(
-          mix(texture2DCompare(shadowMap, p, z), texture2DCompare(shadowMap, p + vec2(unit.x,0.), z+slope.x), f.x),
-          mix(texture2DCompare(shadowMap, p + vec2(0.,unit.y), z+slope.y), texture2DCompare(shadowMap, p + unit, z+slope.x+slope.y), f.x), f.y);
+        vec2 px = shadowCoord.xy * shadowMapSize;
+        vec2 f = fract(px) - .5;
+        vec2 lo = .5 * (.5 - f) * (.5 - f);
+        vec2 hi = .5 * (.5 + f) * (.5 + f);
+        vec2 mid = 1. - lo - hi;
+        vec3 wx = vec3(lo.x, mid.x, hi.x), wy = vec3(lo.y, mid.y, hi.y);
+        shadow = 0.;
+        for(int y=0; y<3; ++y){
+          for(int x=0; x<3; ++x){
+            vec2 offset = vec2(x,y) - 1. - f;
+            vec2 uv = shadowCoord.xy + offset / shadowMapSize;
+            shadow += wx[x] * wy[y] * texture2DCompare(shadowMap, uv, shadowCoord.z + dot(offset,slope));
+          }
+        }
       #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk)
   }}
@@ -84,13 +92,13 @@ export function detail(T,web,scene,sun,sky){
   function samples(m){
     return ['Asphalt','Pit','ShadowLine'].includes(m.name)?8:m.alphaTest?1:2
   }
-  // 阴影投影精度为 6.25 cm，合并 3 cm 内的顶点。 Cluster only shadow indices below a texel.
+  // 只合并约 1 cm 内的投影顶点。 Keep shadow clusters below a close-view texel.
   const ranges=new WeakMap()
   function shadowIndices(geometry){
     const xyz=geometry.attributes.position,index=geometry.index.array
     const buckets=new Map(),remap=new Uint32Array(xyz.count)
     for(let i=0;i<xyz.count;i++){
-      const key=Math.round(xyz.getX(i)*34)+1024*(Math.round(xyz.getY(i)*34)+1024*Math.round(xyz.getZ(i)*34))
+      const key=Math.round(xyz.getX(i)*100)+1024*(Math.round(xyz.getY(i)*100)+1024*Math.round(xyz.getZ(i)*100))
       if(!buckets.has(key))buckets.set(key,i)
       remap[i]=buckets.get(key)
     }

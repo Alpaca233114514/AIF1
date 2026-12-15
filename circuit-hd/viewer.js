@@ -56,8 +56,11 @@ function drawScene(frame){
 function lightView(s,ahead=[]){
   if(mode==='map')return
   const chase=following(mode)
-  const close=film&&mode==='chase'&&!studio.busy?film.chaseShadows(atlas):null
-  if(film&&!close)atlas.range.set(23,32)
+  const close=atlas.closeView(mode==='chase'&&!studio.busy?0:null)
+  if(!film){
+    sun.shadow.normalBias=close?.006:uhd?.019:.042
+    sun.shadow.bias=close?-.000022:uhd?-.000067:-.00018
+  }
   const center=chase?cam.getWorldDirection(new V()).multiplyScalar(close?.lead??(film?7:18)).add(cam.position):ctrl.target.clone()
   const span=close?.span??(chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83)))
   const light=sky.material.uniforms.light.value
