@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview, project
+from arena_export import export, preview, project, website
 
 
 class ArenaExportTests(unittest.TestCase):
