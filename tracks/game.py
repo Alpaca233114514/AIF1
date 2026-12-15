@@ -1,6 +1,7 @@
 import json
 import math
 import dynamics
+import gearbox
 import legacy_physics
 from physics import PhysicsEngine
 import re
@@ -33,8 +34,9 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-14"
-AERO_VERSIONS = ("grip-13",PHYSICS)
+PHYSICS = "grip-15"
+PIT_VERSIONS = ("grip-14",PHYSICS)
+AERO_VERSIONS = ("grip-13",*PIT_VERSIONS)
 GUIDED_VERSIONS = ("grip-11","grip-12",*AERO_VERSIONS)
 PROGRESSIVE_VERSIONS = ("grip-10",*GUIDED_VERSIONS)
 SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
@@ -144,6 +146,9 @@ class Game:
         self.current_physics = self.physics in ("grip-9",*PROGRESSIVE_VERSIONS)
         self.progressive_grip = self.physics in PROGRESSIVE_VERSIONS
         self.guided_exit = self.physics in GUIDED_VERSIONS
+        if self.physics == PHYSICS:
+            for car in self.cars:
+                gearbox.publish(car)
         self.finish_records = {}
         self.engine = PhysicsEngine(self) if self.physics in ("grip-8","grip-9",*PROGRESSIVE_VERSIONS) else None
 
@@ -309,6 +314,10 @@ class Game:
             self.engine.step(orders, previous, active, traces, DT)
         else:
             legacy_physics.step(self, orders, previous, active, traces, yellow, DT, MARGIN)
+        if self.physics == PHYSICS:
+            for car,trace in zip(self.cars,traces):
+                gearbox.publish(car)
+                trace.update(gear=car["gear"],rpm=car["rpm"],shift_ms=car["shift_ms"])
         self.turn += 1
         self.done = self.turn >= getattr(self,"max_ticks",3000) or not any(map(running, self.cars))
         if self.current_physics:
@@ -319,6 +328,8 @@ class Game:
                         s=c.get("completed",1)*self.length)
             if not any(map(running,self.cars)) and self.engine.parking:
                 self.done = False
+        if self.done and self.multi and self.current_pits:
+            self.stewards.settle_classified()
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
         skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()

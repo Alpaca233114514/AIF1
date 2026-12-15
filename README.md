@@ -91,6 +91,15 @@ go build -trimpath ./cmd/aif1
 
 默认账本为 `tracks/runs/constructors.sqlite3`。车手快照保存在数据库中，赛事回放放在同名 `.races` 目录，备份时需要一并保留。Windows 上运行 `python -X utf8 tracks/pack_constructor.py` 可生成独立的无图形参赛包，打包前先编译 CLI。
 
+## Meow 排位 CLI
+
+在根目录运行 `python -X utf8 rank_cli.py --help` 或 `aif1 rank --help`。[Meow 接入说明](tracks/MEOW.md)包含本地报名、试跑、查询和导出回放的命令。线上赛车项目需要 Meow 服务端开通。下面的命令只使用本机裁判。
+
+```sh
+python -X utf8 rank_cli.py --local test tracks/drivers/nova.cpp --design tracks/designs/nova.json --opp ai:aif1:vector --track shanghai -o nova.json.gz
+python -X utf8 tracks/verify.py nova.json.gz
+```
+
 ## 观赛和驾驶
 
 回放底栏可以切换五种视角。用「全图」看车群分布，用「三维」看赛道，用「跟车」稳定跟随当前车手。跟车时点顶部「赛车线」开关半透明箭头，点「遥测」查看踏板、目标走线、轮胎温度和寿命。

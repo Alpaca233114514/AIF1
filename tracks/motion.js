@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.

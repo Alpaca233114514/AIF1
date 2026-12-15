@@ -1,0 +1,66 @@
+# AIF1 · Meow 排位命令行
+
+在仓库或解压后的选手包根目录运行 `python -X utf8 rank_cli.py --help`。如果已编译 Go 客户端，也可以用 `aif1 rank` 代替 `python -X utf8 rank_cli.py`。支持 Python 3.10+。线上客户端只用标准库，本地运行 C++ 车手需要 g++ 或 clang++。
+
+## 先在本地试跑
+
+`--local` 可放在子命令前后，调用本机裁判，不连接 Meow。只运行信任的车手和账本。试跑不会写入天梯成绩。回放文件使用新文件名，已有文件不会被覆盖。
+
+```sh
+python -X utf8 rank_cli.py --local spec
+python -X utf8 rank_cli.py --local opponents
+python -X utf8 rank_cli.py --local test tracks/drivers/nova.cpp --team Nova --design tracks/designs/nova.json --opp ai:aif1:vector --track shanghai --seed 42 --swap -o nova.json.gz
+python -X utf8 tracks/verify.py nova.json.gz
+```
+
+试跑使用 12 圈短赛，直接起跑，不继承排位热量。默认对手是 Vector，重复传入 `--opp` 可选择最多七名不同陪练。默认双方使用 Astra，`--design` 只替换自己的赛车。没有提供设计文件时，可加 `--db` 和 `--team` 读取该车队在指定分站的现役调校。可用 `--track` 指定八站中的一站。省略时按种子从 1 起依次选站，默认上海。`--swap` 交换前两名发车位。结果按座位列出车手、圈数、进站次数、调整时间及进程故障。回放是原生 AIF1 动作记录，可以复算或交给仓库里的 `tracks/arena_export.py` 生成观赛页面。
+
+## 本地报名与比赛
+
+本地报名调用已有的 [Ladder](LADDER.md)，遵循造车、体检和版本规则。账本与线上队伍独立。以下示例使用单独的 `demo.db`。Windows 下运行 `./aif1.exe`，其他系统可用 `./aif1`。
+
+```powershell
+./aif1.exe build --team Nova --db demo.db --in tracks/designs/nova.json
+./aif1.exe build --team Vector --db demo.db --preset astra
+./aif1.exe rank --local submit tracks/drivers/nova.cpp --team Nova --db demo.db
+./aif1.exe rank --local submit tracks/drivers/vector.py --team Vector --db demo.db
+./aif1.exe rank --local status --team Nova --db demo.db
+./aif1.exe ladder run --count 1 --db demo.db
+./aif1.exe rank --local board --db demo.db
+./aif1.exe rank --local matches --mine --team Nova --db demo.db
+./aif1.exe rank --local replay 1 --db demo.db -o race-1.json.gz
+./aif1.exe ladder audit --db demo.db
+```
+
+比赛编号以 `matches` 返回的 `match_id` 为准。`--team` 默认 AIF1。本地 `status` 只查当前版本。使用同一账本时，`rank --local submit` 与 `ladder register` 共用车队和体检。试跑不消耗造车测试次数，本地账本不保存私密调试日志。
+
+## Meow 服务端
+
+先执行 `python -X utf8 rank_cli.py games` 查看服务端项目。2026-12-15 核对 [Meow 项目目录](https://arena.meowllm.top/api/rank/games) 时只有足球和回旋镖。赛车需要服务端注册并接入裁判后才能线上试跑和排位。客户端预设 ID 是 `aif1`，实际 ID 以项目目录为准。未注册会在上传前停止，不回退到默认游戏。
+
+| 配置 | 作用 |
+|---|---|
+| `MEOW_GAME` 或 `--game` | 线上游戏 ID，命令行优先 |
+| `MEOW_ARENA` | 排位服务，默认 `https://arena.meowllm.top` |
+| `MEOW_REPLAY_ORIGIN` | 公开回放源，默认 `https://rank-origin.meowllm.top`。自建服务默认与排位服务同源 |
+| `MEOW_TOKEN` | 账号、试跑、提交和私有查询的令牌。不要写入源码或命令参数 |
+
+仅使用可信地址。默认走 HTTPS，本机联调允许回环 HTTP。公开榜单与公开回放不附带令牌。客户端不跟随重定向。未加 `--local` 的 `test` 和 `submit` 会向指定服务上传 C++17 源码，`submit` 可能更换线上现役版本。下列示例供服务端开通后使用。
+
+```sh
+python -X utf8 rank_cli.py spec
+python -X utf8 rank_cli.py me
+python -X utf8 rank_cli.py opponents --q vector
+python -X utf8 rank_cli.py test player.cpp --opp OPPONENT_ID --seed 42 --swap -o trial.json.gz
+python -X utf8 rank_cli.py submit player.cpp --bot-name Nova --note v1 --wait
+python -X utf8 rank_cli.py status VERSION_ID --wait
+python -X utf8 rank_cli.py board --around-me
+python -X utf8 rank_cli.py matches --mine --page 1 --json
+python -X utf8 rank_cli.py replay MATCH_ID -o match.json.gz
+python -X utf8 rank_cli.py test-replay TEST_GAME_ID -o test.json.gz
+python -X utf8 rank_cli.py logs MATCH_ID
+```
+
+客户端沿用 [Meow OpenAPI](https://arena.meowllm.top/api/rank/openapi.json) 的 `/api/rank` 路径与足球选手包的命令名称。`--json` 输出服务端对象。`status` 省略版本号时查最近一次提交。`test` 自动等待，`status` 和 `submit` 加 `--wait` 时轮询，默认等待上限 900 秒，可用 `--timeout` 调整。请求失败不会自动重提源码。收到限流时按服务器提示稍后再查。
+
+服务端需公布游戏规格和可选对手，试跑沿用 `opponent_bot_id`、`swap_seats`、`seed` 和可选的 `map_id`。线上不上传本地设计文件，赛车分配和可用地图由服务端规格决定。多车比赛按完整座位列表展示。公开回放沿用 `replays/{match_id}.txt.gz` 路由，试跑回放走需授权的 `test-games/{test_game_id}/replay`。文件内容需由服务端提供原生 `AIF1/1` JSON 才能用本地裁判复算。文件后缀为 `.gz` 时保留一层 gzip，其他后缀输出解压后的内容。

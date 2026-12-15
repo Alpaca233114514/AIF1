@@ -25,6 +25,7 @@ def verify(doc, expand=False):
         g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_guidance=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-1",
+                      legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
         g = Game(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
