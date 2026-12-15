@@ -1,4 +1,4 @@
-# AIF1 造车 CLI · constructor-2
+# Formula Meow（FM） 造车 CLI · constructor-2
 
 完成 build 后，用 [天梯命令](tracks/LADDER.md) 登记车手、匹配和办积分赛。四条首发赛道是 [可扩充目录](tracks/circuits.json) 的初始内容。进入第一站时固定当前车队的赛历。
 
@@ -23,7 +23,7 @@
 python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack.py
 ```
 
-第一次 advance 从季前进入上海。第二次封存上海，再进入摩纳哥。每次封存使用最后一次成功登记的设计。上例中的 24° 只演示操作，AI 应根据成绩和策略自行决定。用自己的车队名分开计账。默认车队为 AIF1。
+第一次 advance 从季前进入上海。第二次封存上海，再进入摩纳哥。每次封存使用最后一次成功登记的设计。上例中的 24° 只演示操作，AI 应根据成绩和策略自行决定。用自己的车队名分开计账。不指定 `--team` 时使用本地默认账本。
 
 ## 命令契约
 
@@ -52,7 +52,7 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 
 grip-13 可用 `aif1 edit --set suspension.front_weight=49 --set suspension.cg_offset_mm=-15 --set floor.cp_offset_mm=-80 --set floor.load_pct=106` 生成设计。字段范围、气流和电量模型见[选手协议](tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。重心和气动中心都从前轴向后量，性能卡给出 `cg_mm`、`cg_height_mm` 和 200 km/h 时的 `cp_mm`。调校不会改写已封存的分站设计。
 
-统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 AIF1 游戏规则。
+统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 FM 游戏规则。
 
 阻力和下压力都由动压乘等效面积得到。底板离地间隙受气动压缩与路面起伏影响，起伏用约 12 米内的坡度变化近似。grip-5 起将相同的路面起伏和悬挂抓地修正用于比赛子步。前后翼产生的有符号气动偏差分配到两轴，弯速预估按先饱和的一轴计算。直道减阻、尾流和损伤影响实际载荷。胎耗随里程、横向加速度和负载不平衡累积。热模型按输出和迎风散热积分，108°C 起降功率，最高降 45%。物理与费用公式见 [constructor.py](tracks/constructor.py)。性能卡是固定工况的归一化指标，不用于判定比赛胜负。
 

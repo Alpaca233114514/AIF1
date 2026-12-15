@@ -1,3 +1,4 @@
+import {mountDial} from './instruments.js'
 import {CanvasTexture,Sprite,SpriteMaterial,SRGBColorSpace,Vector3} from 'three'
 
 const $=s=>document.querySelector(s)
@@ -6,40 +7,13 @@ function write(el,value){
   if(el.textContent!==text)el.textContent=text
 }
 const pad=x=>String(x).padStart(2,'0')
-const point=(angle,r)=>{
-  const rad=angle*Math.PI/180
-  return [120+r*Math.cos(rad),120+r*Math.sin(rad)]
-}
-const start=145,sweep=250
+export let speedometer
 if(typeof document!=='undefined'){
-  for(const arc of document.querySelectorAll('#dial .track,#dial .fill')){
-    arc.setAttribute('d','M'+point(start,106)+' A106 106 0 1 1 '+point(start+sweep,106))
-  }
-  for(let i=0;i<=40;i++){
-    const angle=start+sweep*i/40
-    const tick=document.createElementNS('http://www.w3.org/2000/svg','path')
-    tick.setAttribute('d','M'+point(angle,99)+' L'+point(angle,i%5?95:88))
-    $('#ticks').append(tick)
-    if(i%10===0){
-      const label=document.createElementNS(tick.namespaceURI,'text')
-      const [x,y]=point(angle,76)
-      label.setAttribute('x',x)
-      label.setAttribute('y',y+4)
-      label.textContent=i*10
-      $('#ticks').append(label)
-    }
-  }
+  speedometer=mountDial($('#hud'))
   $('#details').onclick=e=>{
     const on=document.body.classList.toggle('telemetry')
     e.currentTarget.setAttribute('aria-pressed',String(on))
   }
-}
-
-export function speedometer(speed){
-  const value=Math.min(400,Math.max(0,speed))
-  $('#speed').textContent=speed
-  $('#dial .fill').style.strokeDasharray=value+' 400'
-  $('#needle').setAttribute('transform','rotate('+(start+90+sweep*value/400)+' 120 120)')
 }
 
 export function clock(seconds){
@@ -101,13 +75,46 @@ export function liveResults(replay,score){
   return '完赛顺序　'+rows.join('　')
 }
 
+export const sectors=['#e05430','#3174c4','#e7a022']
+
+// Use the same longitudinal sample coordinates as the 3D circuit.
+export function describeTrack(track,round,total,quality=''){
+  $('#round').textContent='ROUND '+pad(round)+' / '+pad(total)+(quality?'  ·  '+quality:'')
+  $('h1').textContent=track.cn
+  $('article p').textContent=track.name
+  $('#stats').innerHTML='<div><b>'+(track.length/1000).toFixed(3)+'</b><em>km</em></div><div><b>'+track.turns.length+'</b><em>弯道</em></div>'
+  $('#sectors').innerHTML=track.sectors.map((len,i)=>
+    '<div class="row" style="--c:'+sectors[i]+';flex:'+len+'"><b>S'+(i+1)+'</b> '+(len/1000).toFixed(3)+' km</div>').join('')
+  const heights=track.samples.map(row=>row[2]),lo=Math.min(...heights),hi=Math.max(...heights)
+  const elevation=h=>54-48*(h-lo)/Math.max(.01,hi-lo)
+  const line='M'+track.samples.filter((_,i)=>i%5===0).map(r=>
+    (260*r[0]/track.length).toFixed(2)+','+elevation(r[2]).toFixed(2)).join('L')+'L260,'+elevation(heights[0])
+  $('#terrainArea').setAttribute('d',line+'V60H0Z')
+  $('#terrainLine').setAttribute('d',line)
+  $('#relief').textContent='高差 '+(hi-lo).toFixed(1)+' m'
+  $('#lapDistance').textContent=(track.length/1000).toFixed(3)+' km'
+  const cursor=$('#cursor')
+  return (s,y)=>cursor.setAttribute('transform','translate('+(260*Math.max(0,Math.min(1,s/track.length)))+' '+elevation(y)+')')
+}
+
 export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
   const board=$('#board'),leader=cars[ranking[0]]
+  write($('#driverName'),names[focus])
   $('#position').textContent=pad(rank(focus))
   $('#field').textContent='/ '+pad(cars.length)
   if(board.childElementCount!==cars.length){
     board.replaceChildren(...cars.map(()=>{
       const row=document.createElement('div')
+      row.tabIndex=0
+      row.setAttribute('role','button')
+      row.onclick=()=>{
+        const select=$('#driver')
+        select.selectedIndex=Number(row.dataset.seat)
+        select.dispatchEvent(new Event('change'))
+      }
+      row.onkeydown=e=>{
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();row.click()}
+      }
       row.innerHTML='<b></b><span></span><i></i><small></small><em></em>'
       return row
     }))
@@ -115,6 +122,11 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
   ranking.forEach((i,j)=>{
     const c=cars[i],row=board.children[j],cells=row.children
     row.classList.toggle('selected',focus===i)
+    if(row.ariaPressed!==String(focus===i))row.ariaPressed=String(focus===i)
+    if(row.dataset.seat!==String(i)){
+      row.dataset.seat=i
+      row.title='跟随 '+names[i]
+    }
     row.style.setProperty('--car-color',carColors[i])
     write(cells[0],rank(i))
     write(cells[1],names[i].slice(0,14))

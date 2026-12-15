@@ -131,7 +131,7 @@ export function powerStatus(c){
   const percent=c.energy_kj>=800?100:clamp(Math.round(c.energy_kj/8),0,99)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
-  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
+  const color=c.overtake?'#ffce69':c.regen_kw>2?'#6ff5ff':c.deployment_kw>1?'#ffce69':'#b6e6ff'
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
 }
 
@@ -254,9 +254,15 @@ export function showTelemetry(frame,seat){
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
+export function carIndex(name,seat,owner){
+  if(owner&&name===owner)return 3
+  const i=['Attack','Pace','Cruise'].indexOf(name)
+  return i<0?seat%3:i
+}
+
 export function defaultDriver(replay,search=globalThis.location?.search){
   if(replay.humans||replay.human_seats)return 0
-  const requested=new URLSearchParams(search).get('driver')
+  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver
   if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector

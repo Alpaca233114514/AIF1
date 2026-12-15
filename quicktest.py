@@ -7,7 +7,7 @@ import sys
 
 def main():
     if sys.version_info < (3, 10):
-        sys.exit("AIF1 requires Python 3.10 or later.")
+        sys.exit("Formula Meow requires Python 3.10 or later.")
     root = Path(__file__).resolve().parent
     python = [sys.executable, "-X", "utf8"]
     print("Shanghai | 1 lap | attack vs vector", flush=True)

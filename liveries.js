@@ -11,6 +11,7 @@ function wrap(no,label,name,palette,credit=fish){
 }
 
 export const personal={
+  adachi:{...wrap('00','adachi','安达与岛村','22243f 181932 ee4559 ffc56c fff5da','soyo174'),blend:true,layout:'autumn'},
   bokuyaba:{...wrap('71','BOKUYABA','我心里危险的东西','312c46 191828 aa98c7 e5d9e9','Alpaca233114514'),blend:true},
   'bloom-into-you':{...wrap('72','BLOOM','终将成为你','45665e 253936 a9c7b2 f1b4ae','Alpaca233114514'),blend:true},
   botan:{...wrap('73','BOTAN','上伊那牡丹','914e62 592e43 e998a6 f5d0a3','Alpaca233114514'),blend:true},
@@ -42,5 +43,5 @@ export const teams={
   ernie:wrap('10','ERNIE','文心','1744bb 0a1f65 42cbd7 f7cd74',meow),
   'ernie-s':wrap('20','ERNIE S','文心 · 小','eafaff 103896 17bfff 617bfc 143589',meow),
   doubao:wrap('21','DOUBAO','豆包','6937c0 23125e 00caff e7abff'),
-  'quartermaster-race':wrap('88','AIF1','军需官','faf4e7 064333 cd1829 e1af41 202129',meow)
+  'quartermaster-race':wrap('88','FM','军需官','faf4e7 064333 cd1829 e1af41 202129',meow)
 }

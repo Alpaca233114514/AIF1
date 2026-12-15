@@ -1,6 +1,7 @@
 import {readFile,open,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {execFileSync} from 'node:child_process'
+import {packCars} from '../tracks/pack-cars.mjs'
 import {existsSync} from 'node:fs'
 import {makeModel} from './model.mjs'
 
@@ -31,6 +32,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  './instruments.js':'./tracks/instruments.js',
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
@@ -73,8 +75,8 @@ for(const id of ids){
   buttons.push('<button data-track="'+id+'">'+track.cn+'</button>')
   console.log(id,model.length)
 }
-for(const name of ['04-gemini','06-gpt','03-claude'])add(name,await readFile('models/'+name+'.glb'))
-add('data',Buffer.from(JSON.stringify({sources,replays})))
+const liveryDriver=await packCars(add)
+add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver})))
 async function boot(){
   try{
     window.unpack=async id=>{
@@ -84,7 +86,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    const {sources,replays,liveryDriver}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){
@@ -101,7 +104,7 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Mediabunny 1.66.7, MPL-2.0, source: https://github.com/Vanilagy/mediabunny/tree/v1.66.7',await read('node_modules/mediabunny/LICENSE'),
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
-  'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
+  'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. Formula Meow added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
 template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length===5?'五站':'九站')
 if(uhd){

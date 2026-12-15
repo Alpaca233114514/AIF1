@@ -48,8 +48,35 @@ try{
   const colors=await page.locator('#board>div').evaluateAll(rows=>rows.map(r=>r.style.getPropertyValue('--car-color')))
   assert.equal(new Set(colors).size,count)
   await driver.selectOption({index:original})
+  await checkDial()
   await page.locator('#seek').evaluate(el=>{el.value=47.1;el.dispatchEvent(new Event('input'))})
   await snap('chase')
+  async function checkDial(){
+    if(!await page.isVisible('#energy'))return
+    const data=await page.locator('#energy').evaluate(el=>{
+      const speed=document.querySelector('#speed').getBoundingClientRect()
+      const ers=el.querySelector('div').getBoundingClientRect()
+      return {
+        clear:ers.right<speed.left||ers.top>=speed.bottom,
+        singleLine:ers.height<=parseFloat(getComputedStyle(el.querySelector('div')).lineHeight)+1,
+        gear:document.querySelector('#gear b').textContent,
+        unit:document.querySelector('#readout small').textContent,
+        ticks:document.querySelectorAll('#ticks text').length,
+        label:el.querySelector('strong').textContent,
+        charge:parseFloat(document.querySelector('#charge').getAttribute('stroke-dasharray')),
+        color:getComputedStyle(el.querySelector('strong')).color
+      }
+    })
+    assert.ok(data.clear)
+    assert.ok(data.singleLine)
+    assert.match(data.gear,/^[1-8]$/)
+    assert.equal(data.unit,'KM/H')
+    assert.equal(data.ticks,11)
+    assert.equal(data.label,'ERS '+data.charge+'%')
+    assert.ok(data.charge>=0&&data.charge<=100)
+    assert.ok(['rgb(255, 206, 105)','rgb(111, 245, 255)','rgb(182, 230, 255)'].includes(data.color))
+  }
+  await checkDial()
   await page.click('#guide')
   assert.equal(await page.getAttribute('#guide','aria-pressed'),'false')
   await page.click('#details')
@@ -80,11 +107,29 @@ try{
     await page.locator('#seek').evaluate(el=>{el.value=53;el.dispatchEvent(new Event('input'))})
     await snap(key+'-seek')
     if(key==='free'){
+      const lock=page.locator('#trackLock')
+      const tag=page.locator('#focusTag')
+      assert.equal(await lock.getAttribute('aria-pressed'),'true')
+      assert.ok(await tag.isVisible())
       const still=await snap('still')
       await page.keyboard.down('w')
       await page.waitForTimeout(400)
       await page.keyboard.up('w')
       assert.ok(!(await snap('move')).equals(still))
+      assert.equal(await lock.getAttribute('aria-pressed'),'false')
+      await page.keyboard.press('f')
+      await tag.waitFor({state:'visible'})
+      assert.equal(await lock.getAttribute('aria-pressed'),'true')
+      await lock.click()
+      await page.locator('#board>div[data-seat="'+(1%count)+'"]').click()
+      assert.equal(await driver.evaluate(el=>el.selectedIndex),1%count)
+      assert.equal(await page.getAttribute('body','data-mode'),'free')
+      assert.equal(await lock.getAttribute('aria-pressed'),'true')
+      await page.click('#play')
+      await page.waitForFunction(()=>+document.querySelector('#seek').value>53.3)
+      await page.click('#play')
+      const box=await tag.boundingBox()
+      assert.ok(box&&Math.abs(box.x+box.width/2-680)<200&&box.y>100&&box.y<610)
     }
   }
   await mode('map')
@@ -93,6 +138,7 @@ try{
   for(const [width,height] of [[390,844],[844,390],[1024,720],[1280,720]]){
     await page.setViewportSize({width,height})
     await snap('chase-'+width)
+    await checkDial()
     const overflow=await page.evaluate(()=>[...document.querySelectorAll('header button,header a,footer button,footer select')].filter(el=>{
       const r=el.getBoundingClientRect()
       return r.width>0&&(r.left<0||r.right>innerWidth||r.bottom>innerHeight||r.top<0)
