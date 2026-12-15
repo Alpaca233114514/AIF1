@@ -17,6 +17,7 @@ def main():
     quality.add_argument("--fuhd", action="store_true", help="build the nine-circuit FUHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--workers",type=int,choices=(1,2),default=1,help="concurrent demo races")
     args = parser.parse_args()
     args.uhd = not (args.hd or args.standard)
     project = ROOT.parent
@@ -36,7 +37,7 @@ def main():
         demo = project / "tmp" / datetime.now().strftime("viewer-%Y%m%d-%H%M%S-%f")
         base = demo / "short"
         print(f"回放目录 {base}", flush=True)
-        run(demo, ["short"], FIRST_SEASON if args.standard else IDS, showcase=True)
+        run(demo, ["short"], FIRST_SEASON if args.standard else IDS, showcase=True,workers=args.workers)
     if not (base / "回放").is_dir():
         parser.error(f"找不到 {base / '回放'}")
     command = ["node", folder / "pack.mjs", base.resolve(), output.resolve()]
