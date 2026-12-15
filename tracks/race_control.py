@@ -17,7 +17,7 @@ def running(car):
 def adjusted_time(car):
     # 分类但未收旗的车辆取最后一次过线。 Classified non-finishers retain their last crossing.
     raw = car["lap_start"] if car.get("classified") else car["finish"]
-    return None if raw is None else round(raw + car.get("penalty_s", 0), 6)
+    return None if raw is None else round(raw + car.get("penalty_s", 0) + car.get("finish_adjustment_s", 0), 6)
 
 
 class RaceControl:

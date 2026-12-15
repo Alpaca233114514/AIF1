@@ -980,7 +980,13 @@
       '        stop = car["lap"] > obs["total_laps"] / 2',
       '        order = 2 if stop and not car["stops"] else 0',
       '        pit = [order if obs["turn"] else 3]',
-      '    print(speed, car["left"], 0, *pit, flush=True)',''
+      '    left = car["left"]','    lane = car.get("pit", {})',
+      '    if "merge" in lane:',
+      '        left = lane["target_left"] * (1 if lane["blocked"] else 1-lane["merge"])',
+      '    elif (lane.get("mandatory") or lane.get("requested")) and 0 < lane["entry_distance"] < 280:',
+      '        if not lane.get("blocked") and lane["entry_distance"] < 120: left = lane["guide"][2][1]',
+      '        speed = min(speed, ((lane["speed_limit"]-.3)**2 + 28*obs["brake_grip"]*max(0,lane["entry_distance"]-6))**.5)',
+      '    print(speed, left, 0, *pit, flush=True)',''
     ].join('\n')
     const templates = {python,...data.templates}
     let saved = {}
@@ -1284,7 +1290,7 @@
       const dq = car.flag === 'BLACK' || car.status === 'DSQ'
       const out = car.flag === 'RETIRED' || car.retired || car.classified === false
       const raw = car.classified ? car.lap_start ?? car.finish : car.finish
-      const time = car.adjusted_time ?? (Number.isFinite(raw) ? raw + (car.penalty_s || 0) : null)
+      const time = car.adjusted_time ?? (Number.isFinite(raw) ? raw + (car.penalty_s || 0) + (car.finish_adjustment_s || 0) : null)
       const ranked = !dq && !out && Number.isFinite(time)
       return [ranked ? order.findIndex(j => score[j] === score[i]) + 1 : '—', names[i],
         car.completed, car.stops, hasTime(car.best_lap) ? clock(car.best_lap) : null,
@@ -1919,7 +1925,7 @@
   function finishLabel(car) {
     if (car.status && car.status !== 'OK') return car.status
     const raw = car.classified ? car.lap_start ?? car.finish : car.finish
-    const time = car.adjusted_time ?? (hasTime(raw) ? raw + (car.penalty_s || 0) : null)
+    const time = car.adjusted_time ?? (hasTime(raw) ? raw + (car.penalty_s || 0) + (car.finish_adjustment_s || 0) : null)
     return hasTime(time) ? clock(time) : '—'
   }
 
@@ -2033,7 +2039,7 @@
       pace.textContent=Math.max(0,Math.round(v*3.6))
       const order=names.map((_,j)=>j)
       const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
-      const finish=j=>get('finish',j)==null?Infinity:get('finish',j)+(get('penalty_s',j)||0)
+      const finish=j=>get('finish',j)==null?Infinity:get('finish',j)+(get('penalty_s',j)||0)+(get('finish_adjustment_s',j)||0)
       order.sort((j,k)=>t>=frames.at(-1)[0]&&replay.score ? replay.score[k]-replay.score[j] :
         out(j)-out(k)||finish(j)-finish(k)||frames[at][k+1]-frames[at][j+1])
       const p=order.findIndex(j=>j===i || (t>=frames.at(-1)[0] && replay.score && replay.score[i]===replay.score[j]))
@@ -2053,11 +2059,16 @@
       const local=get('race_flag')
       const lane=get('lane')
       const ruling=get('flag')
-      const penalty=get('penalty_s')
+      const penalty=(get('penalty_s')||0)+(get('finish_adjustment_s')||0)
       const blue=get('blue_for')
       const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
         local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
         ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
+      for(const ticket of get('pending_penalties')||[]){
+        if(ticket.type==='TIME')continue
+        const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
+        status.push(type+' #'+ticket.id+' · '+(ticket.status==='SERVING'?'服罚中':'可过线 '+ticket.crossings_remaining+' 次'))
+      }
       flag.hidden=!status.length
       const delta=get('vsc_delta')
       if (delta!=null && global?.startsWith('VSC')) status.push('Δ '+(delta>=0?'+':'')+delta.toFixed(2)+'s')
@@ -2216,10 +2227,20 @@
     const box = node('div',null,'stage')
     const {map,sectorKey,r,svg}=circuitMap(layout)
     const line=svg('g',{'aria-label':'示范赛车线'})
-    if (layout.guide) {
+    const geometry=replay.pitLane?.geometry
+    let pitVisible
+    function drawGuide(usePit){
+      if(!layout.guide||pitVisible===usePit)return
+      pitVisible=usePit
+      line.replaceChildren()
       const phases=['','','']
       let prior
       layout.guide.forEach(([offset,phase],i)=>{
+        if(usePit){
+          const s=i*length/layout.guide.length
+          const row=geometry.ribbon[Math.round((s>length/2?s-length:s)-geometry.notice)]
+          if(row){offset+=(row[0]-offset)*row[1];if(row[1]>.02)phase=row[2]}
+        }
         const u=i*path.length/layout.guide.length,j=Math.floor(u)
         const [x,z]=path[j],[nx,nz]=path[(j+1)%path.length]
         const dx=nx-x,dz=nz-z,scale=offset/(Math.hypot(dx,dz)||1)
@@ -2229,8 +2250,8 @@
       })
       phases.forEach((d,i)=>line.append(svg('path',{d,fill:'none',stroke:['#36ff9b','#ffda36','#ff4335'][i],
         'stroke-width':r*.24,'stroke-linecap':'round'})))
-      map.append(line)
     }
+    map.append(line)
     const legend = node('div',null,'legend')
     const colors = []
     const dots = names.map((name,i) => {
@@ -2329,6 +2350,12 @@
         Object.assign(label.firstChild.style,{background:t.base,color:t.ink,boxShadow:'inset 0 -3px '+t.flash})
       }
     })
+    const update=hud.update
+    hud.update=(frame,focus)=>{
+      const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
+      drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)))
+      update.call(hud,frame,focus)
+    }
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}
     hud.refresh()
     surface.onclick = e => {
@@ -2528,7 +2555,7 @@
       if (car.version != null) name.append(node('small','v'+car.version))
       const row = [car.place,name,car.grid,hasTime(car.qualifying) ? clock(car.qualifying) : null]
       if (multi) row.push(car.completed,car.stops,hasTime(car.best_lap) ? clock(car.best_lap) : null,
-        car.penalty_s?'+'+car.penalty_s+'s':'—')
+        (car.penalty_s||car.finish_adjustment_s)?'+'+((car.penalty_s||0)+(car.finish_adjustment_s||0))+'s':'—')
       return [...row,kmh(car.peak_kmh),finishLabel(car)]
     }))
   }

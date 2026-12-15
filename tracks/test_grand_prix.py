@@ -64,7 +64,7 @@ class GrandPrixTests(unittest.TestCase):
             verify(doc)
 
     def test_stock_and_release(self):
-        g = GrandPrix(2,0)
+        g = GrandPrix(2,0,physics="grip-13")
         g.step({0:dict(v=70,pit=3)})
         g.stock[0][2]=0
         g.step({0:dict(v=70,pit=3)})
@@ -148,7 +148,7 @@ class GrandPrixTests(unittest.TestCase):
         self.assertIsNone(a["blue_for"])
 
     def test_pit_speed_and_serving_before_tyre_change(self):
-        g=GrandPrix(1,0,mode="short")
+        g=GrandPrix(1,0,mode="short",physics="grip-13")
         c,p=g.cars[0],g.pits[0]
         g.turn=800
         c.update(s=g.length+g.entry-1.,passed=len(g.checkpoints),splits=[25.,50.],
@@ -203,7 +203,10 @@ class GrandPrixTests(unittest.TestCase):
             passed_service=False
             for _ in range(900):
                 exiting = [c for c in g.cars if c["lane"]=="OUT"]
-                g.step({i:dict(v=18,left=0) for i in range(22)})
+                # 实体交还后留在实线内。 Stay in the protected lane after handoff.
+                g.step({i:dict(v=18,left=g.stewards.guide(i,c["s"]+3)
+                               if g.pits[i]["phase"]=="EXIT_LANE" else 0)
+                        for i,c in enumerate(g.cars)})
                 for car in exiting:
                     if car["lane"]=="TRACK":
                         self.assertLess(car["s"]-g.length,g.checkpoints[0]["s"])

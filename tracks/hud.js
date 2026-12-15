@@ -23,13 +23,28 @@ export function clock(seconds){
 
 export function raceTime(c){
   const raw=c.classified?c.lap_start:c.finish
-  return raw==null?null:Math.round((raw+(c.penalty_s||0))*1e6)/1e6
+  return raw==null?null:Math.round((raw+(c.penalty_s||0)+(c.finish_adjustment_s||0))*1e6)/1e6
 }
 export function penaltyLabel(c){
-  return c.penalty_s?' (罚+'+c.penalty_s+'s)':''
+  const seconds=(c.penalty_s||0)+(c.finish_adjustment_s||0)
+  return seconds?' (罚+'+seconds+'s)':''
 }
 export function pitStatus(c,compact=false){
   const pit=c.pit
+  const ticket=c.pending_penalties?.find(t=>t.type!=='TIME')
+  const phase=({APPROACH:'准备进站',CLEARED:'准予进站',COMMITTED:'已承诺 · 自行制动',
+    HOLD:'等待放行',EXIT_LANE:'出站通道',MERGING:'观察车流 · 安全汇入'})[pit?.phase]
+  const denial=({WRONG_SIDE:'未靠边',UNSTABLE:'车身不稳',TOO_LATE:'申请过晚',OCCUPIED:'通道被占',OUTSIDE_ENTRY:'偏离入口'})[pit?.denial]
+  if(ticket){
+    const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
+    const count=ticket.crossings_remaining
+    const status=ticket.status==='SERVING'?(c.lane==='SERVICE'?'停车 '+(pit.wait*.1).toFixed(1)+'s':phase||'服罚中'):
+      ticket.status==='COMMITTED'?'已锁定':count?'还可从主赛道过线 '+count+' 次':'须在下次有效过线前进站'
+    const reason=({pit_speed:'超速',unsafe_pit_crossing:'危险横切',vsc_pass:'VSC 超车',yellow_pass:'黄旗超车',track_limits:'越界'})[ticket.reason]
+    return compact?type+' #'+ticket.id:type+' #'+ticket.id+' '+(reason||'')+' · '+status+(denial?' · '+denial:'')
+  }
+  if(denial)return '拒绝进站 · '+denial
+  if(phase)return phase
   if(c.lane==='SERVICE'){
     if(pit?.serving>0){
       const left=(pit.serving*.1).toFixed(1)+'s'
