@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
-import {gridColors,liveResults} from './hud.js'
+import {gridColors,liveResults,pitStatus} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
@@ -41,6 +41,21 @@ assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
   sportingFlags(frame,frame,0,String,signal,penalty)
   assert.equal(signal.hidden,true)
   assert.equal(penalty.hidden,true)
+}
+{
+  const old={lane:'TRACK',s:32469.376,v:95.005/3.6,strikes:0,penalty_s:0,race_flag:'GREEN'}
+  const car={...old,lane:'IN',s:32472.046,v:97.188/3.6,pit:{line:32706},strikes:1,reason:'pit_speed',penalty_s:5}
+  const prior={turn:6747,cars:[old]},entry={turn:6748,cars:[car],control:{incidents:[]}}
+  const lane={entry:-235,limit:80/3.6},banner={}
+  sportingFlags(entry,prior,0,String,{style:{}},banner,[entry],lane)
+  assert.match(banner.textContent,/入口超速 96\.3 km\/h · 限速 80 km\/h \+5 s/)
+  sportingFlags(entry,{...prior,turn:6738},0,String,{style:{}},banner,[entry],lane)
+  assert.doesNotMatch(banner.textContent,/96\.3/)
+  assert.equal(pitStatus(car),'进站 · 待罚 5s')
+  const stop={...car,lane:'SERVICE',pit:{serving:26,wait:25}}
+  assert.equal(pitStatus(stop,true),'停罚 2.6s')
+  assert.equal(pitStatus(stop),'维修区超速 · 停罚剩 2.6s，随后换胎')
+  assert.equal(pitStatus({...stop,penalty_s:0,pit:{serving:0,wait:25}}),'换胎 2.5s')
 }
 const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)

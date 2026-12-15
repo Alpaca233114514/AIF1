@@ -54,6 +54,23 @@ export function raceTime(c){
 export function penaltyLabel(c){
   return c.penalty_s?' (罚+'+c.penalty_s+'s)':''
 }
+export function pitStatus(c,compact=false){
+  const pit=c.pit
+  if(c.lane==='SERVICE'){
+    if(pit?.serving>0){
+      const left=(pit.serving*.1).toFixed(1)+'s'
+      const cause=c.reason==='pit_speed'&&c.strikes===1?'维修区超速 · ':''
+      return compact?'停罚 '+left:cause+'停罚剩 '+left+'，随后换胎'
+    }
+    return '换胎'+(Number.isFinite(pit?.wait)?' '+(pit.wait*.1).toFixed(1)+'s':'')
+  }
+  if(c.lane==='IN'||c.lane==='OUT'){
+    const lane=c.lane==='IN'?'进站':'出站'
+    if(!c.penalty_s)return lane
+    return lane+(compact?' +':' · 待罚 ')+c.penalty_s+'s'
+  }
+  return ''
+}
 export function resultLabel(c,gp){
   if(c.flag==='BLACK')return 'DSQ'
   if(c.flag==='RETIRED')return 'DNF'
@@ -98,7 +115,10 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
       state=lost>0?'+'+lost+' LAP':i===ranking[0]?raceTime(c)?.toFixed(2):'+'+(raceTime(c)-raceTime(leader)).toFixed(2)
     }else if(c.finish)state=raceTime(c).toFixed(3)+'s'
     else if(atEnd)state=gp?'DNF':'DNF '+progress(c).toFixed(1)+' m'
-    else state=gp?(c.lane==='TRACK'?'L'+c.lap:c.lane):Math.floor(c.s)+' m'
+    else if(gp&&pitStatus(c,true)){
+      write(cells[4],pitStatus(c,true))
+      return
+    }else state=gp?'L'+c.lap:Math.floor(c.s)+' m'
     write(cells[4],state+penaltyLabel(c))
   })
 }
