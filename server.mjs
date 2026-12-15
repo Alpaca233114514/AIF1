@@ -5,7 +5,7 @@ import {extname} from 'node:path'
 import {teams} from './liveries.js'
 
 // 源码包用车队色绘制侧箱和缩略图。 Use the team palette when local artwork is absent.
-function racingStripes({base,dark,flash,line,no,ink}){
+export function racingStripes({base,dark,flash,line,no,ink}){
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="710" viewBox="0 0 1420 710">
     <rect width="1420" height="710" fill="${base}"/>
     <path fill="${dark}" d="M0 550L1010 80H1420V710H0Z"/>

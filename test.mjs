@@ -64,9 +64,30 @@ try {
       assert.ok(meta.wraps>0&&meta.triangles>100000)
     }
   }
+  // Exercise both asset paths even when the developer has a full set of local PNGs.
+  await page.route('**/assets/gemini.png',route=>route.fulfill({
+    contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg"/>'
+  }))
+  const pixel=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
+  await page.route('**/assets/sol.png',route=>route.fulfill({
+    contentType:'image/png',body:Buffer.from(pixel,'base64')
+  }))
   const check=await page.evaluate(async()=>{
     const {createCar,teams}=await import('./car.js')
     const {car,setLivery,paint}=await createCar()
+    const panels=[]
+    car.traverse(o=>{if(o.material===paint)panels.push(o.geometry.attributes.uv)})
+    const art=panels.map(uv=>uv.array.slice())
+    const restored=()=>panels.every((uv,i)=>uv.array.every((x,j)=>x===art[i][j]))
+    await setLivery('gemini')
+    if(restored())throw Error('Missing separate side panels')
+    // Compare the white 04 glyphs in reading order, ignoring the mirrored background.
+    const ctx=paint.map.image.getContext('2d')
+    const mask=x=>ctx.getImageData(x-150,600,300,340).data.filter((v,i)=>i%4===0).map(v=>+(v>253))
+    const left=mask(1060),right=mask(3072-1060)
+    if(!left.some(Boolean)||left.some((v,i)=>v!==right[i]))throw Error('Side numbers differ')
+    await setLivery('sol')
+    if(!restored())throw Error('PNG UVs changed')
     car.position.set(1,2,3)
     const mesh=car.getObjectByName('WHEEL_LF')
     await setLivery('gemini')
