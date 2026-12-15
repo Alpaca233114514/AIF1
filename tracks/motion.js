@@ -315,7 +315,7 @@ export function pitGuide(path,length,geometry){
 }
 
 export function showGuide(circuit,pose,path,enabled,lane,phase){
-  const pit=lane?.geometry?.ribbon&&phase&&!['RACING','REQUESTED'].includes(phase)
+  const pit=lane?.geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)
   const key=pit?'pitArrows':'raceArrows'
   if(circuit.guide)circuit.guide.visible=false
   circuit.guide=circuit[key]

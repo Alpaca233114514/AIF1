@@ -20,9 +20,9 @@ import {existsSync} from 'node:fs'
   assert.deepEqual([route[95],route[5],route[30]],[[-6,1],[-6,1],[0,0]])
   const circuit={t:{length:100},root:new Group()}
   const pose=(_,s,x)=>({p:new V(x,0,s),left:new V(1,0,0),forward:new V(0,0,1)})
-  for(const phase of ['RACING','CLEARED','INBOUND','BOX','EXIT_LANE','MERGING','RACING','HOLD']){
+  for(const phase of ['RACING','REQUESTED','APPROACH','CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','EXIT_LANE','MERGING','RACING','HOLD']){
     showGuide(circuit,pose,path,true,{geometry},phase)
-    assert.equal(circuit.guide.geometry.attributes.position.getX(0),phase==='RACING'?0:-6)
+    assert.equal(circuit.guide.geometry.attributes.position.getX(0),['RACING','REQUESTED','APPROACH'].includes(phase)?0:-6)
     assert.equal(circuit.root.children.filter(o=>o.visible).length,1)
   }
   assert.equal(circuit.root.children.length,2)

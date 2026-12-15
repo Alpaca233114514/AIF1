@@ -912,8 +912,8 @@
       '    if "merge" in lane:',
       '        left = lane["target_left"] * (1 if lane["blocked"] else 1-lane["merge"])',
       '    elif (lane.get("mandatory") or lane.get("requested")) and 0 < lane["entry_distance"] < 280:',
-      '        if not lane.get("blocked"): left = lane["target_left"]',
-      '        speed = min(speed, lane["speed_limit"] - .3)',
+      '        if not lane.get("blocked") and lane["entry_distance"] < 120: left = lane["guide"][2][1]',
+      '        speed = min(speed, ((lane["speed_limit"]-.3)**2 + 28*obs["brake_grip"]*max(0,lane["entry_distance"]-6))**.5)',
       '    print(speed, left, 0, *pit, flush=True)',''
     ].join('\n')
     const templates = {python,...data.templates}
@@ -2219,7 +2219,7 @@
     const update=hud.update
     hud.update=(frame,focus)=>{
       const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
-      drawGuide(Boolean(geometry?.ribbon&&phase&&!['RACING','REQUESTED'].includes(phase)))
+      drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)))
       update.call(hud,frame,focus)
     }
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}

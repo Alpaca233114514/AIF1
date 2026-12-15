@@ -1,4 +1,4 @@
-import {guardrail,railColors,pitEdge,pitMarkings} from './guardrails.mjs'
+import {guardrail,railColors,pitEdge} from './guardrails.mjs'
 import {Vector3 as V, Color} from 'three'
 
 const colors={
@@ -130,7 +130,6 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
     quad('Asphalt',a.pos(-w),b.pos(-b.w),b.pos(b.w),a.pos(w))
     for(const sign of [-1,1]){
       const along=a.s>length/2?a.s-length:a.s
-      if(pit?.geometry&&sign===pit.side)pitMarkings(quad,box,a,b,along,i,pit)
       const lane=pit&&sign===pit.side&&along>=pit.entry-4&&along<=pit.exit+4
       // 收窄上海 T14 内侧缓冲区，防止防撞墙折返。 Keep the T14 inner wall inside the bend radius.
       const inset=f=>sha&&sign<0?4*Math.max(0,Math.min(1,(75-Math.abs(f.s-4801))/45)):0

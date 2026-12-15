@@ -58,8 +58,8 @@ export function penaltyLabel(c){
 export function pitStatus(c,compact=false){
   const pit=c.pit
   const ticket=c.pending_penalties?.find(t=>t.type!=='TIME')
-  const phase=({APPROACH:'提前靠边',CLEARED:'准予进站',COMMITTED:'已承诺 · 自行制动',
-    HOLD:'等待放行',EXIT_LANE:'出站实线',MERGING:'观察车流 · 安全汇入'})[pit?.phase]
+  const phase=({APPROACH:'准备进站',CLEARED:'准予进站',COMMITTED:'已承诺 · 自行制动',
+    HOLD:'等待放行',EXIT_LANE:'出站通道',MERGING:'观察车流 · 安全汇入'})[pit?.phase]
   const denial=({WRONG_SIDE:'未靠边',UNSTABLE:'车身不稳',TOO_LATE:'申请过晚',OCCUPIED:'通道被占',OUTSIDE_ENTRY:'偏离入口'})[pit?.denial]
   if(ticket){
     const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
