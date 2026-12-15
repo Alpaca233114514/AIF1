@@ -104,7 +104,7 @@ def race_line(obs, factor, plan=None):
             safe=min(safe,30 if c["race_flag"]=="DOUBLE_YELLOW" else 45)
             if plan:
                 safe=min(safe,plan.caution_speed)
-        if "pit" in c and c["pit"]["requested"] and obs["lap"]<obs["total_laps"]:
+        if "pit" in c and "phase" not in c["pit"] and c["pit"]["requested"] and obs["lap"]<obs["total_laps"]:
             d=c["pit"]["entry_distance"]
             if d>0:
                 safe=min(safe,math.sqrt((c["pit"]["speed_limit"]-.1)**2+32*grip*max(0.,d-10)))
@@ -142,9 +142,22 @@ def race_line(obs, factor, plan=None):
     if c.get("blue_for") is not None and abs(obs["curvature"])<.003:
         line=max(lower,min(upper,c["left"]))
         safe=min(safe,max(12.,obs["cars"][c["blue_for"]]["v"]-5))
+    lane = c.get("pit",{})
+    if lane.get("phase") and c["lane"]=="TRACK":
+        d = lane["entry_distance"]
+        if "merge" in lane:
+            weight = 0. if lane["blocked"] else lane["merge"]
+            line = lane["target_left"]*(1-weight)+line*weight
+        elif (lane["requested"] or lane["mandatory"]) and not lane["denial"] and 0<d<300:
+            if not lane.get("blocked"):
+                u = min(1.,(300-d)/130)
+                line += (lane["target_left"]-line)*u*u*(3-2*u)
+            safe = min(safe,math.sqrt((lane["speed_limit"]-.35)**2+20*obs["brake_grip"]*max(0.,d-14)))
+            if obs["track"] in ("monaco","suzuka","spa","shanghai"):
+                safe = min(safe,math.sqrt(16**2+20*obs["brake_grip"]*max(0.,d-180)))
     deploy = (attack or c["attack_ticks"] or factor>.95 and c["energy_kj"]>230)
     boost = int(deploy and safe>speed+3 and (speed<76 or c["attack_ticks"]>0))
-    return min(96.,safe),max(-room,min(room,line)),boost
+    return min(96.,safe),line if lane.get("phase") else max(-room,min(room,line)),boost
 
 
 def drive(factor):

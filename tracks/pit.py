@@ -2,6 +2,7 @@
 from math import atan, hypot, sqrt
 
 from dynamics import clamp
+from pit_control import conflict, DRIVE
 from race_control import running
 from steering import WHEELBASE
 
@@ -23,6 +24,8 @@ SETTLE = 14.
 
 
 def aligned(g,c,p):
+    if getattr(g,"stewards",None):
+        return abs(c["left"]-g.stewards.edge)<.4 and abs(c["yaw"])<.08 and abs(c["lateral_v"])<1.5
     left,slope = EXIT_LINE.get(g.track["id"],(0.,0.))
     target = left+slope*(c["s"]-p["line"]-g.exit)
     # 回正相对赛车线判断，弯道仍需保留随动转角。 Allow the steering needed to follow a curved road.
@@ -49,6 +52,8 @@ def walls(g,c,ds,lo,hi):
 
 def occupied(g,i,room):
     c = g.cars[i]
+    if getattr(g,"stewards",None):
+        return conflict(g,i,g.cars,g.stewards.edge,1.+max(0.,room)/g.transit)
     handoff = g.guided_exit and room<=0.
     speed = c["v"] if handoff else g.transit
     t = 0. if handoff else clamp(room/speed,0.,1.6)
@@ -91,8 +96,17 @@ class Route:
             self.origin = p["line"]+p.get("turn_in",g.entry)
             self.length = max(1.,p["line"]+g.entry+48-self.origin)
             self.room = p["line"]+g.boxes[i]-c["s"]
+            if g.stewards:
+                self.tangent = 0.
+                self.length = min(72.,g.boxes[i]-p.get("turn_in",g.entry)-2.)
+                if p["purpose"]==DRIVE:
+                    self.room = None
         elif c["lane"]=="OUT":
-            if g.guided_exit:
+            if g.stewards:
+                self.end,self.tangent = g.stewards.edge,0.
+                self.origin = p["line"]+g.exit-g.stewards.bend
+                self.length = g.stewards.bend-SETTLE
+            elif g.guided_exit:
                 self.end,self.tangent = EXIT_LINE.get(g.track["id"],(0.,0.))
                 self.origin = p["line"]+max(g.exit-45.,g.boxes[i])
                 self.length = p["line"]+g.exit-self.origin-SETTLE
@@ -101,12 +115,12 @@ class Route:
                 self.origin = p["line"]+g.exit-self.length
                 self.end = g.side*min(3.,g.bounds[g.index(g.exit)])
             room = p["line"]+g.exit-c["s"]
-            p["release"] = room<55. and occupied(g,i,room)
+            p["release"] = room<(75. if g.stewards else 55.) and occupied(g,i,room)
             if g.guided_exit and room<65. and queued(g,i,room):
                 p["release"] = True
                 self.room = max(0.,room-40.)
             elif p["release"]:
-                self.room = max(0.,room-24.)
+                self.room = max(0.,room-(32. if g.stewards else 24.))
 
     def sample(self,s,v,ratio):
         u = (s-self.origin)/self.length

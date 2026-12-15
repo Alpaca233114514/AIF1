@@ -15,7 +15,7 @@ from workshop import PRESETS
 
 class PitTests(unittest.TestCase):
     def approach(self,track,physics=None,speed=None):
-        opts = dict(physics=physics) if physics else {}
+        opts = dict(physics=physics or "grip-13")
         g = GrandPrix(1,0,[PRESETS[0]],track=track,mode="short",**opts)
         g.turn = 500
         c = g.cars[0]
@@ -85,7 +85,7 @@ class PitTests(unittest.TestCase):
     def test_crossing_exit_on_line_while_turning_stays_ghost(self):
         for field,value in (("yaw",.05),("steer",.18),("yaw_rate",.9),("lateral_v",2.)):
             with self.subTest(field=field):
-                g = GrandPrix(1,0,track="shanghai")
+                g = GrandPrix(1,0,track="shanghai",physics="grip-13")
                 g.turn = 500
                 c = g.cars[0]
                 c.update(lane="OUT",ghost=True,s=g.length+g.exit-.3,completed=1,v=g.cap,left=0.)
@@ -103,7 +103,7 @@ class PitTests(unittest.TestCase):
                 self.assertFalse(c.get("ghost"))
 
     def test_release_rechecks_actual_closing_speed(self):
-        g = GrandPrix(2,0,track="shanghai")
+        g = GrandPrix(2,0,track="shanghai",physics="grip-13")
         a,b = g.cars
         a.update(lane="OUT",ghost=True,s=g.length+g.exit-.2,completed=1,v=5.,left=0.)
         g.pits[0]["line"] = g.length

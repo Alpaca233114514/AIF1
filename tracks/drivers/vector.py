@@ -191,7 +191,7 @@ class Vector:
         room = min(self.room[j % len(self.room)] for j in range(floor(p), floor(look) + 2))
         line = clamp(sample(self.line, look), -room, room)
         pit = self.tyres(obs) if "tyres" in c else 0
-        if "pit" in c and obs["turn"] and (pit or c["pit"]["requested"]):
+        if "pit" in c and "phase" not in c["pit"] and obs["turn"] and (pit or c["pit"]["requested"]):
             d = c["pit"]["entry_distance"]
             if d > 0:
                 target = min(target, sqrt((c["pit"]["speed_limit"] - .2)**2 + 36 * grip * max(0., d - 9)))
@@ -200,6 +200,19 @@ class Vector:
         if c["s"] < 16:
             line = left
         target, line = self.traffic(obs, target, line, room)
+        lane = c.get("pit",{})
+        if lane.get("phase") and c["lane"]=="TRACK":
+            d = lane["entry_distance"]
+            if "merge" in lane:
+                weight = 0. if lane["blocked"] else lane["merge"]
+                line = lane["target_left"]*(1-weight)+line*weight
+            elif (lane["requested"] or lane["mandatory"]) and not lane["denial"] and 0<d<300:
+                if not lane.get("blocked"):
+                    u = min(1.,(300-d)/130)
+                    line += (lane["target_left"]-line)*u*u*(3-2*u)
+                target = min(target,sqrt((lane["speed_limit"]-.35)**2+20*obs["brake_grip"]*max(0.,d-14)))
+                if obs["track"] in ("monaco","suzuka","spa","shanghai"):
+                    target = min(target,sqrt(16**2+20*obs["brake_grip"]*max(0.,d-180)))
         boost = int(target > speed + .7 and (speed < self.boost_max or c["attack_ticks"] > 0)
                     and self.flag == "GREEN" and c.get("vsc_reference") is None)
         return dict(v=target, left=line, boost=boost, pit=pit)

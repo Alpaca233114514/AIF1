@@ -281,7 +281,7 @@ class DynamicsTests(unittest.TestCase):
 
     def test_pit_sweep_and_standing_start(self):
         for track in IDS:
-            g=GrandPrix(1,0,track=track,mode="short")
+            g=GrandPrix(1,0,track=track,mode="short",physics="grip-13")
             c=g.cars[0]
             g.turn=500
             c.update(s=g.length+g.entry-1,passed=len(g.checkpoints),left=-3.,

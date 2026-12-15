@@ -439,8 +439,8 @@ struct Driver {
         finish = length * laps;
         int pit = multi ? tyres(o, c) : 0;
         auto lane = c["pit"];
-        boxing = multi && o["turn"].num() > 0 && (pit || lane["requested"].num()) &&
-                 c["lap"].num() < laps && lane["entry_distance"].num() > 0;
+        boxing = multi && o["turn"].num() > 0 && (pit || lane["requested"].num() || lane["mandatory"].num()) &&
+                 (c["lap"].num() < laps || lane["mandatory"].num()) && lane["entry_distance"].num() > 0;
         entry = s + lane["entry_distance"].num();
         entrySide = o["pit_side"].num(-1);
         pitSpeed = lane["speed_limit"].num() - .32;
@@ -559,6 +559,17 @@ struct Driver {
         if (braking) a.x = emergency;
         if (boxing && entry - s < 150)
             a.v = min(a.v, sqrt(pitSpeed * pitSpeed + 20 * brakeGrip * max(0., entry - s - 14.)));
+        if (multi && lane["target_left"].num()!=0) {
+            double mix = lane["merge"].num(-1);
+            if (mix >= 0) {
+                if (lane["blocked"].num()) mix = 0;
+                a.x = (1-mix)*lane["target_left"].num()+mix*a.x;
+            } else if (boxing && entry-s<300) {
+                double u = clamp((300-entry+s)/130.,0.,1.);
+                if (!lane["blocked"].num()) a.x += (lane["target_left"].num()-a.x)*u*u*(3-2*u);
+                a.v = min(a.v,sqrt(pow(pitSpeed-.3,2)+20*brakeGrip*max(0.,entry-s-14.)));
+            }
+        }
         a.v = clamp(a.v, 0., 96.);
         double reserve = clamp((v - 48.) * 9., 0., 300.);
         if (chase) reserve *= .6;

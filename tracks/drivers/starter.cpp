@@ -32,6 +32,19 @@ int main() {
             left=line_offset;
             target = min(target,number(line,"traffic_speed"));
         }
+        if (line.find("\"mandatory\":")!=string::npos) {
+            double d=number(line,"entry_distance");
+            if (line.find("\"merge\":")!=string::npos && line.find("\"geometry\":")==string::npos) {
+                double mix=number(line,"merge");
+                if(line.find("\"blocked\":true")!=string::npos) mix=0;
+                left += (number(line,"target_left")-left)*(1-mix);
+            } else if ((number(line,"mandatory") || number(line,"requested")) && d>0 && d<300) {
+                double u=clamp((300-d)/130.,0.,1.);
+                if(line.find("\"blocked\":true")==string::npos)
+                    left += (number(line,"target_left")-left)*u*u*(3-2*u);
+                target=min(target,sqrt(pow(number(line,"transit")-.3,2)+20*number(line,"brake_grip")*max(0.,d-14)));
+            }
+        }
         int boost = (target > v + 15 && v < 62);
         cout << target << ' ' << left << ' ' << boost;
         if (line.find("\"total_laps\":") != string::npos) {

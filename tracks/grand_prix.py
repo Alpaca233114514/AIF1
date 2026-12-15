@@ -2,6 +2,7 @@
 from math import floor
 import legacy_physics
 import pit
+from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
 from arena import budget
 from game import Game, DT, MARGIN, PHYSICS
 from race_control import RaceControl, running, adjusted_time
@@ -9,7 +10,7 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-4"
+VERSION = "constructor-gp-5"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -28,13 +29,15 @@ class GrandPrix(Game):
     multi = True
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
-                 classic=False,penalties=True,recovery=True,physics=PHYSICS):
+                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False):
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
                          penalties=penalties,recovery=recovery,physics=physics)
         if mode not in ("short","gp"):
             raise ValueError("unknown race mode")
         self.mode = mode
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
+        if self.physics!="grip-14" and self.rules==VERSION:
+            self.rules = "constructor-gp-4"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -68,6 +71,10 @@ class GrandPrix(Game):
         self.stock = [[3,2,2] for _ in self.cars]
         self.history = [[] for _ in self.cars]
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
+        self.stewards = PitControl(self) if self.physics=="grip-14" else None
+        if experimental_limits and (not self.stewards or mode!="short" or not penalties):
+            raise ValueError("experimental limits require grip-14 short with penalties")
+        self.experimental_limits = experimental_limits
         self.peak = [0.]*n
         self.sample_stride = 1
         self.winner = None
@@ -91,13 +98,17 @@ class GrandPrix(Game):
                      lane="TRACK",compound="MEDIUM",age=0,wear=0.,used=[],classified=False)
 
     def header(self):
-        return dict(super().header(),mode=self.mode,laps=self.laps,wear_scale=self.scale,
+        return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
-                                  limit=self.cap,transit=self.transit,service_ticks=self.service))
+                                  limit=self.cap,transit=self.transit,service_ticks=self.service,
+                                  **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
 
     def frame(self):
         cars = [dict(self.car_snapshot(c),used=c["used"][:],tyres=t.state(),
                      pit=dict(p),stock=stock[:]) for c,t,p,stock in zip(self.cars,self.rubber,self.pits,self.stock)]
+        if self.stewards:
+            for i,c in enumerate(cars):
+                c["pending_penalties"] = self.stewards.pending(i)
         return dict(turn=self.turn,cars=cars,control=self.control.state())
 
     def public_frame(self):
@@ -107,6 +118,15 @@ class GrandPrix(Game):
             if self.control.penalties is not None:
                 fields += ("penalty_s",)
             self.cached = dict(cars=[{k:c[k] for k in fields} for c in self.cars],control=self.control.state())
+            if self.stewards:
+                for i,(car,p) in enumerate(zip(self.cached["cars"],self.pits)):
+                    if p["phase"] in PROTECTED:
+                        car.update(phase=p["phase"],corridor="EXIT" if p["phase"]=="EXIT_LANE" else "ENTRY",
+                                   corridor_left=self.stewards.guide(i,car["s"]),
+                                   corridor_range=([p["line"]+self.exit,p["line"]+self.stewards.solid]
+                                                   if p["phase"]=="EXIT_LANE" else
+                                                   [p["guide_s"],p["line"]+self.entry]))
+                    car["penalties"] = [t["type"] for t in self.stewards.pending(i)]
         return self.cached
 
     def observe(self,i):
@@ -139,6 +159,8 @@ class GrandPrix(Game):
             obs["brake_grip"] = t.brake
         if self.sporting:
             state["pit"]["serving"]=p.get("serving",0)
+        if self.stewards:
+            self.stewards.observe(i,state)
         return obs
 
     def speed_limit(self,i,span):
@@ -175,12 +197,16 @@ class GrandPrix(Game):
                 continue
             road.append(i)
             choice = orders.get(i,{}).get("pit",0)
+            if self.stewards and p["phase"]=="COMMITTED":
+                continue
             if self.turn==0:
                 self.fit(i,choice if choice in (1,2,3) else 2)
             elif choice==4:
                 p["request"] = 0
             elif choice and self.stock[i][choice-1]:
                 p["request"] = choice
+            if self.stewards:
+                self.stewards.prepare(i,previous)
         # 在最大空档处切开环形队列。 Cut the ring at the largest empty gap.
         road.sort(key=lambda i: (-self.cars[i]["s"]%self.length, self.cars[i]["left"]))
         if road:
@@ -209,6 +235,11 @@ class GrandPrix(Game):
                     self.crossings.append((when,i))
                     break
 
+    def authorised(self,i,c):
+        if self.stewards:
+            return self.pits[i]["phase"]=="COMMITTED"
+        return self.pits[i]["request"] and c["completed"]+1<self.laps
+
     def ghost_times(self,active,moves,previous):
         times,lines = {},{}
         first = 0. if self.winner is not None else 2.
@@ -218,8 +249,10 @@ class GrandPrix(Game):
             line = (c["completed"]+1)*self.length
             if not ds:
                 continue
-            if self.pits[i]["request"] and c["completed"]+1<self.laps and c["s"]<line+self.entry<=c["s"]+ds:
-                times[i] = (line+self.entry-c["s"])/ds
+            if self.authorised(i,c) and c["s"]<line+self.entry<=c["s"]+ds:
+                f = (line+self.entry-c["s"])/ds
+                if not self.stewards or self.stewards.legal(i,c["left"]+f*(moves[i].left-c["left"])):
+                    times[i] = f
             if c["s"]<line<=c["s"]+ds:
                 lines[i] = (line-c["s"])/ds
                 if c["completed"]+1>=self.laps or (self.mode=="gp" and c["lap_start"]>=7200
@@ -232,14 +265,23 @@ class GrandPrix(Game):
 
     def check_pit_speed(self,i,peak):
         c,p = self.cars[i],self.pits[i]
+        if self.stewards:
+            if not p.get("speeding"):
+                self.stewards.speed(i,peak,"CONTROLLER")
+            p["speeding"] = c["v"]>self.cap+.01
+            return
         if peak>self.cap+.01 and not p.get("speeding"):
             self.control.warn(i,c,"pit_speed")
         p["speeding"] = c["v"]>self.cap+.01
 
-    def check_entry(self,i,ds,initial=None):
+    def check_entry(self,i,ds,initial=None,old_left=None):
         c,p = self.cars[i],self.pits[i]
         line = (c["completed"]+1)*self.length
-        if (p["request"] and c["completed"]+1<self.laps and (self.sporting or i not in self.control.incidents)
+        if self.stewards and self.authorised(i,c) and c["s"]<line+self.entry<=c["s"]+ds:
+            left = c["left"] if old_left is None else old_left+(c["left"]-old_left)*(line+self.entry-c["s"])/ds
+            if not self.stewards.legal(i,left):
+                self.stewards.deny(i,"OUTSIDE_ENTRY")
+        if (self.authorised(i,c) and (self.sporting or i not in self.control.incidents)
                 and c["s"]<line+self.entry<=c["s"]+ds):
             c["lane"] = "IN"
             if self.guided_exit:
@@ -247,7 +289,11 @@ class GrandPrix(Game):
             if self.current_physics:
                 fraction = (line+self.entry-c["s"])/ds
                 at_line = initial+(c["v"]-initial)*fraction
-                self.check_pit_speed(i,max(at_line,c["v"]))
+                if self.stewards:
+                    self.stewards.enter(i)
+                    self.stewards.speed(i,p.pop("at_line",at_line),p.pop("source","DRIVER"))
+                else:
+                    self.check_pit_speed(i,max(at_line,c["v"]))
             elif self.sporting and c["v"]>self.cap+.01:
                 self.control.warn(i,c,"pit_speed")
             p.update(line=line,start=c["left"],release=False)
@@ -266,6 +312,8 @@ class GrandPrix(Game):
         peak = self.engine.pit_step(i,trace if trace is not None else dict(reasons=set()),DT)
         self.check_pit_speed(i,peak)
         if c["lane"]=="SERVICE":
+            if self.stewards:
+                return self.stewards.service(i)
             if p.get("serving",0):
                 p["serving"] -= 1
                 if not p["serving"]:
@@ -280,8 +328,15 @@ class GrandPrix(Game):
         x = c["s"]-p["line"]
         if c["lane"]=="IN":
             error = x-self.boxes[i]
+            if self.stewards and p["purpose"]==DRIVE:
+                if x>=self.entry+76:
+                    c["lane"] = "OUT"
+                    self.stewards.phase(i,"OUTBOUND")
+                return
             if not c["v"] and abs(error)<=.15 and abs(c["left"]-pit.offset(self))<1.1:
                 c["lane"] = "SERVICE"
+                if self.stewards:
+                    return self.stewards.box(i)
                 p["wait"] = self.service
                 if c.get("penalty_s"):
                     p["serving"] = round(c["penalty_s"]/DT)
@@ -289,12 +344,18 @@ class GrandPrix(Game):
                 # 错过车位须再进站，不能瞬移回去。 A missed box requires another stop.
                 c["lane"] = "OUT"
                 p["missed"] = True
+                if self.stewards:
+                    self.stewards.phase(i,"OUTBOUND")
+        elif self.stewards and x<self.exit:
+            self.stewards.phase(i,"HOLD" if p["release"] else "OUTBOUND")
         elif x>=self.exit and not p["release"]:
             j = self.index(c["s"])
             if (not -self.right_walls[j]<=c["left"]<=self.walls[j]
                     or (self.guided_exit and (not pit.aligned(self,c,p) or pit.occupied(self,i,0.)))):
                 p["release"] = True
                 return
+            if self.stewards:
+                self.stewards.release(i)
             p["speeding"] = False
             c["lane"] = "TRACK"
             if self.guided_exit:
@@ -309,6 +370,8 @@ class GrandPrix(Game):
         leader_laps = max((o["completed"] for o in self.cars if running(o)),default=0)
         for when,i in sorted(self.crossings):
             c = self.cars[i]
+            if self.stewards:
+                self.stewards.crossing(i)
             if self.control.penalties is not None and c["flag"] == "BLACK":
                 continue
             if self.winner is None and (c["completed"]>=self.laps or
@@ -329,9 +392,17 @@ class GrandPrix(Game):
                 if len(c["used"])<2:
                     c.update(flag="BLACK",reason="tyre_rule")
                 else:
-                    c.update(finish=when,flag="CHEQUERED")
+                    if self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
+                        self.pits[i]["finish_at"] = when
+                        c.update(lap=c["completed"]+1,passed=0,splits=[])
+                    else:
+                        c.update(finish=when,flag="CHEQUERED")
             else:
                 c.update(lap=c["completed"]+1,passed=0,splits=[])
+        if self.stewards:
+            for c,p in zip(self.cars,self.pits):
+                if c["lane"]=="TRACK" and "finish_at" in p and running(c):
+                    c.update(finish=p.pop("finish_at"),flag="CHEQUERED")
         if self.winner is not None:
             for c in self.cars:
                 c["classified"] = (c["flag"]!="BLACK" and len(c["used"])>=2
@@ -345,4 +416,6 @@ class GrandPrix(Game):
     def result(self):
         result = super().result()
         result["stats"].update(stints=self.history,peak=self.peak,winner_laps=self.winner)
+        if self.stewards:
+            result["stats"].update(tickets=self.stewards.tickets,pit_events=self.stewards.log)
         return result

@@ -1,0 +1,160 @@
+import unittest
+from grand_prix import GrandPrix, LANES
+from pit_control import DRIVE, STOP, NORMAL, conflict, edge
+from pit_probe import trial
+from race_control import adjusted_time
+
+
+def race(n=1,**kw):
+    g = GrandPrix(n,0,track="shanghai",mode="short",**kw)
+    g.turn = 500
+    return g
+
+
+class CorridorTests(unittest.TestCase):
+    def test_width_and_permission(self):
+        for track in ("shanghai","baku","monaco"):
+            for eps in (-.001,0.,.001,.23):
+                g = GrandPrix(1,0,track=track,mode="short")
+                c,p = g.cars[0],g.pits[0]
+                c.update(s=g.length+g.entry-115,v=24.)
+                minimum,target,maximum = edge(g,c["s"],c)
+                self.assertLessEqual(abs(target),maximum)
+                c["left"] = g.side*min(maximum,minimum+eps)
+                p.update(request=3,stable=3)
+                g.stewards.prepare(0,g.cars)
+                self.assertEqual(p["phase"]=="CLEARED",eps>=0)
+
+    def test_unstable_late_cancel_and_lock(self):
+        g = race()
+        c,p = g.cars[0],g.pits[0]
+        c.update(s=g.length+g.entry-105,v=25.,lateral_v=3.)
+        c["left"] = edge(g,c["s"],c)[1]
+        p.update(stable=4,request=3)
+        g.stewards.prepare(0,g.cars)
+        self.assertEqual(p["failure"],"UNSTABLE")
+        c.update(lateral_v=0.,s=g.length+g.entry-81)
+        c["left"] = edge(g,c["s"],c)[1]
+        p["stable"] = 4
+        g.prepare([0],g.cars,{0:dict(pit=4)})
+        self.assertEqual(p["phase"],"RACING")
+        c["s"] += 4
+        g.prepare([0],g.cars,{0:dict(pit=3)})
+        self.assertNotEqual(p["phase"],"CLEARED")
+        p.update(phase="COMMITTED",request=3)
+        g.prepare([0],g.cars,{0:dict(pit=4)})
+        self.assertEqual(p["request"],3)
+
+    def test_all_circuits(self):
+        for track in LANES:
+            with self.subTest(track=track):
+                r = trial(track,NORMAL)
+                self.assertEqual((r["walls"],r["stops"],r["phase"],r["strikes"]),(0,1,"RACING",0))
+                self.assertEqual(sum(row[-1]=="BOX" for row in r["rows"]),25)
+                self.assertEqual(sum(e["event"]=="EXIT_LANE" for e in r["events"]),1)
+                wrong = trial(track,"wrong")
+                self.assertEqual((wrong["denial"],wrong["stops"],wrong["strikes"]),("WRONG_SIDE",0,0))
+
+    def test_release_prediction(self):
+        g = race(2)
+        c,o = g.cars
+        c.update(lane="OUT",v=22.,left=g.stewards.edge,s=g.exit)
+        o.update(v=65.,s=g.exit-40,left=c["left"])
+        self.assertTrue(conflict(g,0,g.cars,c["left"]))
+        o.update(left=0.)
+        self.assertFalse(conflict(g,0,g.cars,c["left"]))
+        o.update(left=c["left"],s=g.exit+g.length)
+        self.assertTrue(conflict(g,0,g.cars,c["left"]))
+
+    def test_private_intent(self):
+        g = race(2)
+        g.pits[0].update(request=3,phase="REQUESTED")
+        self.assertNotIn("phase",g.observe(1)["cars"][0])
+        g.cached = None
+        g.pits[0].update(phase="COMMITTED",guide_start=-5.,guide_s=0.,line=g.length)
+        car = g.observe(1)["cars"][0]
+        self.assertEqual(car["corridor"],"ENTRY")
+        self.assertNotIn("request",car)
+
+    def test_speed_boundaries_and_source(self):
+        for excess,expected in ((.035,None),(5,5),(5.001,10),(15,10),(15.001,DRIVE),(30,DRIVE),(30.001,STOP)):
+            g = race()
+            for source in ("CONTROLLER","CONTACT","DRIVER"):
+                g.stewards.speed(0,g.cap+excess/3.6,source)
+            self.assertEqual([t["seconds"] or t["type"] for t in g.stewards.tickets[0]],
+                             [expected] if expected else [])
+        g = race(penalties=False)
+        g.stewards.speed(0,50.,"DRIVER")
+        self.assertFalse(g.stewards.tickets[0])
+
+    def test_separate_trips(self):
+        g = race()
+        c,p,rc = g.cars[0],g.pits[0],g.stewards
+        p.update(request=3)
+        for kind in (5,DRIVE,STOP):
+            rc.issue(0,"test",kind)
+        for kind,ticks in ((DRIVE,0),(STOP,100),(NORMAL,75)):
+            c.update(s=(c["completed"]+1)*g.length+g.entry-140,passed=sum(cp["s"]<=g.length+g.entry-140 for cp in g.checkpoints),
+                     splits=[20.,40.],v=g.cap-.2,left=g.stewards.geometry["entry_left"],used=["MEDIUM"])
+            count = 0
+            for _ in range(550):
+                g.step({0:dict(left=-6.,v=g.cap-.2)})
+                count += c["lane"]=="SERVICE"
+                if p["phase"]=="EXIT_LANE":
+                    break
+            self.assertEqual((p["phase"],count),("EXIT_LANE",ticks))
+            self.assertEqual(c["stops"],int(kind==NORMAL))
+            self.assertEqual(c["penalty_s"],0 if kind==NORMAL else 5)
+            self.assertEqual(g.stock[0][2],1 if kind==NORMAL else 2)
+            p["phase"]="RACING"
+        self.assertEqual([t["status"] for t in rc.tickets[0]],["SERVED"]*3)
+
+    def test_late_fee_and_deadline(self):
+        g = race(2)
+        rc = g.stewards
+        g.cars[1]["completed"] = 8
+        t = rc.issue(0,"test",DRIVE)
+        g.cars[1]["completed"] = 9
+        u = rc.issue(0,"test",STOP)
+        rc.convert(u)
+        self.assertEqual(t["status"],"PENDING")
+        self.assertEqual(adjusted_time(dict(g.cars[0],finish=80.)),110.)
+        for n in range(5):
+            g.control.turn += 1
+            g.control.vsc = n==0
+            g.cars[0]["lane"] = "IN" if n==1 else "TRACK"
+            rc.crossing(0)
+            self.assertEqual(g.cars[0]["flag"]=="BLACK",n==4)
+        self.assertEqual(t["exempt_crossings"],2)
+
+    def test_locked_time_and_drive_speed(self):
+        g = race()
+        rc,p = g.stewards,g.pits[0]
+        rc.issue(0,"test",5)
+        rc.box(0)
+        rc.issue(0,"test",10)
+        for _ in range(50):
+            rc.service(0)
+        self.assertEqual(g.cars[0]["penalty_s"],10)
+        p.update(purpose=DRIVE)
+        rc.speed(0,g.cap+5,"DRIVER")
+        self.assertEqual(rc.tickets[0][-1]["type"],STOP)
+
+    def test_flag_group_and_retirement(self):
+        g = race(3)
+        rc = g.stewards
+        for seats in ([1],[1],[2]):
+            rc.pass_zone(0,"VSC",seats)
+        rc.pass_zone(0,None,[])
+        self.assertEqual([t["type"] for t in rc.tickets[0]],[DRIVE])
+        g.retire(0)
+        self.assertEqual(rc.tickets[0][0]["status"],"UNSERVED")
+        self.assertTrue(g.cars[0]["ghost"])
+
+    def test_missed_box(self):
+        g = race()
+        t = g.stewards.issue(0,"test",STOP)
+        g.pits[0].update(penalty_id=t["id"],purpose=STOP,missed=True)
+        g.stewards.change(t,"SERVING")
+        g.stewards.release(0)
+        self.assertEqual(t["status"],"PENDING")

@@ -66,6 +66,11 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     slide = False
     output = 0.
     updated = getattr(game,"aero_energy",False)
+    steward = getattr(game,"stewards",None)
+    pitting = steward and route is None and game.pits[i]["phase"] in ("CLEARED","COMMITTED")
+    if pitting:
+        entry = (c["completed"]+1)*game.length+game.entry
+        trace["controller"] = "LATERAL_GUIDE"
     h = dt/SUBSTEPS
     for step in range(SUBSTEPS):
         s = c["s"]+dist
@@ -83,6 +88,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             loads[j] += load/SUBSTEPS
 
         braking = min(46.,mu*(9.81+down/mass))*tyre.brake
+        if pitting and s>=entry and steward.legal(i,left):
+            target,pedal = game.cap,None
         requested = (target-v)/((SUBSTEPS-step)*h)
         deployment = 0.
         if boost and requested>0:
@@ -110,6 +117,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         j = floor(look)%len(game.rows)
         ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
         goal = last+(offset-last)*(step+1)/SUBSTEPS
+        if pitting:
+            goal = offset = steward.guide(i,s)
+
         guidance = None
         if route is not None:
             goal,guidance = route.sample(s,v,ratio)
@@ -170,6 +180,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         lateral_step = .5*(side+side1)*h
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
+        if pitting and s<entry<=c["s"]+dist:
+            fraction = (entry-s)/(c["s"]+dist-s)
+            game.pits[i]["at_line"] = v+(v1-v)*fraction
         v,side = v1,side1
 
     if "slip" in reasons:
@@ -216,6 +229,9 @@ class PhysicsEngine:
             cmd = orders.get(i,{})
             draft,boost,relief = control(g,i,previous,active,cmd.get("v",0.),cmd.get("boost"),False,c)
             moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i],relief=relief)
+            if getattr(g,"stewards",None):
+                traces[i].setdefault("controller","DRIVER")
+                traces[i]["target_left"] = c["line_target"]
         events = []
         transitions = g.ghost_times(active,moves,previous) if rc and g.current_physics else None
         contacts = Contacts(rc,events,transitions) if rc else None
@@ -232,12 +248,18 @@ class PhysicsEngine:
             for i,t in enumerate(traces):
                 pushing = t.get("throttle",0)>=.8 and not t.get("brake")
                 rc.accelerating[i] = rc.accelerating[i]+1 if pushing else 0
+        if getattr(g,"stewards",None):
+            g.stewards.crossings(previous,traces,events)
         for event in events:
             rc.contact(*event)
         if g.multi:
             g.complete_tick(previous,False,traces)
         if rc:
             rc.review(traces)
+            if getattr(g,"stewards",None):
+                for i,c in enumerate(g.cars):
+                    if not running(c) and running(previous[i]):
+                        g.stewards.finish(i)
         for i,c in enumerate(g.cars):
             if getattr(g,"current_physics",False) and not running(c):
                 c["ghost"] = True
@@ -310,7 +332,12 @@ class PhysicsEngine:
         self.publish(i,old,c,motion,work,ds,trace,dt)
         c = g.cars[i]
         if g.multi:
-            g.check_entry(i,ds,old["v"])
+            if g.stewards and "contact" in reasons:
+                g.pits[i]["source"] = "CONTACT"
+            g.check_entry(i,ds,old["v"],old["left"])
+            if g.stewards:
+                g.pits[i].pop("source",None)
+                g.pits[i].pop("at_line",None)
             if c["lane"]=="IN":
                 c.update(straight=False,attack_ticks=0,overtake=False)
             g.peak[i] = max(g.peak[i],v)
@@ -381,6 +408,8 @@ class PhysicsEngine:
         trace["pit_target"] = round(command["v"],4)
         motion,work = integrate(g,i,c,command,0.,False,dt,trace,route)
         self.constrain(old,c,motion,trace)
+        if g.stewards:
+            trace.update(controller="CONTROLLER",target_left=c["line_target"])
         speed = self.impact(i,c,motion.speed,trace) if "wall" in trace["reasons"] else motion.speed
         c.update(v=speed,left=motion.left)
         if motion.slide:
