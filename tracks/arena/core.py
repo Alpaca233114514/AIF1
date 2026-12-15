@@ -50,6 +50,16 @@ def find_compiler():
     return None
 
 
+def _compiler_path(path):
+    # MinGW's linker can misdecode a non-ASCII absolute checkout path on Windows.
+    if os.name=="nt" and path.is_absolute() and not str(path).isascii():
+        try:
+            return os.path.relpath(path)
+        except ValueError:  # source and current directory on different drives
+            pass
+    return str(path)
+
+
 def compile_cpp(source, build_dir):
     """编译 C++ 源码，按内容哈希缓存。返回可执行文件路径；失败时抛出 RuntimeError 并附编译器输出。"""
     source = Path(source)
@@ -78,7 +88,7 @@ def compile_cpp(source, build_dir):
         return exe
     tmp = exe.with_name(exe.stem + ".tmp" + exe.suffix)
     try:
-        r = subprocess.run([cxx, *flags, str(source), "-o", str(tmp)], capture_output=True, text=True,
+        r = subprocess.run([cxx, *flags, _compiler_path(source), "-o", _compiler_path(tmp)], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=90)
     except subprocess.TimeoutExpired:
         raise RuntimeError("编译超过 90 秒")

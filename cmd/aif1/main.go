@@ -19,6 +19,8 @@ import (
 
 const usage = `AIF1 造车 CLI · JSON on stdout, JSON errors on stderr
 aif1 schema | status
+aif1 rank games | spec | me | test | submit | status | board | opponents | matches | replay | test-replay | logs
+  运行 aif1 rank --help 查看 Meow 参数。加 --local 使用本机裁判。
 aif1 ladder register --team NAME [--driver PATH] [--track ID]
 aif1 ladder next | board | history | audit
 aif1 ladder run | watch [--count N]
@@ -410,10 +412,14 @@ func run(args []string) (any, error) {
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "ladder" {
+	if len(args) > 0 && (args[0] == "ladder" || args[0] == "rank") {
 		root, err := rootDir()
 		if err == nil {
-			cmd := exec.Command("python", append([]string{"-X", "utf8", filepath.Join(root, "tracks", "ladder.py")}, args[1:]...)...)
+			script := filepath.Join(root, "tracks", "ladder.py")
+			if args[0] == "rank" {
+				script = filepath.Join(root, "rank_cli.py")
+			}
+			cmd := exec.Command("python", append([]string{"-X", "utf8", script}, args[1:]...)...)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			err = cmd.Run()
 		}
