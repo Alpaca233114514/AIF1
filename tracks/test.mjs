@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
+import {showGuide,pitGuide,pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults,pitStatus} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
@@ -11,6 +11,23 @@ import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
 {
+  assert.match(pitStatus({pit:{phase:'HOLD'}}),/等待放行/)
+  assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
+  assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
+  const path=Array.from({length:100},()=>[0,0])
+  const geometry={notice:-10,ribbon:Array.from({length:30},()=>[-6,1,1])}
+  const route=pitGuide(path,100,geometry)
+  assert.deepEqual([route[95],route[5],route[30]],[[-6,1],[-6,1],[0,0]])
+  const circuit={t:{length:100},root:new Group()}
+  const pose=(_,s,x)=>({p:new V(x,0,s),left:new V(1,0,0),forward:new V(0,0,1)})
+  for(const phase of ['RACING','CLEARED','INBOUND','BOX','EXIT_LANE','MERGING','RACING','HOLD']){
+    showGuide(circuit,pose,path,true,{geometry},phase)
+    assert.equal(circuit.guide.geometry.attributes.position.getX(0),phase==='RACING'?0:-6)
+    assert.equal(circuit.root.children.filter(o=>o.visible).length,1)
+  }
+  assert.equal(circuit.root.children.length,2)
+  showGuide(circuit,pose,path,false,{geometry},'CLEARED')
+  assert.ok(circuit.root.children.every(o=>!o.visible))
   const names=['P1','Vector','Nova']
   const query='?driver=Nova'
   assert.equal(defaultDriver({names},query),2)
@@ -134,7 +151,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -251,7 +268,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10','grip-11','grip-12','grip-13'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

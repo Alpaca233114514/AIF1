@@ -19,6 +19,27 @@ export function pitEdge(quad,box,a,b,sign,index,length,pit,limit,x,theme,road){
 }
 
 // 用相邻断面共用的端点封住接缝。 Share profile endpoints across adjacent spans.
+export function pitMarkings(quad,box,a,b,along,index,pit){
+  const g=pit.geometry
+  if(!g)return
+  const side=pit.side,ds=b.s-a.s
+  const entry=along>=g.opens&&along<pit.entry
+  const exit=along>=pit.exit&&along<g.merge
+  if(!entry&&!exit)return
+  const line=entry?g.entry_left:g.edge
+  const strip=(x,y,w,color)=>quad(color,a.pos(x-w,.039),b.pos(y-w,.039),b.pos(y+w,.039),a.pos(x+w,.039))
+  if(entry||along<g.solid)strip(line-side*1.35,line-side*1.35,.085,'White')
+  // 虚线为建议线，实线标示路权。 Dashes guide the driver, solid paint marks the corridor.
+  const guide=s=>{
+    const t=Math.max(0,Math.min(1,(s-g.solid)/(g.merge-g.solid)))
+    return line*(1-t**3*(10-15*t+6*t*t))
+  }
+  if(index%3!==1)strip(guide(along),guide(along+ds),.11,'Grid')
+  for(const s of [g.commit,g.speed_start,g.handoff]){
+    if(along<=s&&s<along+ds)box('White',a,line,.046,s-along,2.7,.012,s===g.commit?.18:.46)
+  }
+}
+
 export function guardrail(quad,box,a,b,sign,x0,x1,index,pit=false){
   const at=(f,x,h,d)=>f.pos(sign*(x-d),h)
   const strip=(color,h,d,y,e)=>quad(color,at(a,x0,h,d),at(b,x1,h,d),at(b,x1,y,e),at(a,x0,y,e))

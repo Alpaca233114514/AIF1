@@ -1,4 +1,4 @@
-import {guardrail,railColors,pitEdge} from '../tracks/guardrails.mjs'
+import {guardrail,railColors,pitEdge,pitMarkings} from '../tracks/guardrails.mjs'
 import {Vector3 as V, Color} from 'three'
 
 import {bakuCity} from './baku/city.mjs'
@@ -232,6 +232,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     quad('ShadowLine',a.pos(ra-2.14,.008),b.pos(rb-2.14,.008),b.pos(rb+2.14,.008),a.pos(ra+2.14,.008),tex(0,v/19,1,end/19))
     for(const sign of [-1,1]){
       const along=a.s>length/2?a.s-length:a.s
+      if(pit?.geometry&&sign===pit.side)pitMarkings(quad,box,a,b,along,i,pit)
       const lane=pit&&sign===pit.side&&along>=pit.entry-4&&along<=pit.exit+4
       // 收窄上海 T14 内侧缓冲区，防止防撞墙折返。 Keep the T14 inner wall inside the bend radius.
       const inset=f=>sha&&sign<0?4*Math.max(0,Math.min(1,(75-Math.abs(f.s-4801))/45)):0
@@ -246,7 +247,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       if(lane){
         const x=mon?10:13
         pitEdge(quad,box,a,b,sign,i,length,pit,limit,x,theme,'Pit')
-        if(along>pit.entry+48&&along<pit.exit-45){
+        if(along>pit.entry+(pit.geometry?72:48)&&along<pit.exit-(pit.geometry?.bend??45)){
           if(rails)guardrail(quad,box,a,b,sign,x-2.4,x-2.4,i,true)
           band('Grid',sign*(x-2.3),sign*(x-2.1),.025)
           band('Concrete',sign*(x-2.4),sign*(x-2.4),0,.64)
