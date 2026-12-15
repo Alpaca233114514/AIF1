@@ -133,9 +133,9 @@ python -X utf8 tracks/race.py --mode short --humans 1
 
 Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
-- `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1-Garage-25.html`（需要本地的 25 张 PNG）。方向键切换涂装，点击「素车」卸下贴图，「下载 GLB」导出当前状态。
+- `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1-Garage-25.html`。在线和离线车库都优先使用本地 PNG，缺图的车队自动使用配色和车号。方向键切换涂装，点击「素车」卸下贴图，「下载 GLB」导出当前状态。
 - `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，九站包需要目录内有八站的 `回放/*.json.gz`，巴库回放缺失时自动生成。只提供原四站回放时仍可构建五站包。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
-- 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。没有私有贴图时，车库自动用车队配色和车号生成涂装。已有 GLB 会保留，打包前请确认其来源。
+- 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。已有 GLB 会保留，打包前请确认其来源。
 
 ## 本地验证
 

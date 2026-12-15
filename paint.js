@@ -16,18 +16,53 @@ export function paintAtlas(t, image, scale=1) {
     ctx.fillStyle=color
     ctx.fill()
   }
-  function text(str,x,y,w,h,color) {
+  function text(str,x,y,w,h,color,outline) {
     ctx.save()
     ctx.translate(x,y)
     ctx.font='900 italic 160px Arial, sans-serif'
     ctx.textAlign='center'
     ctx.textBaseline='middle'
     ctx.scale(w/ctx.measureText(str).width,h/116)
+    if(outline){
+      ctx.strokeStyle=outline
+      ctx.lineJoin='round'
+      ctx.lineWidth=9
+      ctx.strokeText(str,0,6)
+    }
     ctx.fillStyle=color
     ctx.fillText(str,0,6)
     ctx.restore()
   }
   fill(t.base)
+  if(t.numbered)paintNumbers(t,ctx,stripe,text)
+  else paintArtwork(t,image,ctx,fill,stripe,text)
+  paintWings(t,ctx,fill,stripe,text)
+  const map=new T.CanvasTexture(canvas)
+  map.colorSpace=T.SRGBColorSpace
+  map.flipY=false
+  map.anisotropy=8
+  return map
+}
+
+function paintNumbers(t,ctx,stripe,text){
+  // Mirror the sweep, then reverse the text transform on the right flank.
+  for(const side of [1,-1]){
+    ctx.save()
+    ctx.translate(side===1?0:3072,0)
+    ctx.scale(side*.5,1)
+    stripe(t.dark,0,380,1480,753,2820,333,3072,333,3072,1260,0,1260)
+    stripe(t.flash,0,315,1460,698,2760,320,2960,320,1480,753,0,380)
+    stripe(t.line,0,298,1455,677,2480,387,1455,693,0,308)
+    stripe(t.flash,0,1030,1430,930,1820,1030,2920,542,3072,542,1840,1110,1430,965,0,1140)
+    stripe(t.line,0,1010,1430,912,1815,1008,2850,550,1815,1026,1430,928)
+    ctx.scale(side,1)
+    text(t.label,side*490,681,Math.min(480,t.label.length*94),95,'#fff')
+    text(t.no,side*2120,766,520,270,'#fff',t.dark)
+    ctx.restore()
+  }
+}
+
+function paintArtwork(t,image,ctx,fill,stripe,text){
   // 1 px/mm on the side elevation. 侧面投影每毫米一像素。
   stripe(t.dark,0,380,1500,740,1500,1250,0,1250)
   stripe(t.flash,0,330,1510,740,1420,745,0,372)
@@ -61,6 +96,9 @@ export function paintAtlas(t, image, scale=1) {
     fill(fade,x,y,w,h)
   }
   text(t.label,475,679,Math.min(490,t.label.length*94),99,'#fff')
+}
+
+function paintWings(t,ctx,fill,stripe,text){
   // Nose and endplate islands. 鼻锥和翼端板独立展开。
   fill(t.dark,0,1260,3072,788)
   fill(t.base,0,1280,1880,760)
@@ -85,11 +123,6 @@ export function paintAtlas(t, image, scale=1) {
   stripe(t.line,0,11,1790,100,0,40)
   stripe(t.flash,0,230,1790,148,0,248)
   fill(t.dark,0,80,1830,92)
-  const map=new T.CanvasTexture(canvas)
-  map.colorSpace=T.SRGBColorSpace
-  map.flipY=false
-  map.anisotropy=8
-  return map
 }
 
 export function unwrap(mesh) {
