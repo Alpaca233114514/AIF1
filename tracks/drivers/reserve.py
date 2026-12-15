@@ -16,4 +16,16 @@ for line in sys.stdin:
     if "total_laps" in obs:
         safe = min(safe,c["traffic_speed"])
         pit = [3 if not obs["turn"] else 2 if not c["stops"] and c["lap"]>=obs["total_laps"]*.56 else 0]
-    print(min(96, safe), line_offset if pit else c["left"], int(boost), *pit, flush=True)
+    line = line_offset if pit else c["left"]
+    lane = c.get("pit",{})
+    if lane.get("phase") and c["lane"]=="TRACK":
+        d = lane["entry_distance"]
+        if "merge" in lane:
+            weight = 0. if lane["blocked"] else lane["merge"]
+            line = lane["target_left"]*(1-weight)+line*weight
+        elif (lane["requested"] or lane["mandatory"]) and not lane["denial"] and 0<d<300:
+            if not lane.get("blocked"):
+                u = max(0.,min(1.,(120-d)/105))
+                line += (lane["target_left"]-line)*u**3*(10-15*u+6*u*u)
+            safe = min(safe,math.sqrt((lane["speed_limit"]-.35)**2+28*obs["brake_grip"]*max(0.,d-6)))
+    print(min(96, safe), line, int(boost), *pit, flush=True)

@@ -22,7 +22,13 @@ try{
     await page.screenshot({path:shots+'/track-'+name+'.jpg',quality:90})
   }
   await ready('baku')
-  const uhd=await page.locator('body').getAttribute('data-quality')==='uhd'
+  const quality=await page.locator('body').getAttribute('data-quality')
+  const fuhd=quality==='fuhd',uhd=fuhd||quality==='uhd'
+  const largeCanvas=async()=>{
+    const canvas=page.locator('#scene canvas')
+    const smooth=await canvas.getAttribute('data-profile')==='smooth'
+    assert.deepEqual(await canvas.evaluate(el=>[el.width,el.height]),smooth?[1440,810]:[3840,2160])
+  }
   assert.equal(await page.textContent('#shots [aria-pressed=true]'),'T8 城堡弯')
   await snap('baku-opening')
   if(uhd){
@@ -30,7 +36,7 @@ try{
     assert.deepEqual(await page.evaluate(()=>Object.keys(replays).filter(id=>replays[id])),['baku'])
     await page.setViewportSize({width:3840,height:2160})
     await snap('baku-4k')
-    assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+    await largeCanvas()
   }
   await page.setViewportSize({width:390,height:844})
   await snap('baku-mobile')
@@ -69,7 +75,7 @@ try{
       assert.equal(d.suggestedFilename(),id+'.'+ext)
       const lane=await page.evaluate(id=>window.replays[id].header.pit_lane,id)
       const json=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
-      const expected=ext==='glb'?makeModel(JSON.parse(json),lane,true,uhd):json
+      const expected=ext==='glb'?makeModel(JSON.parse(json),lane,true,uhd,undefined,fuhd):json
       assert.ok((await readFile(await d.path())).equals(expected))
     }
     await page.click('button[data-mode=model]')
@@ -83,7 +89,7 @@ try{
         assert.ok(+await page.inputValue('#seek')>0)
         await page.setViewportSize({width:3840,height:2160})
         await snap(id+'-4k')
-        assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+        await largeCanvas()
         await page.setViewportSize({width:1360,height:840})
       }
     }
@@ -93,8 +99,14 @@ try{
     if(await page.isVisible('#clips')){
       const clips=await page.locator('#clips option').allTextContents()
       for(const [label,tag,delay] of [['攻防','battle',2.0],['进站','in',4.2],['出站','out',3.5]]){
-        const index=clips.findIndex(c=>c.includes(label))
-        if(index<0)continue
+        // 精确区分进站与进站申请、许可。 Match the event title independently of its clock and driver.
+        const index=clips.findIndex(c=>c.split(' · ',1)[0].replace(/^\d+:\d+\s+/,'')===label)
+        if(index<0){
+          if(label==='进站')assert.ok(!await page.evaluate(()=>
+            window.replays[document.body.dataset.track].frames.some(f=>f.cars.some(c=>c.lane==='IN'))
+          ),'Missing pit entry highlight')
+          continue
+        }
         // 在同一事件中暂停，避免把渲染耗时计入跳转误差。 Pause before the next frame advances playback.
         const picker=page.locator('#clips')
         await picker.evaluate(el=>el.addEventListener('change',()=>{

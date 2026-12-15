@@ -2,6 +2,12 @@
 
 在本机设计赛车、编写车手、跑排位和正赛。八站天梯包括上海、摩纳哥、巴塞罗那、迈阿密和[蒙扎、银石、铃鹿、斯帕](tracks/GP-CIRCUITS.md)。九站 UHD 回放与本地驾驶另含巴库。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
 
+## 非官方声明与知识产权
+
+本项目由社区独立开发，与 Formula 1 集团、国际汽车联合会（FIA）、参赛车队及赛事主办方没有隶属关系，也未获得其官方授权、赞助或认可。模拟规则和比赛结果仅用于本项目，不代表官方规则或真实赛果。
+
+F1、Formula 1、Formula One 等商标及相关标志归各自权利人所有。项目中的赛事、车队和赛道名称仅用于识别和说明。项目的 [Apache 2.0 许可证](LICENSE) 不授予第三方商标使用权。赛道数据、车衣和其他第三方素材仍适用各自的许可及署名要求。使用相关品牌前请查阅 [Formula 1 官方知识产权指南](https://www.formula1.com/en/information/guidelines.4EOKE9RRqevL4niTK9kWyt)。
+
 ## 快速试跑
 
 ### 只看比赛
@@ -109,7 +115,7 @@ go build -trimpath ./cmd/aif1
 
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
-本地独立构建可指定新文件名，已有同名文件会保留。默认构建[九站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。
+本地独立构建可指定新文件名，已有同名文件会保留。默认构建[九站 UHD](circuit-hd/README.md#uhd)，可用 `--standard` 显式选择四站兼容页面。用 `npm run build:race -- --fuhd` 构建[九站 FUHD](circuit-hd/README.md#fuhd)，双击 `AIF1-FUHD.html` 默认进入流畅模式。准备静态服务器时使用[分场次站点包](docs/arena-web.md#静态回放站点)。
 
 ```powershell
 npm run build:race -- --output AIF1-Vector.html

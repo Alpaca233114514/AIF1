@@ -25,16 +25,35 @@ MODULES = {
     "city.mjs": HD / "baku/city.mjs",
     "circuit.mjs": HD / "model.mjs",
     "detail.js": HD / "detail.js",
+    "stream.js": HD / "stream.js",
+    "temporal.js": HD / "temporal.js",
+    "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
+    "paint.js": ROOT.parent / "paint.js",
     "arena-3d.js": ROOT / "arena-3d.js",
 }
+GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "liveries.js",
+          "arena-aero.js": ROOT / "arena-aero.js",
+          "arena-garage.js": ROOT / "arena-garage.js"}
+
+
+def artwork(folder):
+    if folder is None:
+        return {}
+    if not folder.is_dir():
+        raise ValueError("车衣目录不存在")
+    panels = {p.stem: p.read_bytes() for p in folder.glob("*.webp") if re.fullmatch("[a-z-]+", p.stem)}
+    if not panels:
+        raise ValueError(f"{folder} 中没有可用的 <车衣键>.webp")
+    return panels
 
 
 def sources():
     aliases = {n[:-3]: "./" + n for n in ("three.js", "loader.js", "meshopt.js", "orbit.js", "room.js")}
     aliases["../utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
+    aliases["three/addons/utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
     aliases["../tracks/guardrails.mjs"] = "./guardrails.mjs"
     aliases["./baku/city.mjs"] = "./city.mjs"
 
@@ -61,13 +80,22 @@ def credits():
         "F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel "
         "by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ "
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
-        "AIF1 applies seat colors, steering, suspension and wing animation.",
+        "AIF1 applies livery UVs, steering, suspension and wing animation.",
+        "Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
+        + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")
     ])
 
 
-def build(destination):
+def build(destination, art=None):
     destination.mkdir(parents=True, exist_ok=False)
+    panels = artwork(art)
+    for key, data in panels.items():
+        (destination / (key + ".webp")).write_bytes(data)
+    (destination / "art.js").write_text("export const art=" + json.dumps(
+        {key: key + ".webp" for key in panels}), "utf8")
+    for name, path in GARAGE.items():
+        (destination / name).write_bytes(path.read_bytes())
     for name, source in sources():
         (destination / name).write_text(source, "utf8")
     for name, data in assets():
@@ -75,13 +103,18 @@ def build(destination):
     (destination / "CREDITS.txt").write_text(credits(), "utf8")
 
 
-def offline():
+def offline(art=None):
     def block(name, raw):
         encoded = base64.b64encode(gzip.compress(raw, compresslevel=5, mtime=0)).decode("ascii")
         return f'<script id="aif1-{name}" type="application/octet-stream">{encoded}</script>'
 
     code = json.dumps(dict(sources()), separators=(",", ":")).encode()
-    files = [block("modules", code), *(block(name, data) for name, data in assets())]
+    panels = {key: "data:image/webp;base64," + base64.b64encode(data).decode()
+              for key, data in artwork(art).items()}
+    garage = {"art.js": "export const art=" + json.dumps(panels),
+              **{name: path.read_text("utf8") for name, path in GARAGE.items()}}
+    files = [block("modules", code), block("garage", json.dumps(garage).encode()),
+             *(block(name, data) for name, data in assets())]
     files.append("<!--\n" + credits() + "\n-->")
     files.append(r"""<script>
 {
@@ -92,9 +125,9 @@ def offline():
     for (let i=0; i<raw.length; i++) bytes[i] = raw.charCodeAt(i)
     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   }
-  let modulePromise
-  async function load() {
-    const modules = JSON.parse(new TextDecoder().decode(await unpack('modules')))
+  let modulePromise, garagePromise
+  async function load(bundle,entry) {
+    const modules = JSON.parse(new TextDecoder().decode(await unpack(bundle)))
     const urls = new Map()
     try {
       for (const [name,src] of Object.entries(modules)) {
@@ -102,13 +135,15 @@ def offline():
           (all,q,ref) => urls.has(ref) ? 'from "'+urls.get(ref)+'"' : all)
         urls.set('./'+name, URL.createObjectURL(new Blob([js], {type:'text/javascript'})))
       }
-      return await import(urls.get('./arena-3d.js'))
+      return await import(urls.get('./'+entry))
     } finally {
       for (const url of urls.values()) URL.revokeObjectURL(url)
     }
   }
-  document.querySelector('aif1-arena').viewer3D = async options => {
-    modulePromise ??= load().catch(error=>{modulePromise=null;throw error})
+  const arena = document.querySelector('aif1-arena')
+  arena.loadGarage = () => garagePromise ??= load('garage','arena-garage.js').catch(error=>{garagePromise=null;throw error})
+  arena.viewer3D = async options => {
+    modulePromise ??= load('modules','arena-3d.js').catch(error=>{modulePromise=null;throw error})
     return (await modulePromise).createViewer(options,unpack)
   }
 }

@@ -8,13 +8,13 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s "
+CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s finish_adjustment_s "
        "completed classified lap_start stops best_lap peak_kmh flag retired strikes reason").split()
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
-        "lap completed lap_start best_lap last_lap compound age stops penalty_s race_flag blue_for "
-        "vsc_delta energy_kj deployment_kw regen_kw overtake").split()
-RULINGS = dict(rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
+        "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
+        "vsc_delta energy_kj deployment_kw regen_kw overtake aero_front aero_rear").split()
+RULINGS = dict(pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
 
@@ -42,7 +42,7 @@ def telemetry(car, trace):
     return [trace.get("throttle"), trace.get("brake"), trace.get("brake_n"),
             [round(x) for x in car.get("wheel_load", [])], values("life", 100), values("temperature", 1),
             [r for r in trace.get("reasons", []) if r in RULINGS or r in ("slip", "traction_recovery", "pit_brake")],
-            bool(trace.get("kerb"))]
+            bool(trace.get("kerb")), trace.get("drag_n"), trace.get("draft"), trace.get("relief"), trace.get("motor_kw")]
 
 
 def select(obj, keys):
@@ -88,6 +88,8 @@ def project(replay, track, names, layouts):
         for car in frame["cars"]:
             available.update(car)
     pose_keys = [key for key in POSE if key in available]
+    if header.get("pit_lane",{}).get("geometry",{}).get("ribbon"):
+        pose_keys.append("pit_phase")
     poses = []
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
@@ -109,7 +111,7 @@ def project(replay, track, names, layouts):
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
-                       for v in (car.get(k) for k in pose_keys)] for car in cars])
+                       for v in (car.get("pit",{}).get("phase") if k=="pit_phase" else car.get(k) for k in pose_keys)] for car in cars])
         first = max(range(len(cars)), key=lambda i: cars[i]["s"])
         if previous is not None:
             if first != leader and previous[leader].get("finish") is None:
@@ -138,6 +140,13 @@ def project(replay, track, names, layouts):
             r["reason"], "比赛接触 · 不处罚")
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
                             seat=seat, kind="review"))
+    for event in stats.get("pit_events",[]):
+        title = {"APPROACH":"进站申请","DENIED":"拒绝进站","CLEARED":"获准进站","SERVING":"开始服罚",
+                 "SERVED":"服罚完成","HOLD":"等待放行","EXIT_LANE":"交还驾驶","MERGING":"汇入"}.get(event["event"])
+        if title:
+            seat = event["seat"]
+            moments.append(dict(time=round(event["turn"]*header["dt"],3),seat=seat,kind="control",
+                                label=names[seat]+" · "+title))
     for p in stats.get("penalties", []):
         seat = p["seat"]
         r = penalties.get((p["turn"],seat,p["reason"]))
@@ -146,7 +155,8 @@ def project(replay, track, names, layouts):
             reason += " " + names[r["other"]]
             if r["intent"]=="suspected":
                 reason += " · 疑似主动撞击"
-        label = f'{names[seat]} · {reason} +{p["seconds"]}s'
+        cost = f'+{p["seconds"]}s' if p["seconds"] else ("DT" if p.get("type")=="DRIVE_THROUGH" else "SG")
+        label = f'{names[seat]} · {reason} {cost}'
         moments.append(dict(time=round(p["turn"] * header["dt"], 3), label=label, seat=seat, kind="penalty"))
     moments.sort(key=lambda m: m["time"])
     timings = []
@@ -162,13 +172,13 @@ def project(replay, track, names, layouts):
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
-        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 13)}:
-        output["designs"] = [dict(suspension=select(d["suspension"], ["ride_height"]),
-                                  front_wing=select(d["front_wing"], ["angle", "chord", "width"]),
-                                  rear_wing=select(d["rear_wing"], ["angle", "chord", "width"]))
-                             if d and all(d.get(k) for k in ("suspension","front_wing","rear_wing"))
-                             else None for d in header["designs"]]
+        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry"])
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 15)}:
+        from constructor import FIELDS
+        output["designs"] = [
+            dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})
+            if d and all(d.get(k) for k in ("suspension", "front_wing", "rear_wing")) else None
+            for d in header["designs"]]
     return output
 
 
@@ -205,7 +215,7 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
     return data
 
 
-def preview(data):
+def preview(data, art=None):
     from arena_assets import offline
     js = (ROOT / "aif1-arena.js").read_text("utf-8").replace("</script>", r"<\/script>")
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
@@ -226,14 +236,14 @@ body{margin:0;background:light-dark(#faf8f3,#171613);color:light-dark(#242621,#e
 const panel=document.querySelector('aif1-arena')
 panel.data=""" + encoded + """
 window.addEventListener('hashchange',()=>window.scrollTo(0,0))
-</script>""" + offline() + "<script>" + js + "</script></body></html>"
+</script>""" + offline(art) + "<script>" + js + "</script></body></html>"
 
 
-def website(data, folder):
+def website(data, folder, art=None):
     """Keep bulky frame streams out of the initial ranking request."""
-    from arena_assets import build
     folder.mkdir(exist_ok=False, parents=True)
-    build(folder / "aif1-3d")
+    write_frontend(folder, art)
+    (folder / "LICENSE.txt").write_bytes((ROOT.parent / "LICENSE").read_bytes())
     manifest = dict(data, events=[dict(e) for e in data["events"]])
     for n, entry in enumerate([*manifest["events"], manifest]):
         key = "featured" if entry is manifest else "playback"
@@ -246,6 +256,11 @@ def website(data, folder):
         entry[key] = info
     (folder / "season.json").write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":"),
                                                    allow_nan=False), "utf8")
+
+
+def write_frontend(folder, art=None):
+    from arena_assets import build
+    build(folder / "aif1-3d", art)
     (folder / "aif1-arena.js").write_bytes((ROOT / "aif1-arena.js").read_bytes())
     (folder / "index.html").write_text("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>AIF1 · 赛事与排位</title>
@@ -264,6 +279,7 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--site", type=Path, help="new directory for the website and per-race archives")
     parser.add_argument("--preview", type=Path)
+    parser.add_argument("--livery-art", type=Path, help="optional local directory of <livery>.webp side panels")
     args = parser.parse_args()
     if not any((args.out, args.preview, args.site)):
         parser.error("请选择 --out、--preview 或 --site")
@@ -274,13 +290,13 @@ def main():
     data = export(board.get("board", board), read(args.history),
                   read(args.result) if args.result else None, args.replays, args.featured, packed=True)
     if args.site:
-        website(data, args.site)
+        website(data, args.site, args.livery_art)
     if args.out:
         with args.out.open("x", encoding="utf-8") as out:
             json.dump(data, out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     if args.preview:
         with args.preview.open("x", encoding="utf-8") as out:
-            out.write(preview(data))
+            out.write(preview(data, args.livery_art))
 
 
 if __name__ == "__main__":

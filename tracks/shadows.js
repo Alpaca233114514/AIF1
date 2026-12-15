@@ -8,6 +8,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   const depth=new T.MeshDepthMaterial({side:T.DoubleSide})
   const cutouts=new Map()
   const farMap={value:null},farMatrix={value:new T.Matrix4()},enabled={value:false}
+  const range=new T.Vector2(nearEnd,farStart)
   const scenery=new T.Scene()
   let active,epoch=0,sections=0,step=0,capacity=2
 
@@ -22,19 +23,32 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   }
   function patch(shader){
     if(filter)filter(shader)
-    Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled})
+    Object.assign(shader.uniforms,{farMap,farMatrix,farEnabled:enabled,shadowRange:{value:range}})
     shader.vertexShader='varying vec3 trackPosition;\n'+shader.vertexShader.replace(
-      '#include <worldpos_vertex>','#include <worldpos_vertex>\ntrackPosition=(modelMatrix*vec4(transformed,1.)).xyz;')
+      '#include <worldpos_vertex>',`#include <worldpos_vertex>
+      #ifdef USE_INSTANCING
+        trackPosition=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+      #else
+        trackPosition=(modelMatrix*vec4(transformed,1.)).xyz;
+      #endif`)
     shader.fragmentShader=`
       varying vec3 trackPosition;
       uniform mat4 farMatrix;
       uniform sampler2D farMap;
       uniform bool farEnabled;
+      uniform vec2 shadowRange;
+      // 每个阴影采样点按接收面的斜率修正深度。 Project the receiver plane onto each shadow texel.
+      vec2 receiverSlope(vec3 coord,vec2 size){
+        vec3 plane=cross(dFdx(coord),dFdy(coord));
+        if(abs(plane.z)<1e-16)return vec2(0.);
+        return clamp(-plane.xy/(plane.z*size),vec2(-.003),vec2(.003));
+      }
       float aifShadow(float local){
         if(!farEnabled)return local;
         float d=distance(cameraPosition,trackPosition);
-        if(d<${nearEnd}.)return local;
         vec3 uv=(farMatrix*vec4(trackPosition,1.)).xyz*.5+.5;
+        vec2 slope=receiverSlope(uv,vec2(${size}.));
+        if(d<shadowRange.x)return local;
         vec2 edge=abs(uv.xy-.5);
         float weight=(1.-smoothstep(.45,.495,max(edge.x,edge.y)))*(1.-smoothstep(290.,390.,d));
         float farLight=1.;
@@ -42,14 +56,14 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
           vec2 pixel=uv.xy*float(${size})-.5;
           vec2 f=fract(pixel);
           ivec2 p=ivec2(floor(pixel));
-          float z=uv.z-.00051;
+          float z=uv.z-.00016-dot(f,slope);
           float a=step(z,texelFetch(farMap,p,0).r);
-          float b=step(z,texelFetch(farMap,p+ivec2(1,0),0).r);
-          float c=step(z,texelFetch(farMap,p+ivec2(0,1),0).r);
-          float e=step(z,texelFetch(farMap,p+ivec2(1,1),0).r);
+          float b=step(z+slope.x,texelFetch(farMap,p+ivec2(1,0),0).r);
+          float c=step(z+slope.y,texelFetch(farMap,p+ivec2(0,1),0).r);
+          float e=step(z+slope.x+slope.y,texelFetch(farMap,p+ivec2(1,1),0).r);
           farLight=mix(1.,mix(mix(a,b,f.x),mix(c,e,f.x),f.y),weight);
         }
-        return mix(local,farLight,smoothstep(${nearEnd}.,${farStart}.,d));
+        return mix(local,farLight,smoothstep(shadowRange.x,shadowRange.y,d));
       }
     `+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
   }
@@ -118,19 +132,21 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     const matrix=new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)
     tiles.set(index,{target,matrix})
   }
-  function prepare(circuit,s,light,split){
+  function prepare(circuit,s,light,split,ahead){
     reset(circuit)
     enabled.value=Number.isFinite(s)
     if(!enabled.value)return
     capacity=split?4:2
-    const index=((Math.floor(s/step)%sections)+sections)%sections
+    const section=distance=>((Math.floor(distance/step)%sections)+sections)%sections
+    const index=section(s)
     if(!tiles.has(index))bake(index,light)
     const here=tiles.get(index)
     tiles.delete(index)
     tiles.set(index,here)
     farMap.value=here.target.depthTexture
     farMatrix.value.copy(here.matrix)
-    const next=(index+1)%sections,token=epoch
+    const next=ahead?ahead.map(section).find(i=>i!==index):(index+1)%sections,token=epoch
+    if(next===undefined)return
     if(!tiles.has(next)&&!pending.has(next)&&window.requestIdleCallback){
       pending.add(next)
       window.requestIdleCallback(deadline=>{
@@ -142,5 +158,5 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
       })
     }
   }
-  return {receive,prepare,reset,dispose}
+  return {receive,prepare,reset,dispose,range}
 }

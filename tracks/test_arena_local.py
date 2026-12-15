@@ -1,7 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from arena_local import DRIVERS, PLAYER, STATIC, TEAMS, approved, lineup, trial
+from arena_local import DRIVERS, PLAYER, STATIC, TEAMS, approved, current_frontend, lineup, player_design, trial
 from arena_assets import MODULES
 
 
@@ -21,11 +23,38 @@ class LocalJudgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lineup(dict(self.payload, **item), self.season)
 
+    def test_saved_setup_and_replay_fallback(self):
+        original = player_design({},self.season)
+        tuned = dict(original,suspension=dict(original["suspension"],front_weight=49.5))
+        self.season["events"][0]["playback"] = dict(names=[PLAYER],designs=[tuned])
+        self.assertEqual(player_design({},self.season),tuned)
+        self.assertEqual(player_design(dict(design=original),self.season),original)
+        with self.assertRaises(ValueError):
+            player_design(dict(design=dict(tuned,extra=1)),self.season)
+
     def test_static_runtime(self):
         for name in [*MODULES, "chassis.glb", "shanghai.json"]:
             self.assertTrue(STATIC.fullmatch("/aif1-3d/" + name), name)
         for path in ["/tracks/arena_local.py", "/aif1-3d/../season.json", "/aif1-3d/.hidden.json"]:
             self.assertFalse(STATIC.fullmatch(path))
+
+    def test_current_ui_reuses_local_panels_without_reusing_old_scripts(self):
+        with tempfile.TemporaryDirectory() as directory, patch("arena_local.ROOT", Path(directory) / "tracks"):
+            root = Path(directory)
+            site = root / "site"
+            bundled = site / "aif1-3d"
+            bundled.mkdir(parents=True)
+            (site / "aif1-arena.js").write_text("old", "utf8")
+            fallback = root / "tmp/meow-wraps"
+            fallback.mkdir(parents=True)
+            for source in [fallback, bundled]:
+                (source / "gpt.webp").write_bytes(source.name.encode())
+                ui = root / source.name
+                ui.mkdir()
+                self.assertEqual(current_frontend(site, ui), 1)
+                self.assertEqual((ui / "aif1-3d/gpt.webp").read_bytes(), source.name.encode())
+                self.assertNotEqual((ui / "aif1-arena.js").read_text("utf8"), "old")
+            self.assertEqual((site / "aif1-arena.js").read_text("utf8"), "old")
 
     @patch("arena_local.Ladder")
     def test_untrusted_source_never_starts_without_review(self, ladder):

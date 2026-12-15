@@ -1,5 +1,7 @@
 """Run the same grid on the selected circuits and report resource use and finishing order."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 import gzip
 import json
@@ -16,7 +18,27 @@ def showcase_grid():
     return names, [name.lower()+".py" for name in names], [PRESETS[0]]*len(names)
 
 
-def run(folder, modes, tracks, size=4, *, showcase=False):
+def run_circuit(track, *, mode, designs, commands, names, path):
+    game = partial(GrandPrix,mode=mode,designs=designs)
+    result,replay = core.run_match(game,commands,names,IDS.index(track))
+    ticks = verify(replay)
+    target = path/(track+".json.gz")
+    with gzip.open(target,"xt",encoding="utf-8",compresslevel=2) as f:
+        json.dump(replay,f,separators=(",",":"))
+    bots = result["bots"]
+    cars = result["stats"]["cars"]
+    row = dict(mode=mode,track=track,ticks=ticks,wall_ms=result["wall_ms"],
+               cpu_ms=[b["total_cpu_ms"] for b in bots],faults=[len(b["faults"]) for b in bots],
+               retired=[b["dead"] for b in bots],wall_stop=result["match_wall_exceeded"],
+               classified=[c["classified"] for c in cars],stops=[c["stops"] for c in cars],
+               completed=[c["completed"] for c in cars],finish=[c["finish"] for c in cars],
+               penalty_s=[c["penalty_s"] for c in cars],adjusted_time=[c["adjusted_time"] for c in cars],
+               order=[names[i] for i in sorted(range(len(names)),key=lambda i:-result["score"][i])],
+               bytes=target.stat().st_size)
+    return row
+
+
+def run(folder, modes, tracks, size=4, *, showcase=False, workers=1):
     folder.mkdir(parents=True,exist_ok=False)
     if showcase:
         names, drivers, designs = showcase_grid()
@@ -29,25 +51,12 @@ def run(folder, modes, tracks, size=4, *, showcase=False):
     for mode in modes:
         path = folder/mode/"回放"
         path.mkdir(parents=True)
-        for track in tracks:
-            game = partial(GrandPrix,mode=mode,designs=designs)
-            result,replay = core.run_match(game,commands,names,IDS.index(track))
-            ticks = verify(replay)
-            target = path/(track+".json.gz")
-            with gzip.open(target,"xt",encoding="utf-8",compresslevel=2) as f:
-                json.dump(replay,f,separators=(",",":"))
-            bots = result["bots"]
-            cars = result["stats"]["cars"]
-            row = dict(mode=mode,track=track,ticks=ticks,wall_ms=result["wall_ms"],
-                       cpu_ms=[b["total_cpu_ms"] for b in bots],faults=[len(b["faults"]) for b in bots],
-                       retired=[b["dead"] for b in bots],wall_stop=result["match_wall_exceeded"],
-                       classified=[c["classified"] for c in cars],stops=[c["stops"] for c in cars],
-                       completed=[c["completed"] for c in cars],finish=[c["finish"] for c in cars],
-                       penalty_s=[c["penalty_s"] for c in cars],adjusted_time=[c["adjusted_time"] for c in cars],
-                       order=[names[i] for i in sorted(range(len(names)),key=lambda i:-result["score"][i])],
-                       bytes=target.stat().st_size)
-            report.append(row)
-            print(json.dumps(row),flush=True)
+        race = partial(run_circuit,mode=mode,designs=designs,commands=commands,names=names,path=path)
+        # 仅传回汇总，回放由各进程直接落盘。 Return summaries, never pickle full replays.
+        with (ProcessPoolExecutor(max_workers=workers) if workers>1 else nullcontext()) as pool:
+            for row in (pool.map if pool else map)(race,tracks):
+                report.append(row)
+                print(json.dumps(row),flush=True)
     (folder/"report.json").write_text(json.dumps(report,indent=2),"utf-8")
     if any(r["wall_stop"] or any(r["retired"]) or any(r["faults"]) for r in report):
         raise SystemExit(2)

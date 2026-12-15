@@ -3,13 +3,31 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
-import {gridColors,liveResults} from './hud.js'
+import {showGuide,pitGuide,pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
+import {gridColors,liveResults,pitStatus} from './hud.js'
 import {shadowAtlas} from './shadows.js'
+import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
 
 {
+  assert.match(pitStatus({pit:{phase:'HOLD'}}),/等待放行/)
+  assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
+  assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
+  const path=Array.from({length:100},()=>[0,0])
+  const geometry={notice:-10,ribbon:Array.from({length:30},()=>[-6,1,1])}
+  const route=pitGuide(path,100,geometry)
+  assert.deepEqual([route[95],route[5],route[30]],[[-6,1],[-6,1],[0,0]])
+  const circuit={t:{length:100},root:new Group()}
+  const pose=(_,s,x)=>({p:new V(x,0,s),left:new V(1,0,0),forward:new V(0,0,1)})
+  for(const phase of ['RACING','REQUESTED','APPROACH','CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','EXIT_LANE','MERGING','RACING','HOLD']){
+    showGuide(circuit,pose,path,true,{geometry},phase)
+    assert.equal(circuit.guide.geometry.attributes.position.getX(0),['RACING','REQUESTED','APPROACH'].includes(phase)?0:-6)
+    assert.equal(circuit.root.children.filter(o=>o.visible).length,1)
+  }
+  assert.equal(circuit.root.children.length,2)
+  showGuide(circuit,pose,path,false,{geometry},'CLEARED')
+  assert.ok(circuit.root.children.every(o=>!o.visible))
   const names=['P1','Vector','Nova']
   const query='?driver=Nova'
   assert.equal(defaultDriver({names},query),2)
@@ -40,6 +58,21 @@ assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
   sportingFlags(frame,frame,0,String,signal,penalty)
   assert.equal(signal.hidden,true)
   assert.equal(penalty.hidden,true)
+}
+{
+  const old={lane:'TRACK',s:32469.376,v:95.005/3.6,strikes:0,penalty_s:0,race_flag:'GREEN'}
+  const car={...old,lane:'IN',s:32472.046,v:97.188/3.6,pit:{line:32706},strikes:1,reason:'pit_speed',penalty_s:5}
+  const prior={turn:6747,cars:[old]},entry={turn:6748,cars:[car],control:{incidents:[]}}
+  const lane={entry:-235,limit:80/3.6},banner={}
+  sportingFlags(entry,prior,0,String,{style:{}},banner,[entry],lane)
+  assert.match(banner.textContent,/入口超速 96\.3 km\/h · 限速 80 km\/h \+5 s/)
+  sportingFlags(entry,{...prior,turn:6738},0,String,{style:{}},banner,[entry],lane)
+  assert.doesNotMatch(banner.textContent,/96\.3/)
+  assert.equal(pitStatus(car),'进站 · 待罚 5s')
+  const stop={...car,lane:'SERVICE',pit:{serving:26,wait:25}}
+  assert.equal(pitStatus(stop,true),'停罚 2.6s')
+  assert.equal(pitStatus(stop),'维修区超速 · 停罚剩 2.6s，随后换胎')
+  assert.equal(pitStatus({...stop,penalty_s:0,pit:{serving:0,wait:25}}),'换胎 2.5s')
 }
 const lengths={...additions,shanghai:5451,monaco:3337,barcelona:4657,miami:5412}
 const xyz=(a,i=0)=>new V().fromArray(a,i)
@@ -82,6 +115,25 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   assert.equal(car.parts.body.rotation.z,-.01)
   assert.equal(car.parts.body.rotation.x,.005)
   assert.equal(motion({s:0,left:0},{s:5,left:0},.1,.5).yaw,null)
+  car.parts.body.add(car.parts.steering)
+  car.parts.steering.position.set(0,.596,.474)
+  car.parts.steering.rotation.z=0
+  seatDriver(car)
+  const other=car.clone(), helmet=car.getObjectByName('Helmet')
+  const animate=bindDriver(car)
+  assert.equal(helmet.parent,car.parts.body)
+  assert.equal(car.getObjectByName('Gloves').parent,car.parts.steering)
+  assert.equal(other.getObjectByName('Helmet').geometry,helmet.geometry)
+  animate({ax:0,ay:0})
+  const forearm=car.getObjectByName('Fore1'),rest=forearm.position.clone()
+  car.parts.steering.rotation.z=.8
+  animate({ax:-15,ay:20})
+  assert.ok(helmet.rotation.x>0&&helmet.rotation.y>0)
+  assert.equal(other.getObjectByName('Helmet').rotation.y,0)
+  assert.ok(forearm.position.distanceTo(rest)>.03)
+  car.parts.steering.rotation.z=0
+  animate({ax:0,ay:0})
+  assert.deepEqual(forearm.position,rest)
 }
 {
   const car=new Group(),body=new Mesh(),stripe=new Mesh(),shadow=new Mesh()
@@ -99,7 +151,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -216,7 +268,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10','grip-11','grip-12'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

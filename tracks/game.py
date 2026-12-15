@@ -33,8 +33,9 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-12"
-GUIDED_VERSIONS = ("grip-11",PHYSICS)
+PHYSICS = "grip-14"
+AERO_VERSIONS = ("grip-13",PHYSICS)
+GUIDED_VERSIONS = ("grip-11","grip-12",*AERO_VERSIONS)
 PROGRESSIVE_VERSIONS = ("grip-10",*GUIDED_VERSIONS)
 SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
 AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
@@ -91,14 +92,14 @@ class Game:
             if not isinstance(designs, list) or len(designs) != n:
                 raise ValueError("one design per seat required")
             self.rules = "constructor-1" if legacy else DESIGN_RULES
-            self.machines = [Machine(d, legacy) for d in designs]
+            self.machines = [Machine(d, legacy, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
             # 用约 12 米内的坡度变化近似起伏。 Grade variation is a roughness proxy.
             bumps = [min(1., abs(r[5]-self.rows[j-6][5])*85) for j,r in enumerate(self.rows)]
             self.bumps = bumps
             self.by_seat = [[m.limit(r[8], b, axles=self.axles) for r,b in zip(self.rows, bumps)] for m in self.machines]
             for c,m in zip(self.cars, self.machines):
                 c.update(temperature=80., energy_kj=800., power_kw=0., derate=0., wear=0.,
-                         boost=round(800/(m.motor*m.deploy*DT), 5))
+                         boost=round(800/(m.draw*DT), 5))
         if carry is not None:
             if legacy or not self.machines or len(carry) != n:
                 raise ValueError("invalid weekend grid")
@@ -107,14 +108,15 @@ class Game:
                         not 25 <= state["temperature"] <= 250 or not 0 <= state["wear"] <= .12
                         or not 0 <= state["energy_kj"] <= 800):
                     raise ValueError("invalid qualifying state")
-                c.update(state, boost=round(state["energy_kj"]/(m.motor*m.deploy*DT),5))
+                c.update(state, boost=round(state["energy_kj"]/(m.draw*DT),5))
         a, b, _ = self.track["sectors"]
         self.gates = (a, a + b, self.length)
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
         self.sporting = self.physics in SPORTING_VERSIONS
-        self.separate_reviews = self.physics == PHYSICS
+        self.aero_energy = self.physics in AERO_VERSIONS
+        self.separate_reviews = self.physics in ("grip-12",*AERO_VERSIONS)
         self.kerbs = self.sporting or self.physics=="grip-3"
         self.bounds = [r[7]-MARGIN for r in self.rows]
         if self.kerbs:
@@ -280,6 +282,8 @@ class Game:
     def retire(self,i):
         if self.current_physics and running(self.cars[i]):
             self.cars[i].update(flag="RETIRED",reason="driver_retired",ghost=True)
+            if getattr(self,"stewards",None):
+                self.stewards.finish(i)
             if self.control:
                 self.control.zones.pop(i,None)
                 self.control.slow[i] = 0

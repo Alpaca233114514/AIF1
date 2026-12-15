@@ -7,9 +7,12 @@ import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
 import {detail,skyDome} from './detail.js'
+import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
+import {paintAtlas,unwrap} from './paint.js'
 
 async function asset(file,signal) {
   const res=await fetch(new URL(file,import.meta.url),{signal})
@@ -64,25 +67,29 @@ function scenery(batches,palette,appearance) {
   return group
 }
 
-function makeCar(base,color,design,atlas) {
+async function sidePanel(src,signal) {
+  if(!src)return null
+  try {
+    const response=await fetch(src,{signal})
+    if(response.ok)return await createImageBitmap(await response.blob())
+  } catch { /* 缺图时沿用号码和色带。 Keep the racing stripes if art is missing. */ }
+  return null
+}
+
+function makeCar(base,color,design,atlas,map,contact) {
   const car=base.clone()
-  const paint=new T.MeshStandardMaterial({color,metalness:.19,roughness:.32})
+  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',color:map?'white':color,map,metalness:.19,roughness:.32})
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
-    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT')o.material=paint
+    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT'||(map&&o.material.name==='EXT_PAINT_SECONDARY'))o.material=paint
     else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
     else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
     else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
     atlas.receive(o.material)
   })
   rig(car,design)
-  const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0,opacity:.36,transparent:true,depthWrite:false}))
-  shade.name='GroundShadow'
-  shade.scale.set(1.06,2.58,1)
-  shade.rotation.x=-Math.PI/2
-  shade.position.y=.02
-  car.add(shade)
+  car.add(contact.clone())
   return car
 }
 
@@ -100,7 +107,7 @@ function disposeScene(scene) {
   }
 }
 
-export async function createViewer({host,trackId,replay,colors,signal,onError,guide},read=asset) {
+export async function createViewer({host,trackId,replay,colors,signal,onError,guide,liveries=[]},read=asset) {
   if(!/^[a-z0-9_-]+$/.test(trackId))throw Error('未知赛道')
   const [json,glb]=await Promise.all([read(trackId+'.json',signal),read('chassis.glb',signal)])
   signal.throwIfAborted()
@@ -109,14 +116,19 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const base=(await loader.parseAsync(glb,'')).scene
   const scene=new T.Scene()
-  let web,envMap,orbit,observer,sun,atlas,disposed=false,cars=[]
+  let web,envMap,orbit,observer,sun,atlas,film,stream,disposed=false,cars=[]
   function dispose() {
     if(disposed)return
     disposed=true
     observer?.disconnect()
     orbit?.dispose()
     atlas?.dispose()
-    for(const car of cars)releaseCar(car)
+    for(const car of cars){
+      pitGhost(car,null,null,false)
+      releaseCar(car)
+    }
+    stream?.dispose()
+    film?.dispose()
     disposeScene(scene)
     disposeScene(base)
     sun?.shadow.dispose()
@@ -154,7 +166,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     const lighting=detail(T,web,scene,sun,sky)
     lighting.sunlight(pose(track,0))
     // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
-    const span=96,lead=12
+    const span=96
     atlas=shadowAtlas(web,{filter:lighting.shadow.filter,nearEnd:68,farStart:82})
     sun.shadow.mapSize.set(2048,2048)
     sun.shadow.normalBias=.036
@@ -164,11 +176,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     sky.material.uniforms.haze.value.copy(scene.fog.color)
     scene.add(sky)
     let quality,circuit={t:track,root:scene}
+    const budget=playbackBudget()
     function setQuality(level) {
       if(quality===level)return
-      const uhd=level==='uhd'
+      const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
-        circuitModel(track,replay.pitLane,true,uhd,scenery)
+        circuitModel(track,replay.pitLane,true,uhd,scenery,high)
       if(uhd)lighting.scenery(next)
       next.traverse(o=>{
         const m=o.material
@@ -176,22 +189,56 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
       })
       const previous=circuit.model
+      if(high||film){
+        // 幽灵车缓存了原材质，切换时须重新绑定。 Rebuild ghost materials after a paint change.
+        for(const car of cars){
+          pitGhost(car,null,null,false)
+          releaseCar(car)
+          car.ghost=null
+        }
+        stream?.dispose()
+        stream=null
+        film?.dispose()
+        lighting.sunlight(pose(track,0),high)
+        budget.reset()
+        film=high?fuhdLighting(web,scene,sun,sky,true):null
+        if(film){
+          film.illuminate(track.id)
+          stream=film.scenery(next,atlas,track)
+          for(const car of cars)film.paint(car,atlas)
+        }
+      }
       circuit={...circuit,model:next}
       atlas.reset(circuit)
       if(previous){scene.remove(previous);disposeScene(previous)}
       scene.add(next)
       quality=canvas.dataset.quality=level
-      sky.visible=level!=='standard'
+      sky.visible=level!=='standard'&&!film
       canvas.dataset.batches=next.children.length
     }
-    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas))
+    // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
+    const maps=new Map()
+    if(liveries.length) {
+      const unique=new Map(liveries.map(t=>[t.key,t]))
+      const images=await Promise.all([...unique.values()].map(t=>sidePanel(t.src,signal)))
+      try {
+        signal.throwIfAborted()
+        base.updateMatrixWorld(true)
+        base.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o)})
+        let i=0
+        for(const t of unique.values())maps.set(t.key,paintAtlas(t,images[i++],.5))
+      } finally {for(const image of images)image?.close()}
+    }
+    const contact=lighting.contact(base)
+    cars=replay.names.map((name,i)=>makeCar(base,colors[i],replay.designs?.[i],atlas,maps.get(liveries[i]?.key)??null,contact))
+    canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()
     pivot.position.set(0,3,-10)
     orbit=new OrbitControls(pivot,canvas)
     orbit.enablePan=false
-    orbit.minDistance=4
+    orbit.minDistance=1.45
     orbit.maxDistance=54
     orbit.maxPolarAngle=1.5
     orbit.rotateSpeed=.6
@@ -212,11 +259,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
+      const near=film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
-      const scale=Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
+      const scale=film?budget.ratio(w,h,devicePixelRatio):Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
       const width=Math.round(w*scale),height=Math.round(h*scale)
-      if(canvas.width!==width||canvas.height!==height) {
+      if(canvas.width!==width||canvas.height!==height||cam.near!==near) {
         web.setSize(width,height,false)
+        cam.near=near
         cam.aspect=w/h
         cam.fov=cam.aspect<1.2?69:55
         cam.updateProjectionMatrix()
@@ -249,12 +298,23 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       cam.lookAt(look)
       sky.position.copy(eye)
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
-      atlas.prepare(circuit,state.s,direction,false)
-      cam.getWorldDirection(center).multiplyScalar(lead).add(eye)
-      lighting.align(center,span)
+      const ahead=film&&mode==='chase'&&frame.rate?
+        previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
+      atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
+      const close=film&&mode==='chase'?film.chaseShadows(atlas):null
+      if(!close)atlas.range.set(68,82)
+      const radius=close?.span??span
+      if(sun.shadow.camera.right!==radius){
+        Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius})
+        sun.shadow.camera.updateProjectionMatrix()
+      }
+      cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(eye)
+      lighting.align(center,radius)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
-      web.render(scene,cam)
+      stream?.view(cam,sun,state.s,ahead)
+      if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
+      else web.render(scene,cam)
     }
     orbit.addEventListener('change',draw)
     canvas.ondblclick=()=>{if(mode==='orbit'){pivot.position.set(0,3,-10);orbit.update()}}
@@ -262,9 +322,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     observer.observe(host)
     host.append(canvas)
     return {
+      due(t){return !film||budget.due(t)},
+      resetClock(){budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
-        showGuide(circuit,pose,guide,line)
+        const snap=stateAt(next.f>=1?next.hi:next.lo,seat,0)
+        showGuide(circuit,pose,guide,line,replay.pitLane,snap.pit_phase)
         frame=next
         focus=seat
         mode=camera
@@ -272,7 +335,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         orbit.enabled=camera==='orbit'
         draw()
       },
-      hide(){visible=false;orbit.enabled=false},
+      hide(){visible=false;orbit.enabled=false;film?.reset?.()},
       dispose
     }
   } catch(error) {

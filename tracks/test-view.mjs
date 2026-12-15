@@ -62,8 +62,14 @@ try{
     if(await page.isVisible('#clips')){
       const clips=await page.locator('#clips option').allTextContents()
       for(const [label,tag,delay] of [['攻防','battle',2.0],['进站','in',4.2],['出站','out',3.5]]){
-        const index=clips.findIndex(c=>c.includes(label))
-        if(index<0)continue
+        // 精确区分进站与进站申请、许可。 Match the event title independently of its clock and driver.
+        const index=clips.findIndex(c=>c.split(' · ',1)[0].replace(/^\d+:\d+\s+/,'')===label)
+        if(index<0){
+          if(label==='进站')assert.ok(!await page.evaluate(()=>
+            window.replays[document.body.dataset.track].frames.some(f=>f.cars.some(c=>c.lane==='IN'))
+          ),'Missing pit entry highlight')
+          continue
+        }
         // 在同一事件中暂停，避免把渲染耗时计入跳转误差。 Pause before the next frame advances playback.
         const picker=page.locator('#clips')
         await picker.evaluate(el=>el.addEventListener('change',()=>{

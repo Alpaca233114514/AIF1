@@ -211,7 +211,7 @@ def drive(game, i, previous, active, target, offset, request, yellow, dt, trace,
     c = game.cars[i]
     machine = game.machines[i] if game.machines else None
     tyre = game.rubber[i] if game.multi else None
-    draft, boost = control(game,i,previous,active,target,request,yellow)
+    draft, boost, _ = control(game,i,previous,active,target,request,yellow)
     v, left, side = c["v"], c["left"], c["lateral_v"]
     dist = work = electric = recovery = ay = 0.
     gas = pedal = drag_loss = scrub_loss = wheel_brake = 0.

@@ -21,6 +21,10 @@ INSIDE = (*ATTACK[:3], True)
 AXES = {
     ("front_wing", "angle"): (0, 9, 18, 27, 35),
     ("rear_wing", "angle"): (0, 10, 20, 30, 40),
+    ("floor", "load_pct"): (85, 92, 100, 108, 115),
+    ("floor", "cp_offset_mm"): (-200, -100, 0, 100, 200),
+    ("suspension", "front_weight"): (44, 46, 48, 50, 52),
+    ("suspension", "cg_offset_mm"): (-40, -20, 0, 20, 40),
     ("suspension", "stiffness"): (35, 50, 65, 80, 95),
     ("suspension", "ride_height"): (.030, .037, .045, .060, .075),
     ("suspension", "damping"): (.30, .45, .60, .75, .90),

@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs'
 import {makeModel} from './model.mjs'
 
 const read=p=>readFile(p,'utf8')
-const uhd=process.argv.includes('--uhd')
+const fuhd=process.argv.includes('--fuhd'),uhd=fuhd||process.argv.includes('--uhd')
 const base=process.argv[2]||'tmp/gp-demo-final/short'
 const dest=process.argv[3]||'circuit-hd/AIF1-Circuits.html'
 const replays={},inputs={}
@@ -37,10 +37,17 @@ const modules={
   'mediabunny':'./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
   'director':'./tracks/director.js',
   'detail':'./circuit-hd/detail.js',
+  './stream.js':'./circuit-hd/stream.js',
+  './temporal.js':'./circuit-hd/temporal.js',
+  './fuhd.js':'./circuit-hd/fuhd.js',
+  'driver':'./tracks/arena-driver.mjs',
   'main':'./circuit-hd/viewer.js'
 }
 const sources={}
-for(const [key,path] of Object.entries(modules))sources[key]=await read(path.startsWith('./')?path:'node_modules/three/'+path)
+for(const [key,path] of Object.entries(modules)){
+  const code=await read(path.startsWith('./')?path:'node_modules/three/'+path)
+  sources[key]=key==='driver'?code.replace('three/addons/utils/','../utils/'):code
+}
 const blocks=[],buttons=[]
 function add(id,bytes){
   const data=gzipSync(bytes,{level:7}).toString('base64')
@@ -58,7 +65,7 @@ for(const id of ids){
   if(JSON.stringify(race.header.checkpoints)!==JSON.stringify(track.checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
   race.guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
-  const model=makeModel(track,race.header.pit_lane,true,uhd)
+  const model=makeModel(track,race.header.pit_lane,true,uhd,undefined,fuhd)
   add(id+'.json',data)
   add(id,model)
   add('race-'+id,Buffer.from(JSON.stringify(race)))
@@ -97,7 +104,10 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. AIF1 added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
 template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length===5?'五站':'九站')
-if(uhd)template=template.replace('赛道 HD','赛道 UHD').replace('<body>','<body data-quality="uhd">')
+if(uhd){
+  const level=fuhd?'fuhd':'uhd'
+  template=template.replace('赛道 HD','赛道 '+level.toUpperCase()).replace('<body>','<body data-quality="'+level+'">')
+}
 const [head,tail]=template
   .replace('/*HUD*/',await read('tracks/hud.css'))
   .replace('<!--HUD-->',await read('tracks/hud.html'))

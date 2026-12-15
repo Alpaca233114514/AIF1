@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import atan, ceil, floor, sqrt
 
 from contacts import Contacts, Motion
-from dynamics import CAPACITY, SUBSTEPS, clamp, control, power_limit, settle
+from dynamics import CAPACITY, SUBSTEPS, battery_draw, motor_limit, clamp, control, power_limit, settle
 from race_control import running
 from steering import FRONT, WHEELBASE, reset_turn, turn
 from suspension import TRACK, road_height
@@ -33,17 +33,20 @@ def reset(c, suspension):
     attitude(c)
 
 
-def aero(c, machine, v, bump, draft):
+def aero(c, machine, v, bump, draft, relief=0., *, wake=True):
     drag, down = machine.forces(v,bump) if machine else (.84*v*v,1.44*v*v)
-    bias = .6*v*v*machine.aero_bias if machine else 0.
+    front = machine.front_load(down,.6*v*v) if machine else FRONT*down
     loss = .65*c["aero_damage"]
     scale = (1-loss)*(1-.12*draft)*(.70 if c["straight"] else 1.)
-    c["aero_front"] = clamp(FRONT*down+bias,0.,down)*scale
+    if wake and draft and down:
+        # 脏空气使前轴损失更多，保持总下压力不变。 Redistribute the wake loss toward the front.
+        front *= 1-.12*draft*(1-front/down)
+    c["aero_front"] = front*scale
     c["aero_rear"] = down*scale-c["aero_front"]
-    return drag*(1+loss)*(1-.14*draft)*(.78 if c["straight"] else 1.), down*scale
+    return drag*(1+loss)*(1-.14*draft)*(1-.025*relief)*(.78 if c["straight"] else 1.), down*scale
 
 
-def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
+def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relief=0.):
     machine = game.machines[i] if game.machines else None
     tyre, suspension = game.rubber[i], game.suspensions[i]
     mass = suspension.mass
@@ -61,6 +64,14 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
     loads = [0.]*4
     reasons = trace["reasons"]
     slide = False
+    output = 0.
+    updated = getattr(game,"aero_energy",False)
+    steward = getattr(game,"stewards",None)
+    pitting = steward and route is None and game.pits[i]["phase"] in ("CLEARED","COMMITTED")
+    if pitting:
+        entry = (c["completed"]+1)*game.length+game.entry
+        if game.legacy_guidance:
+            trace["controller"] = "LATERAL_GUIDE"
     h = dt/SUBSTEPS
     for step in range(SUBSTEPS):
         s = c["s"]+dist
@@ -69,17 +80,23 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         k = row[8]+(s/game.ds%1)*(game.rows[(p+1)%len(game.rows)][8]-row[8])
         ratio = clamp(1-left*k,.8,1.2)
         bump = game.bumps[p] if machine else 0.
-        drag, down = aero(c,machine,v,bump,draft)
+        drag, down = aero(c,machine,v,bump,draft,relief,wake=updated)
         resist = (drag+120)/mass+9.81*row[5]
         mu = machine.grip(bump) if machine else 2.
-        front,rear = suspension.step(c,h,mu,tyre.grip,road_height(game,s,left) if route is None else (0.,)*4)
+        front,rear = suspension.step(c,h,mu,tyre.grip,road_height(game,s,left,suspension.geometry) if route is None else (0.,)*4)
         front,rear = max(.001,front),max(.001,rear)
         for j,load in enumerate(suspension.loads):
             loads[j] += load/SUBSTEPS
 
         braking = min(46.,mu*(9.81+down/mass))*tyre.brake
+        if (pitting and s>=entry and steward.legal(i,left) and
+                (game.legacy_guidance or s<=entry+steward.geometry["entry_depth"])):
+            target,pedal = game.cap,None
         requested = (target-v)/((SUBSTEPS-step)*h)
-        deployment = min(motor,c["energy_kj"]/h) if boost and requested>0 else 0.
+        deployment = 0.
+        if boost and requested>0:
+            budget = c["energy_kj"]/h
+            deployment = min(motor,motor_limit(budget) if updated else budget)
         kw,thrust = power_limit(v,mass,down,base_kw,deployment,derate,tyre)
         thrust = min(rear,thrust*(1-.72*c["slip"]))
         if game.progressive_grip and route is None:
@@ -102,12 +119,16 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         j = floor(look)%len(game.rows)
         ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
         goal = last+(offset-last)*(step+1)/SUBSTEPS
+        if pitting and game.legacy_guidance:
+            goal = offset = steward.guide(i,s)
+
         guidance = None
         if route is not None:
             goal,guidance = route.sample(s,v,ratio)
             offset = goal
         side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h,
-                                       combined=True,longitudinal=longitudinal,guidance=guidance)
+                                       combined=True,longitudinal=longitudinal,guidance=guidance,
+                                       geometry=suspension.geometry)
         force = clamp(longitudinal,-front*sf-rear*sr,rear*sr)
         suspension.drive = force
         if abs(force-longitudinal)>1e-6:
@@ -149,7 +170,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         pressure += max(0.,-force)/braking
         drag_loss += resist
         scrub_loss += scrub
-        used = deployment*throttle*h
+        delivered = deployment*throttle
+        output += delivered*h
+        used = (battery_draw(delivered) if updated else delivered)*h
         recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
         work += kw*throttle*h
@@ -159,12 +182,22 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
         lateral_step = .5*(side+side1)*h
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
+        if pitting and "at_line" not in game.pits[i]:
+            delta = c["s"]+dist-s
+            if game.legacy_guidance:
+                fraction = (entry-s)/delta if s<entry<=s+delta else None
+            else:
+                fraction = steward.entry_fraction(s,left-lateral_step,delta,left,entry-game.entry)
+            if fraction is not None:
+                game.pits[i]["at_line"] = v+(v1-v)*fraction
         v,side = v1,side1
 
     if "slip" in reasons:
         reasons.discard("traction_recovery")
     suspension.publish(c)
     attitude(c)
+    if updated:
+        trace.update(motor_kw=round(output/dt,3),drag_n=round(drag,2),draft=round(draft,5),relief=round(relief,5))
     forces = TyreWork(tuple(loads),(slide_f,slide_r),lateral_work,braking_work,drive_work)
     trace.update(throttle=round(gas/SUBSTEPS,4),brake=round(pressure/SUBSTEPS,4),
                  brake_n=round(braking_work*mass),resist=round(drag_loss/SUBSTEPS,4),
@@ -174,7 +207,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None):
     if machine:
         c.update(power_kw=work/dt,derate=derate,temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))
     c.update(lateral_v=side,ay=ay,line_target=offset,slip_front=slide_f,slip_rear=slide_r,
-             boost=round(c["energy_kj"]/(normal*dt),5),regen_kw=recovery/dt,
+             boost=round(c["energy_kj"]/((machine.draw if machine else normal)*dt),5),regen_kw=recovery/dt,
              deployment_kw=electric/dt,overtake=bool(electric and c["attack_ticks"]))
     return Motion(v,left,dist,slide,int(electric>0)),forces
 
@@ -201,8 +234,11 @@ class PhysicsEngine:
         for i in active:
             c = states[i] = g.cars[i].copy()
             cmd = orders.get(i,{})
-            draft,boost = control(g,i,previous,active,cmd.get("v",0.),cmd.get("boost"),False,c)
-            moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i])
+            draft,boost,relief = control(g,i,previous,active,cmd.get("v",0.),cmd.get("boost"),False,c)
+            moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i],relief=relief)
+            if getattr(g,"stewards",None):
+                traces[i].setdefault("controller","DRIVER")
+                traces[i]["target_left"] = c["line_target"]
         events = []
         transitions = g.ghost_times(active,moves,previous) if rc and g.current_physics else None
         contacts = Contacts(rc,events,transitions) if rc else None
@@ -219,12 +255,18 @@ class PhysicsEngine:
             for i,t in enumerate(traces):
                 pushing = t.get("throttle",0)>=.8 and not t.get("brake")
                 rc.accelerating[i] = rc.accelerating[i]+1 if pushing else 0
+        if getattr(g,"stewards",None):
+            g.stewards.crossings(previous,traces,events)
         for event in events:
             rc.contact(*event)
         if g.multi:
             g.complete_tick(previous,False,traces)
         if rc:
             rc.review(traces)
+            if getattr(g,"stewards",None):
+                for i,c in enumerate(g.cars):
+                    if not running(c) and running(previous[i]):
+                        g.stewards.finish(i)
         for i,c in enumerate(g.cars):
             if getattr(g,"current_physics",False) and not running(c):
                 c["ghost"] = True
@@ -297,7 +339,12 @@ class PhysicsEngine:
         self.publish(i,old,c,motion,work,ds,trace,dt)
         c = g.cars[i]
         if g.multi:
-            g.check_entry(i,ds,old["v"])
+            if g.stewards and "contact" in reasons:
+                g.pits[i]["source"] = "CONTACT"
+            g.check_entry(i,ds,old["v"],old["left"])
+            if g.stewards:
+                g.pits[i].pop("source",None)
+                g.pits[i].pop("at_line",None)
             if c["lane"]=="IN":
                 c.update(straight=False,attack_ticks=0,overtake=False)
             g.peak[i] = max(g.peak[i],v)
@@ -368,6 +415,8 @@ class PhysicsEngine:
         trace["pit_target"] = round(command["v"],4)
         motion,work = integrate(g,i,c,command,0.,False,dt,trace,route)
         self.constrain(old,c,motion,trace)
+        if g.stewards:
+            trace.update(controller="CONTROLLER",target_left=c["line_target"])
         speed = self.impact(i,c,motion.speed,trace) if "wall" in trace["reasons"] else motion.speed
         c.update(v=speed,left=motion.left)
         if motion.slide:

@@ -5,6 +5,10 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')) }}
+
 jobs:
   regression:
     strategy:
@@ -52,18 +56,33 @@ jobs:
       - name: Build the Windows driver kit
         if: runner.os == 'Windows'
         run: python -X utf8 tracks/pack_constructor.py
-      - name: Test the garage, studio and offline replay in Chrome
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          npm run build:race
-          npm run test:studio
-          node tracks/test-arena.mjs
-          node circuit-hd/test-view.mjs AIF1-UHD.html
-          node tracks/test-cockpit.mjs AIF1-UHD.html
+
+  windows-replay:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Build the garage and nine-circuit replay
+        run: npm run build:race -- --workers 2
+      - name: Test the studio in Chrome
+        run: npm run test:studio
+      - name: Test Arena in Chrome
+        run: node tracks/test-arena.mjs
+      - name: Test offline replay and highlight timing in Chrome
+        run: node circuit-hd/test-view.mjs AIF1-UHD.html
+      - name: Test cockpit in Chrome
+        run: node tracks/test-cockpit.mjs AIF1-UHD.html
       - name: Share the tested offline replay
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: AIF1-Replay

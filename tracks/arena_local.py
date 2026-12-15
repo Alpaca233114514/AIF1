@@ -1,6 +1,6 @@
 """Local-only Studio runner. Only trusted drivers may run with the current user's privileges."""
 import argparse
-from contextlib import closing
+from contextlib import closing, ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -11,7 +11,8 @@ import tempfile
 import threading
 import webbrowser
 
-from arena_export import export
+from arena_export import export, write_frontend
+from constructor import normalize
 from game import IDS, PHYSICS, ROOT
 from grand_prix import LADDER_LAPS
 from ladder import Ladder
@@ -24,8 +25,8 @@ TEAMS = {"astra-vector": "vector.py", "swift-attack": "attack.py", PLAYER: "rese
          "astra-cruise": "cruise.py", "swift-vector": "vector.py", "apex-attack": "attack.py"}
 TYPES = {".py": "python", ".cpp": "cpp"}
 PRESET = dict(zip(("astra", "swift", "apex"), PRESETS))
-STATIC = re.compile(r"/(?:index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb))")
-MIME = {".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html"}
+STATIC = re.compile(r"/(?:index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb|webp))")
+MIME = {".webp": "image/webp", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html"}
 
 
 def normalized(text):
@@ -51,8 +52,21 @@ def lineup(payload, season):
     return [PLAYER, *list(dict.fromkeys(order))[:7]]
 
 
+def player_design(payload, season):
+    if "design" in payload:
+        return normalize(payload["design"])
+    for event in reversed(season["events"]):
+        replay = event.get("playback", {})
+        if PLAYER in replay.get("names", []) and replay.get("designs"):
+            design = replay["designs"][replay["names"].index(PLAYER)]
+            if design:
+                return normalize(design)
+    return PRESET["apex"]
+
+
 def trial(payload, season, trusted, review=False):
     teams = lineup(payload, season)
+    design = player_design(payload, season)
     track = payload["track"]
     lang, text = payload["language"], normalized(payload["source"])
     if lang not in TYPES.values() or not text.strip() or len(text) > 262144 or "\0" in text:
@@ -73,7 +87,7 @@ def trial(payload, season, trusted, review=False):
         shutil.copyfile(DRIVERS / "pace.py", root / "pace.py")
         with closing(Ladder(root / "trial.db")) as league:
             for team in teams:
-                request(team, "build", PRESET[team.split("-")[0]], db=league.path)
+                request(team, "build", design if team == PLAYER else PRESET[team.split("-")[0]], db=league.path)
                 league.register(team, path if team == PLAYER else DRIVERS / TEAMS[team])
             print(f"{track} · {len(teams)} 车 · 单车排位与 {LADDER_LAPS} 圈正赛", flush=True)
             event = league.weekend(dict(track=track, teams=teams, mode="trial"), league.roster(), "", 0)
@@ -98,8 +112,16 @@ panel.services={local:true,async run(payload,{signal}){
 </script>"""
 
 
-def server(folder, port, trusted, review=False):
+def current_frontend(folder, destination):
+    art = next((path for path in (folder / "aif1-3d", ROOT.parent / "tmp/meow-wraps")
+                if any(path.glob("*.webp"))), None)
+    write_frontend(destination, art)
+    return len(list((destination / "aif1-3d").glob("*.webp")))
+
+
+def server(folder, port, trusted, review=False, frontend=None):
     folder = folder.resolve()
+    frontend = frontend.resolve() if frontend else folder
     season = json.loads((folder / "season.json").read_text("utf8"))
     busy = threading.Lock()
 
@@ -121,8 +143,10 @@ def server(folder, port, trusted, review=False):
             route = "/index.html" if self.path == "/" else self.path
             if self.headers.get("Host") != host or not STATIC.fullmatch(route):
                 return self.send_error(404)
-            file = (folder / route[1:]).resolve()
-            if not file.is_relative_to(folder) or not file.is_file():
+            # 仅复用比赛数据，界面取自同一次构建。 Keep archived races separate from the current UI.
+            root = folder if route == "/season.json" or route.startswith("/race-") else frontend
+            file = (root / route[1:]).resolve()
+            if not file.is_relative_to(root) or not file.is_file():
                 return self.send_error(404)
             raw = file.read_bytes()
             if route == "/index.html":
@@ -156,14 +180,23 @@ def server(folder, port, trusted, review=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, nargs="?", help="serve an exported site as-is")
     parser.add_argument("--trust", type=Path, action="append", default=[])
     parser.add_argument("--review", action="store_true", help="review edited source in the local console")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     allowed = approved([*(DRIVERS / name for name in set(TEAMS.values())), *args.trust])
-    with server(args.folder, args.port, allowed, args.review) as http:
+    with ExitStack() as stack:
+        folder = args.folder or ROOT.parent / "dist/Meow/site"
+        if not (folder / "season.json").is_file():
+            parser.error(f"缺少 {folder / 'season.json'}，请先用 arena_export.py --site 导出赛季")
+        frontend = folder
+        if args.folder is None:
+            frontend = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="aif1-preview-")))
+            count = current_frontend(folder, frontend)
+            print(f"当前源码 · {count} 张车衣 · {folder}")
+        http = stack.enter_context(server(folder, args.port, allowed, args.review, frontend))
         url = f"http://127.0.0.1:{http.server_port}/#aif1/studio"
         print(f"本机裁判 · {PHYSICS} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
         if args.open:
