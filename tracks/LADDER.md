@@ -1,6 +1,6 @@
 # Formula Meow（FM） · 本地资格天梯和大奖赛
 
-单车排位使用 constructor-4。日常天梯使用 constructor-gp-4-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。启用罚时后按新规则版本独立建榜，需重新报名。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
+单车排位使用 constructor-4。日常天梯使用 constructor-gp-5-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。启用罚时后按新规则版本独立建榜，需重新报名。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
 
 先解压整个 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。在有 aif1.exe 的目录打开 PowerShell。需要 Python 3.10+ 和本机可信的车手程序。编译 C++ 车手另需 g++ 或 clang++。Go CLI 和 Python 裁判共用本地 SQLite 账本，和 Arena 网上榜单没有数据交换。
 

@@ -9,13 +9,13 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parent
-CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s "
+CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s finish_adjustment_s "
        "completed classified lap_start stops best_lap peak_kmh flag retired strikes reason").split()
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
-        "lap completed lap_start best_lap last_lap compound age stops penalty_s race_flag blue_for "
+        "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw overtake aero_front aero_rear").split()
-RULINGS = dict(rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
+RULINGS = dict(pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
 
@@ -89,6 +89,8 @@ def project(replay, track, names, layouts):
         for car in frame["cars"]:
             available.update(car)
     pose_keys = [key for key in POSE if key in available]
+    if header.get("pit_lane",{}).get("geometry",{}).get("ribbon"):
+        pose_keys.append("pit_phase")
     poses = []
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
@@ -110,7 +112,7 @@ def project(replay, track, names, layouts):
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
-                       for v in (car.get(k) for k in pose_keys)] for car in cars])
+                       for v in (car.get("pit",{}).get("phase") if k=="pit_phase" else car.get(k) for k in pose_keys)] for car in cars])
         first = max(range(len(cars)), key=lambda i: cars[i]["s"])
         if previous is not None:
             if first != leader and previous[leader].get("finish") is None:
@@ -139,6 +141,13 @@ def project(replay, track, names, layouts):
             r["reason"], "比赛接触 · 不处罚")
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
                             seat=seat, kind="review"))
+    for event in stats.get("pit_events",[]):
+        title = {"APPROACH":"进站申请","DENIED":"拒绝进站","CLEARED":"获准进站","SERVING":"开始服罚",
+                 "SERVED":"服罚完成","HOLD":"等待放行","EXIT_LANE":"交还驾驶","MERGING":"汇入"}.get(event["event"])
+        if title:
+            seat = event["seat"]
+            moments.append(dict(time=round(event["turn"]*header["dt"],3),seat=seat,kind="control",
+                                label=names[seat]+" · "+title))
     for p in stats.get("penalties", []):
         seat = p["seat"]
         r = penalties.get((p["turn"],seat,p["reason"]))
@@ -147,7 +156,8 @@ def project(replay, track, names, layouts):
             reason += " " + names[r["other"]]
             if r["intent"]=="suspected":
                 reason += " · 疑似主动撞击"
-        label = f'{names[seat]} · {reason} +{p["seconds"]}s'
+        cost = f'+{p["seconds"]}s' if p["seconds"] else ("DT" if p.get("type")=="DRIVE_THROUGH" else "SG")
+        label = f'{names[seat]} · {reason} {cost}'
         moments.append(dict(time=round(p["turn"] * header["dt"], 3), label=label, seat=seat, kind="penalty"))
     moments.sort(key=lambda m: m["time"])
     timings = []
@@ -163,8 +173,8 @@ def project(replay, track, names, layouts):
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
-        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 14)}:
+        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry"])
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 15)}:
         from constructor import FIELDS
         output["designs"] = [
             dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})

@@ -106,6 +106,8 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint"):
             flag=c.get("flag"),strikes=c.get("strikes",0),reason=c.get("reason"),
             peak_kmh=round(3.6*max(f["cars"][i]["v"] for f in replay["frames"]),3))
         if "penalty_s" in c:
+            if "finish_adjustment_s" in c:
+                records[name]["finish_adjustment_s"] = c["finish_adjustment_s"]
             records[name].update(penalty_s=c["penalty_s"],adjusted_time=c["adjusted_time"])
         if mode!="sprint":
             records[name].update({k:c[k] for k in ("completed","classified","lap_start","stops","best_lap","used")})

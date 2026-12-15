@@ -139,7 +139,7 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
       if(lane){
         const x=mon?10:13
         pitEdge(quad,box,a,b,sign,i,length,pit,limit,x,theme,'Asphalt')
-        if(along>pit.entry+48&&along<pit.exit-45){
+        if(along>pit.entry+(pit.geometry?72:48)&&along<pit.exit-(pit.geometry?.bend??45)){
           if(rails)guardrail(quad,box,a,b,sign,x-2.4,x-2.4,i,true)
           band('Grid',sign*(x-2.3),sign*(x-2.1),.025)
           band('Concrete',sign*(x-2.4),sign*(x-2.4),0,.64)

@@ -326,7 +326,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       resetClock(){budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
-        showGuide(circuit,pose,guide,line)
+        const snap=stateAt(next.f>=1?next.hi:next.lo,seat,0)
+        showGuide(circuit,pose,guide,line,replay.pitLane,snap.pit_phase)
         frame=next
         focus=seat
         mode=camera

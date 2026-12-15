@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -143,7 +143,7 @@ const causes={
 }
 
 const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
-  yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
+  pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
 
 function pitSpeedLabel(prior,recent,i,lane){
@@ -195,7 +195,10 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
     else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　停车退赛')
     else if(car.strikes>old.strikes){
       const reason=car.reason==='pit_speed'?pitSpeedLabel(prior,recent,i,lane):rulings[car.reason]||'罚时'
-      alerts.push(name(i)+'　'+reason+' +'+(car.penalty_s-old.penalty_s)+' s')
+      const ticket=car.pending_penalties?.find(t=>t.type!=='TIME'&&!old.pending_penalties?.some(a=>a.id===t.id))
+      const seconds=car.penalty_s-old.penalty_s+(car.finish_adjustment_s||0)-(old.finish_adjustment_s||0)
+      const ruling=ticket?(ticket.type==='DRIVE_THROUGH'?'DT':'SG')+' #'+ticket.id:'+'+seconds+' s'
+      alerts.push(name(i)+'　'+reason+' '+ruling)
     }
     else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
   })
@@ -289,16 +292,40 @@ export function highlights(replay){
       clips.push({at,seat:i,label:clock+'  '+title+' · '+names[i]})
     })
   }
+  for(const e of replay.result?.stats?.pit_events||[]){
+    const label=({APPROACH:'进站申请',CLEARED:'进站许可',DENIED:'拒绝进站',PENDING:'罚单',SERVING:'开始服罚',
+      SERVED:'服罚完毕',HOLD:'出口等待',EXIT_LANE:'恢复实体',MERGING:'安全汇入'})[e.event]
+    if(!label)continue
+    const at=Math.max(0,e.turn*header.dt-1)
+    clips.push({at,seat:e.seat,label:Math.floor(at/60)+':'+String(Math.floor(at%60)).padStart(2,'0')+'  '+label+(e.id?' #'+e.id:'')+' · '+names[e.seat]})
+  }
   return clips.sort((a,b)=>a.at-b.at)
 }
 
-export function showGuide(circuit,pose,path,enabled){
+export function pitGuide(path,length,geometry){
+  const {notice,ribbon}=geometry
+  return path.map(([y,tone],i)=>{
+    const s=i*length/path.length
+    const k=(s>length/2?s-length:s)-notice
+    if(k<0||k>=ribbon.length-1)return [y,tone]
+    const j=Math.floor(k),[a,u,phase]=ribbon[j],[b,v]=ribbon[j+1]
+    const weight=lerp(u,v,k-j)
+    return [lerp(y,lerp(a,b,k-j),weight),weight>.02?phase:tone]
+  })
+}
+
+export function showGuide(circuit,pose,path,enabled,lane,phase){
+  const pit=lane?.geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)
+  const key=pit?'pitArrows':'raceArrows'
+  if(circuit.guide)circuit.guide.visible=false
+  circuit.guide=circuit[key]
   if(!enabled||!path){
     if(circuit.guide)circuit.guide.visible=false
     return
   }
   if(circuit.guide){circuit.guide.visible=true;return}
   const track=circuit.t,ds=track.length/path.length
+  if(pit)path=pitGuide(path,track.length,lane.geometry)
   const positions=[],colors=[]
   const tones=['#36ff9b','#ffda36','#ff4335'].map(c=>new T.Color(c))
   // 箭头两翼分别贴合道路，避免急弯内侧穿出路面。 Sample both wings on the curved road surface.
@@ -328,7 +355,7 @@ export function showGuide(circuit,pose,path,enabled){
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
       'diffuseColor.a *= smoothstep(6.5, 12.0, 1.0 / gl_FragCoord.w);\n#include <opaque_fragment>')
   }
-  circuit.guide=new T.Mesh(geometry,material)
+  circuit.guide=circuit[key]=new T.Mesh(geometry,material)
   circuit.root.add(circuit.guide)
 }
 
