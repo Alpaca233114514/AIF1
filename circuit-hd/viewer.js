@@ -14,12 +14,28 @@ import {seatDriver,bindDriver} from 'driver'
 
 const $=s=>document.querySelector(s)
 const V=T.Vector3,up=new V(0,1,0)
-const quality=document.body.dataset.quality
+const quality=document.body.dataset.quality||'hd'
+const picker=$('#quality')
+const levels={standard:['标准',1280*720,.75,512],hd:['HD',1920*1080,1,1024],uhd:['UHD',3840*2160,2,1280]}
+let level=quality
+if(quality==='fuhd'){
+  picker.hidden=true
+}else{
+  for(const [id,[label]] of Object.entries(levels)){
+    picker.add(new Option(label,id,false,id===level))
+    if(id===quality)break
+  }
+}
 const smooth=quality==='fuhd'&&new URLSearchParams(location.search).get('native')!=='1'
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
 const web=new T.WebGLRenderer({antialias:true,alpha:true})
 function fitPixels(){
-  const ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
+  let ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
+  if(levels[level]){
+    const [,pixels,cap]=levels[level]
+    ratio=Math.min(cap,level==='uhd'?Math.max(1.5,devicePixelRatio):devicePixelRatio,
+                   Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight)))
+  }
   if(web.getPixelRatio()!==ratio)web.setPixelRatio(ratio)
 }
 fitPixels()
@@ -39,7 +55,7 @@ web.toneMapping=T.ACESFilmicToneMapping
 web.toneMappingExposure=1.05
 const sun=new T.DirectionalLight(0xffefd2,2.65)
 sun.castShadow=true
-sun.shadow.mapSize.set(2048,2048)
+sun.shadow.mapSize.set(1024,1024)
 Object.assign(sun.shadow.camera,{near:.5,far:500})
 sun.shadow.bias=-.00018
 sun.shadow.normalBias=.042
@@ -300,7 +316,7 @@ async function choose(id,custom){
   now=0;duration=replay.frames.at(-1).turn*replay.header.dt;$('#seek').max=duration
   $('#duration').textContent='/ '+clock(duration)
   const which=ids.indexOf(id)
-  showProfile=describeTrack(track,which+1,ids.length,film?'FUHD':uhd?'UHD':'HD')
+  showProfile=describeTrack(track,which+1,ids.length,film?'FUHD':levels[level][0])
   document.querySelector('nav [data-track="'+id+'"]').scrollIntoView({inline:'nearest',block:'nearest'})
   document.querySelectorAll('[data-track]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.track===id))
   for(const [i,key] of ['#save','#json'].entries()){
@@ -662,6 +678,19 @@ function loop(t){
   }
   requestAnimationFrame(loop)
 }
+// 只重建阴影贴图，保留镜头、导入的回放和播放进度。 Resize shadows in place without reloading the race.
+picker.onchange=()=>{
+  if(studio.busy||!track){picker.value=level;return}
+  level=picker.value
+  document.body.dataset.quality=level
+  const [label,,,size]=levels[level]
+  sun.shadow.map?.dispose()
+  sun.shadow.map=null
+  sun.shadow.mapSize.set(size,size)
+  fitPixels()
+  showProfile=describeTrack(track,ids.indexOf(track.id)+1,ids.length,label)
+  dirty=true
+}
 ctrl.addEventListener('change',()=>dirty=true)
 $('#seek').oninput=e=>{setPlay(false);now=Math.abs(+e.target.value-duration)<1e-7?duration:+e.target.value;dirty=true}
 $('#driver').onchange=()=>{
@@ -726,6 +755,6 @@ if(live){
   const params=new URLSearchParams(location.search)
   const initial=params.get('view')??(window.liveryDriver?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
-  await choose(ids.includes(params.get('track'))?params.get('track'):'baku')
+  await choose(ids.includes(params.get('track'))?params.get('track'):window.liveryDriver?'shanghai':'baku')
 }
 requestAnimationFrame(loop)

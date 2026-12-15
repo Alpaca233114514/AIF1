@@ -1,14 +1,22 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Formula Meow（FM） · 九站赛道 HD</title><link rel="icon" href="data:,">
-<style>/*HUD*/</style></head>
+<title>AIF1 · 九站赛道 HD</title><link rel="icon" href="data:,">
+<style>/*HUD*/
+#quality{font-weight:700;font-size:12px;flex:none;color:white}
+@media(max-width:620px){
+  header .actions button svg,.brand i{display:none}
+  #quality{font-size:11px;padding-block:6px}
+  header .actions a{display:none}
+}
+@media(max-width:370px){header .brand{font-size:16px}}</style></head>
 <body>
 <div id="scene"></div><div id="labels"></div><div id="status" role="status">正在装载赛道…</div>
 <div id="shots" aria-label="观景位置"></div>
 <header>
-<strong class="brand"><i></i>FM</strong>
+<strong class="brand"><i></i>AIF1</strong>
 <nav aria-label="赛道"><!--TRACKS--></nav>
+<select id="quality" aria-label="画质" title="回放画质"></select>
 <!--HUD-->
 <!--PACK-->
 </body></html>

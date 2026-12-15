@@ -30,6 +30,17 @@ try{
     assert.deepEqual(await canvas.evaluate(el=>[el.width,el.height]),smooth?[1440,810]:[3840,2160])
   }
   assert.equal(await page.textContent('#shots [aria-pressed=true]'),'T8 城堡弯')
+  if(quality==='uhd'){
+    const state=()=>page.evaluate(()=>[document.body.dataset.track,document.body.dataset.mode,
+      document.querySelector('#driver').selectedIndex,document.querySelector('#seek').value])
+    const before=await state()
+    for(const [level,width] of [['standard',1020],['hd',1360],['uhd',2040]]){
+      await page.selectOption('#quality',level)
+      await page.waitForFunction(w=>document.querySelector('#scene canvas').width===w,width)
+      assert.deepEqual(await state(),before)
+      assert.equal(await page.locator('body').getAttribute('data-quality'),level)
+    }
+  }
   await snap('baku-opening')
   if(uhd){
     assert.match(await page.title(),/UHD/)
