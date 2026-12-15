@@ -158,3 +158,60 @@ class CorridorTests(unittest.TestCase):
         g.stewards.change(t,"SERVING")
         g.stewards.release(0)
         self.assertEqual(t["status"],"PENDING")
+
+    def test_no_clearance_when_already_occupied(self):
+        g = race(2)
+        c,o = g.cars
+        c.update(s=g.length+g.entry-80,v=26.)
+        c["left"] = edge(g,c["s"],c)[1]
+        o.update(s=c["s"]+9,v=20.,left=c["left"])
+        g.pits[0].update(stable=3,request=3)
+        g.stewards.prepare(0,g.cars)
+        self.assertEqual(g.pits[0]["denial"],"OCCUPIED")
+
+    def test_line_contact_supersedes_crossing(self):
+        for hit in (False,True):
+            g = race(2)
+            c,o = g.cars
+            c.update(s=g.exit+4,left=g.stewards.edge,v=30.,line_target=0.)
+            o.update(s=c["s"]+2,left=c["left"]+2.5,v=30.)
+            g.pits[0].update(phase="EXIT_LANE")
+            old = [dict(x) for x in g.cars]
+            g.control.begin(old,[0,1])
+            c["left"] += .9
+            traces = [dict(reasons=set()) for _ in old]
+            g.stewards.crossings(old,traces,[(0,1,c["s"],"contact")] if hit else [])
+            g.control.turn += 5
+            g.stewards.crossings(g.cars,traces,[])
+            self.assertEqual([t["type"] for t in g.stewards.tickets[0]],[DRIVE if hit else "TIME"])
+
+    def test_pit_finish_waits_for_drive(self):
+        g = race()
+        c,p = g.cars[0],g.pits[0]
+        t = g.stewards.issue(0,"test",DRIVE)
+        g.stewards.change(t,"SERVING")
+        c.update(lane="OUT",ghost=True,s=12*g.length,completed=12,lap=12,lap_start=1300.,
+                 last_lap=100.,used=["MEDIUM","HARD"],left=-13.,v=g.cap)
+        p.update(phase="OUTBOUND",purpose=DRIVE,penalty_id=t["id"],line=12*g.length)
+        g.crossings = [(1300.,0)]
+        g.complete_tick([dict(c,lane="TRACK")],False)
+        self.assertIsNone(c["finish"])
+        for _ in range(250):
+            g.step({})
+            if c["finish"]:
+                break
+        self.assertEqual((c["finish"],t["status"],c["finish_adjustment_s"]),(1300.,"SERVED",0))
+
+    def test_shadow_return(self):
+        g = race(2)
+        c,o = g.cars
+        c.update(s=100.,v=30.)
+        o.update(s=101.,v=28.)
+        g.control.begin([dict(c),dict(o)],[0,1])
+        c["s"] += 2
+        g.stewards.shadow(0,[dict(reasons={"track_limits"}),{}])
+        self.assertIn((0,1),g.stewards.returns)
+        o["s"] += 3
+        g.stewards.shadow(0,[dict(reasons=set()),{}])
+        self.assertEqual(g.stewards.log[-1]["event"],"RETURNED")
+        self.assertFalse(g.control.penalties)

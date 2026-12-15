@@ -1,6 +1,6 @@
 # Formula Meow（FM） 选手协议
 
-[赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-13 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，FM 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
+[赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-14 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，FM 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
 
 
 ## 犯规罚时
@@ -10,22 +10,32 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 - 车与车接触时只查犯规，不自动出黄旗。轻碰、双方同时靠拢等责任不明的接触只记入遥测。没有三次自动黑旗。
 - 同线追尾（`rear_end`）判后车 10 秒。步初后车快至少 10 m/s、横向重叠大于 0.2 m，且前车本步横移小于 0.1 m、步初车速高于 2 m/s、未完赛且未被标记为危险源时才判。连续追尾只在首次接触时判责。
 - 持续挤压（`squeeze`）判主动方 5 秒。两车并排、步初车速均高于 2 m/s 且本步均未滑出时，按消除重叠前的轨迹判定。若同一方每步向对方横移至少 0.04 m，对方每步横移不足 0.01 m，且双方实际接触，连续满足 10 步（1 秒）判一次。中断后重新计数。
-- 黄旗或 VSC 下违规超车加 10 秒。黄旗未明显减速、VSC 用时不足、进站超速各加 5 秒。采用车心里程判定超越，豁免进出通道及明显失速的车辆。赛道界限按轮胎外缘估算，白线算赛道，路肩在白线外。四轮驶离才计一次，同步发生接触时不计。第三次提示黑白旗，之后每次加 5 秒。
+- 黄旗或 VSC 下违规超车加 10 秒。黄旗未明显减速、VSC 用时不足、旧版进站超速各加 5 秒。grip-14 多圈赛的超速分档与旗区合并判罚见下文。采用车心里程判定超越，豁免进出通道及明显失速的车辆。赛道界限按轮胎外缘估算，白线算赛道，路肩在白线外。四轮驶离才计一次，同步发生接触时不计。第三次提示黑白旗，之后每次加 5 秒。
 - 多圈赛下次停站先停罚，再开始换胎。没有后续停站时，剩余秒数加到完赛时间。car.penalty_s 是未执行的罚时，result.stats.penalties 是完整记录，adjusted_time 为含剩余罚时的成绩。单车单圈练习不判罚。历史 grip-11 及更早回放按原版复算，保留原来的旗语和判罚。 其中 grip-4 至 grip-10 用回放头的 `stewarding: "contact-1"` 标识持续挤压判罚和重撞护栏出旗规则。缺少该字段的旧回放（含 grip-11）仍按每次新接触出黄旗的规则复算。
 
-## GP 多圈协议 · constructor-gp-4 / spec-gp-4
+## GP 多圈协议 · constructor-gp-5 / spec-gp-5
 
 本地 grip-3 起在跨过维修入口后对 IN、SERVICE、OUT 车辆关闭相互碰撞与跟车限位，各车独立限速、计圈、停车 25 步及换胎。出站按通道进度从前到后检查主赛道空隙，已放行的车立即参与后续判断。主线碰撞、旗语、换胎要求与选手预算不变。
 
-新版天梯为 short 12 圈，规则标识为 constructor-gp-4-short12 或 spec-gp-4-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，以下“造车与调校”起的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
+新版天梯为 short 12 圈，规则标识为 constructor-gp-5-short12 或 spec-gp-5-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，以下“造车与调校”起的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
 
 - 首帧 turn=0 仍然发车。输出 `速度 左偏 增压 轮胎`。第四列只接受整数 0、1、2、3、4，分别为保持、软、中、硬、取消。前两或前三列的老格式继续有效。首帧 1/2/3 选起步胎，其余默认中性。例 `96 0 1 1` 软胎起步，之后 `80 0 0 2` 预约下一次可用入口换中性胎。排位和 sprint 禁止第四列。
-- 预约持续生效，进站前可改或取消，库存不足保留原预约。驶过入口后再预约要等下一圈，计划末圈不能进站。维修区由裁判控制，仍须回复合法动作，出站后方可重新预约。必须实际使用两种配方，否则正常冲线时黑旗。没有第四列的旧车手须更新才能满足多圈换胎要求。
+- 预约持续生效，承诺线前可改或取消，库存不足保留原预约。驶过入口后再预约要等下一圈，计划末圈只能执行既有强制罚单。维修区由裁判控制，仍须回复合法动作，出站后方可重新预约。必须实际使用两种配方，否则正常冲线时黑旗。没有第四列的旧车手须更新才能满足多圈换胎要求。
 - `mode, total_laps, lap, wear_scale, brake` 为模式、计划圈数、当前圈（从 1 开始）、胎耗倍率、当前最大制动减速度 m/s²。正赛仅继承排位动力温度和电量，轮胎重新分配。car.wear 表示四胎中最大的磨损占比，limits 已应用抓地力。car.traffic_speed 是基于同线前车的建议跟车上限，可自行选择走线和速度。
 - `car.s` 为累计米数，`completed` 为已完成圈数。gates、nextCheckpoint.s 为单圈坐标，nextCheckpoint.distance 是到门距离。passed 和 splits 每圈重置，splits 仍用比赛累计秒数，last_lap / best_lap 为单圈秒数。正赛进程独立启动。
 - `car.tyres` 含 compound、distance（米）和按左前、右前、左后、右后排列的 life（剩余比例）、temperature / core（胎面和胎体 °C）、damage（永久热衰退）、grip（抓地倍率）。available_sets 为库存，used 为已生效配方。car.pit 的 state 依次为 TRACK、IN、SERVICE、OUT。requested 为预约编号，wait 为剩余停车步数，entry_distance 为到本圈入口的有符号米数，box 为相对计时线米数，speed_limit 为全程通道限速，transit 为当前模式通道推进速度上限，单位 m/s。维修区内 car.left 置 0，实际偏移见 car.lane_offset。
-- 全场 cars 仅公开 s、left、v、length、width、flag、finish、lap、completed、last_lap、compound、age（装胎后过线次数）、lane、stops、strikes、reason、penalty_s。对手胎温、剩余寿命和进站意图不公开。完整遥测供赛后回放使用。
+- 全场 cars 基础字段为 s、left、v、length、width、flag、finish、lap、completed、last_lap、compound、age（装胎后过线次数）、lane、stops、strikes、reason、penalty_s。对手胎温、剩余寿命和进站意图不公开。完整遥测供赛后回放使用。
 - short / gp 每车总 CPU 分别 13000 / 80000 ms，整场批测墙钟 120 / 600 秒。首步含启动 1000 ms，之后每步 10 ms，超时次数、单行、总输出及故障处理沿用下表。真人实时赛不设整场墙钟。具体常量由 [budget.py](arena/budget.py) 执行。已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，其默认项目为回旋镖。多圈协议、轮胎、赛程、计分和累计预算由 FM 本地制定。
+
+### grip-14 维修区
+
+本版仅在 short 和 gp 使用 corridor-1。旧协议仍能解析。只预约、维持居中或在入口前最后一步转向都会错过入口。提前约 300 m 规划，查看 `car.pit.blocked` 和邻车，沿 `target_left` 渐进靠边。以当地白线间全宽的 35% 为最低偏移，40% 为目标，按车身投影半宽和 0.20 m 余量限制。连续 0.3 s 保持合规，航向误差不超过 0.08 rad，横速不超过 1.5 m/s。许可窗口 120–80 m，承诺点 60 m。摩纳哥为 120–100 m 和 90 m。失去资格查 `denial`，下圈重试。
+
+- 首帧 `car.pit.geometry` 为相对于目标计时线的静态站点参数。每步 `distances` 是到截止、承诺及限速点的有符号距离。`guide` 近场采样依次为前向米数、建议左偏、左边界和右边界。`min_offset` 为正值，`side` 左正右负。公开对手确认后的 `phase/corridor/corridor_range/corridor_left` 和未结罚单类型，不公开预约。
+- `RACING → REQUESTED → APPROACH → CLEARED → COMMITTED`。许可时提供横向引导，纵向仍由车手控制。自行预留决策与转向余量制动。入口车心越线后才接管并幽灵化。`INBOUND → BOX → OUTBOUND/HOLD`，DT 跳过 BOX。出口观察交接距离和 release，安全后恢复实体。`EXIT_LANE` 走同侧通道，`MERGING` 按安全间隙用 `merge` 从目标左偏过渡到自己的常规规划线，禁止抢占并排车路权。
+- `pending_penalties` 位于 car 下。`pit.mandatory` 为 1 时优先服罚，第四列 4 只能取消换胎。普通停站逐张执行锁定的 TIME，再换胎 25 步。DRIVE_THROUGH 连续通过，STOP_AND_GO 停稳 100 步，两者均保留普通预约、库存和普通罚时。VSC 禁止新承诺强制处罚。仍可正常换胎。
+- 进站速度超出限速 0.01 m/s 以上按未取整 km/h 分档，≤5 加 5 秒，≤15 加 10 秒，≤30 判 DT，更高判 SG。DT 中超过 15 判 SG。接管后的控制器超速单列。受保护通道主动越线加 5 秒，明确横切碰撞升级 DT。单个旗区内违规超越两辆不同赛车升级 DT。紧急避让、重复撞击、挤出赛道、双黄危险通过、越界获利与 5 秒还位仅记录候选，不另扣罚。实验性递进越界只在显式传入 `experimental_limits=True` 的 short 中启用。
+- 强制罚单允许两次有效主线过线，第三次未服取消资格。维修区过线、VSC、过晚通知和裁判认定整窗被占等豁免查 `stats.pit_events`。末三圈新判和收旗剩余未超期强制罚单分别折算 DT 20 秒、SG 30 秒，计入 `finish_adjustment_s`，与 `penalty_s` 一起仅计入一次 `adjusted_time`。明细见 `stats.tickets`。关闭处罚仍有进站资格门和接管。见[九站标定](PIT-14.md)。
 
 ## 单圈规则 · sprint-6 / constructor-5
 
@@ -152,7 +162,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 
 `reasons` 区分指令制动、抓地受限、轮胎侧滑、驶出赛道、接触与撞墙等。擦滑由 `scrub` 显示，撞墙法向速度由 `impact_mps` 记录。旧版回放可显示保护制动、限位和 VSC 截速。实时驾驶的“建议刹车”只作预警。
 
-新回放头含 `physics: "grip-13"`。本地玩法参考 [F1 关于主动空气动力学和超车模式的介绍](https://www.formula1.com/en/latest/article/the-beginner%27s-guide-to-the-2026-regulations.6j0tS0hrHG2T01tpmK6XYz)，资格、倍率和时长由 FM 自定。未使用经典 DRS。AI 仍用第三列请求用电，玩家踩油门配合 Shift 或手柄 A / ×。
+该版本的回放头含 `physics: "grip-13"`。本地玩法参考 [F1 关于主动空气动力学和超车模式的介绍](https://www.formula1.com/en/latest/article/the-beginner%27s-guide-to-the-2026-regulations.6j0tS0hrHG2T01tpmK6XYz)，资格、倍率和时长由 FM 自定。未使用经典 DRS。AI 仍用第三列请求用电，玩家踩油门配合 Shift 或手柄 A / ×。
 
 - 车速达到 34 m/s，速度目标不低于当前速度减 0.1 m/s，且后方约 8 m 到前方约 50 m 的采样曲率绝对值都小于 0.0018 /m 时进入直道模式。气阻降低 22%，下压力减少 30%。离开直道或明显制动时自动关闭。
 - 直道上，若进度领先的赛道车辆在前方一秒车程内（按自己的速度折算距离）且前车速度超过 20 m/s，获得 15 步超车窗口。持续接近可刷新，抽头后也能短暂保留。请求增压且仍有电时，最大电机释放功率提高至常规值的 1.65 倍，电量也消耗得更快。离开直道模式即关闭窗口。维修区禁用释放与直道减阻。
