@@ -79,6 +79,7 @@ class TransmissionTests(unittest.TestCase):
         self.assertTrue(old.current_pits)
         race = GrandPrix(1,0)
         self.assertEqual(GrandPrix(1,0,physics="grip-15").rules,"spec-gp-7")
-        self.assertEqual(race.rules,"spec-gp-8")
+        self.assertEqual(GrandPrix(1,0,physics="grip-16").rules,"spec-gp-8")
+        self.assertEqual(race.rules,"spec-gp-9")
         self.assertTrue(race.current_pits)
         self.assertEqual(race.observe(0)["car"]["gear"],1)

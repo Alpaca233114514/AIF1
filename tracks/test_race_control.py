@@ -76,7 +76,7 @@ class SportingTests(unittest.TestCase):
         self.assertEqual(len(g.control.reviews),1)
 
     def test_repeated_full_throttle_impact_is_one_review_per_episode(self):
-        g=Game(2,0)
+        g=Game(2,0,physics="grip-16")
         a,b=g.cars
         for _ in range(2):
             a.update(s=200.,left=0.,v=30.)
