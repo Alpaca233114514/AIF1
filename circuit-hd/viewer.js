@@ -69,17 +69,17 @@ function drawScene(frame){
   if(film&&mode!=='map')film.draw(scene,cam,frame)
   else web.render(scene,cam)
 }
-function lightView(s,ahead=[],anchor){
+function lightView(s,ahead=[],car,speed){
   if(mode==='map')return
   const chase=following(mode)
-  const close=film&&mode==='chase'&&!studio.busy?film.chaseShadows(atlas):null
-  if(film&&!close)atlas.range.set(23,32)
+  const close=mode==='chase'&&!studio.busy&&(film||car)?(film||uhd)?.chaseShadows(atlas):null
+  if(!close&&uhd)atlas.range.set(film?23:uhd.shadow.nearEnd,film?32:uhd.shadow.farStart)
   const center=chase?cam.getWorldDirection(new V()).multiplyScalar(close?.lead??(film?7:18)).add(cam.position):ctrl.target.clone()
   const span=close?.span??(chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83)))
   const light=sky.material.uniforms.light.value
   atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
   if(uhd&&!film)uhd.visibility(circuit.model,cam,chase)
-  if(uhd)uhd.align(center,span,anchor)
+  if(uhd)uhd.align(center,span,car,speed)
   sun.position.copy(center).addScaledVector(light,240)
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
@@ -234,7 +234,7 @@ async function load(id){
     unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
-  if(uhd)uhd.scenery(model)
+  if(uhd)uhd.scenery(model,!film)
   model.traverse(o=>{
     if(!o.isMesh)return
     const mat=o.material
@@ -585,7 +585,7 @@ function render(take){
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))
     }else if(following(mode)&&(split?i<2:chosen)){
-      views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
+      views.push([...chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null),state.speed])
     }
     const power=powerStatus(a[i])
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
@@ -626,14 +626,14 @@ function render(take){
   if(views.length){
     const width=web.domElement.width/web.getPixelRatio()/views.length,height=web.domElement.height/web.getPixelRatio()
     web.setScissorTest(split)
-    views.forEach(([eye,target,s],i)=>{
+    views.forEach(([eye,target,s,speed],i)=>{
       cam.position.copy(eye);cam.lookAt(target)
       web.setViewport(width*i,0,width,height)
       web.setScissor(width*i,0,width,height)
       const ahead=film&&!live&&!take&&mode==='chase'&&playing?
         previewDistances(replay.frames,now,parseFloat($('#rate').value),focus,replay.header.dt):[]
       const car=vehicles[split?i:focus]
-      lightView(s,ahead,!take&&cam.position.distanceTo(car.position)<20?car.position:null)
+      lightView(s,ahead,!take&&cam.position.distanceTo(car.position)<20?car:null,speed)
       drawScene(take||split?null:{mode,time:now,running:playing,car:vehicles[focus]})
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)

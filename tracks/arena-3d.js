@@ -194,7 +194,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
         circuitModel(track,replay.pitLane,true,uhd,scenery,high)
-      if(uhd)lighting.scenery(next)
+      if(uhd)lighting.scenery(next,!high)
       next.traverse(o=>{
         const m=o.material
         if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
@@ -357,7 +357,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
       atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
-      const close=film&&mode==='chase'?film.chaseShadows(atlas):null
+      const close=mode==='chase'&&(film||quality==='uhd')?(film||lighting).chaseShadows(atlas):null
       if(!close)atlas.range.set(68,82)
       const radius=close?.span??span
       if(sun.shadow.camera.right!==radius){
@@ -365,7 +365,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         sun.shadow.camera.updateProjectionMatrix()
       }
       cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(eye)
-      lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus].position:null)
+      lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus]:null,state.speed)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
       stream?.view(cam,sun,state.s,ahead)

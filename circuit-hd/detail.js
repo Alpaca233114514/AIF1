@@ -21,7 +21,15 @@ export function detail(T,web,scene,sun,sky){
     axisX.crossVectors(up,light).normalize()
     axisY.crossVectors(light,axisX)
   }
+  let tracked
+  const roadBias={value:0}
   const shadow={nearEnd:22,farStart:36,filter(shader){
+    if(shader.defines?.AIF1_TARMAC){
+      // 高速时抑制穿过车影的细石纹闪烁。 Filter subpixel road grain moving through the shadow.
+      shader.uniforms.roadBias=roadBias
+      const sample=T.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )','texture2D( map, vMapUv, roadBias )')
+      shader.fragmentShader='uniform float roadBias;\n'+shader.fragmentShader.replace('#include <map_fragment>',sample)
+    }
     // 双线性深度比较，减少每个像素的重复采样。 Four comparisons reconstruct a continuous shadow edge.
     const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace('shadowCoord.z += shadowBias;',
       'shadowCoord.z += shadowBias; vec2 slope = receiverSlope(shadowCoord.xyz, shadowMapSize);').replace(
@@ -37,7 +45,15 @@ export function detail(T,web,scene,sun,sky){
       #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk)
   }}
-  function align(center,span,anchor){
+  function chaseShadows(atlas){
+    // 过渡区留在前移后的光锥内。 Keep the blend within the forward-shifted shadow volume.
+    atlas.range.set(16,22)
+    return {span:28,lead:5}
+  }
+  function align(center,span,car,speed=0){
+    tracked=car
+    const anchor=car?.position
+    roadBias.value=car?T.MathUtils.smoothstep(speed,8,50):0
     // 近景以跟拍车为网格原点，远景仍对齐世界。 Snap relative to the tracked car, otherwise to the world.
     const pitch=span*2/sun.shadow.mapSize.x
     for(const axis of [axisX,axisY]){
@@ -46,7 +62,7 @@ export function detail(T,web,scene,sun,sky){
     }
   }
   const smallParts=new WeakMap()
-  function scenery(model){
+  function scenery(model,filterRoad=false){
     const converted=new Map()
     const parts=[]
     smallParts.set(model,parts)
@@ -67,6 +83,7 @@ export function detail(T,web,scene,sun,sky){
         if(foliage)next.alphaToCoverage=true
       }else if(m.name==='Asphalt'||m.name==='Pit'){
         next=new T.MeshPhongMaterial({...options,shininess:17,specular:0x202325})
+        if(filterRoad&&m.name==='Asphalt')next.defines={...next.defines,AIF1_TARMAC:1}
       }else next=new T.MeshLambertMaterial({...options,emissive:m.emissive})
       converted.set(m,next)
       o.material=next
@@ -84,7 +101,7 @@ export function detail(T,web,scene,sun,sky){
   function samples(m){
     return ['Asphalt','Pit','ShadowLine'].includes(m.name)?8:m.alphaTest?1:2
   }
-  // 阴影投影精度为 6.25 cm，合并 3 cm 内的顶点。 Cluster only shadow indices below a texel.
+  // 仅简化非焦点车的投影。 Keep full caster geometry on the tracked car.
   const ranges=new WeakMap()
   function shadowIndices(geometry){
     const xyz=geometry.attributes.position,index=geometry.index.array
@@ -110,7 +127,7 @@ export function detail(T,web,scene,sun,sky){
     car.traverse(o=>{
       const range=ranges.get(o.geometry)
       if(!range)return
-      o.onBeforeShadow=()=>o.geometry.setDrawRange(...range)
+      o.onBeforeShadow=()=>{if(car!==tracked)o.geometry.setDrawRange(...range)}
       o.onAfterShadow=()=>o.geometry.setDrawRange(0,range[0])
     })
   }
@@ -173,7 +190,7 @@ export function detail(T,web,scene,sun,sky){
     shadow.renderOrder=1
     return shadow
   }
-  return {align,car,contact,scenery,samples,sunlight,shadow,bindShadows,visibility}
+  return {align,chaseShadows,car,contact,scenery,samples,sunlight,shadow,bindShadows,visibility}
 }
 
 export function skyDome(T){
