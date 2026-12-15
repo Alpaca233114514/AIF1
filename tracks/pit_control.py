@@ -5,6 +5,7 @@ from dynamics import clamp
 
 DRIVE = "DRIVE_THROUGH"
 STOP = "STOP_AND_GO"
+STOP_SECONDS = 10
 NORMAL = "NORMAL"
 PROTECTED = ("CLEARED", "COMMITTED", "EXIT_LANE")
 # 出口弯、实线、汇入距离。 Exit transition, solid line and merge lengths (m).
@@ -62,6 +63,8 @@ class PitControl:
         self.end = self.solid+merge
         self.bend = bend
         self.deadline,self.commit = (100,90) if g.track["id"]=="monaco" else (80,60)
+        if g.current_pits:
+            self.deadline = self.commit
         self.geometry = dict(version="corridor-1" if g.legacy_guidance else "corridor-2",notice=g.entry-300,approach=g.entry-240,
                              opens=g.entry-120,deadline=g.entry-self.deadline,commit=g.entry-self.commit,
                              split=g.entry,speed_start=g.entry,takeover=g.entry,hold=g.exit-32,
@@ -70,6 +73,8 @@ class PitControl:
         if not g.legacy_guidance:
             self.geometry.update(deadline=g.entry,entry_depth=12.,entry_inner=.52*g.rows[g.index(g.entry)][7],
                                  exit_inner=.52*g.rows[g.index(g.exit)][7])
+        if g.current_pits:
+            self.geometry.update(version="corridor-3",deadline=g.entry-self.commit)
         if not (g.entry+48<=g.boxes[0]<=g.boxes[-1]<=g.exit-bend and
                 all(b-a>=6 for a,b in zip(g.boxes,g.boxes[1:])) and
                 all(edge(g,s,g.cars[0])[0]>1 for s in range(g.entry-120,self.end+1,2))):
@@ -84,6 +89,8 @@ class PitControl:
         self.returns = {}
         self.incidents = {}
         self.offences = [0]*len(g.cars)
+        self.line_speed = [None]*len(g.cars)
+        self.window_blocked = [None]*len(g.cars)
         for c,p in zip(g.cars,g.pits):
             c["finish_adjustment_s"] = 0
             p.update(phase="RACING",purpose=NORMAL,denial=None,stable=0,penalty_id=None,trip=0)
@@ -138,7 +145,9 @@ class PitControl:
         t = dict(id=self.serial,seat=i,type="TIME" if seconds else level,reason=reason,
                  issued_turn=g.control.turn,issued_lap=c["lap"],notified_turn=g.control.turn,
                  seconds=seconds,crossings_remaining=2,counted_crossings=0,exempt_crossings=0)
-        if not seconds and c["lane"]=="TRACK" and (c["completed"]+1)*g.length+g.entry-c["s"]<self.deadline:
+        distance = (c["completed"]+1)*g.length+g.entry-c["s"]
+        late = distance<=self.commit if g.current_pits else distance<self.deadline
+        if not seconds and c["lane"]=="TRACK" and late:
             t["late_window"] = c["completed"]+1
         self.tickets[i].append(t)
         self.change(t,"PENDING")
@@ -148,6 +157,15 @@ class PitControl:
         g.control.penalties.append(dict(turn=g.control.turn,seat=i,reason=reason,
                                         seconds=t["seconds"],id=t["id"],type=t["type"]))
         return t
+
+    def entry_speed(self,i,v,source):
+        # Retain the original takeover check too. Braking or accelerating between
+        # the two gates must not erase a violation or produce a second ticket.
+        first = self.line_speed[i]
+        self.line_speed[i] = None
+        if first and first[1]=="DRIVER" and (source!="DRIVER" or first[0]>v):
+            v,source = first
+        self.speed(i,v,source)
 
     def speed(self,i,v,source):
         g,p = self.g,self.g.pits[i]
@@ -180,6 +198,14 @@ class PitControl:
             self.event(i,"CROSSING",id=t["id"],exempt=why,count=t["counted_crossings"])
         p.update(denial=None,exemption=None,green_window=False,stable=0,blocked=True)
         p.pop("failure",None)
+        self.line_speed[i] = self.window_blocked[i] = None
+
+    def watch_window(self,i,previous):
+        # Keep sampling after commitment. One clear decision is enough to rule out a full blockage.
+        g,c = self.g,previous[i]
+        d = (c["completed"]+1)*g.length+g.entry-c["s"]
+        if -self.geometry["entry_depth"]<=d<=120 and self.window_blocked[i] is not False:
+            self.window_blocked[i] = conflict(g,i,previous,edge(g,c["s"],c)[1])
 
     def oldest(self,i):
         if not self.g.control.vsc:
@@ -193,12 +219,15 @@ class PitControl:
 
     def deny(self,i,why):
         p = self.g.pits[i]
+        self.line_speed[i] = None
         if p["phase"]=="COMMITTED":
             t = self.bound(i)
             if t:
                 self.change(t,"PENDING")
                 if self.g.legacy_guidance:
                     p["exemption"] = "GUIDANCE_LOST"
+                elif self.window_blocked[i] and why in ("WRONG_SIDE","OUTSIDE_ENTRY"):
+                    p["exemption"] = "OCCUPIED"
         p.update(denial=why,penalty_id=None)
         self.event(i,"DENIED",reason=why)
         self.phase(i,"RACING")
@@ -239,6 +268,8 @@ class PitControl:
             return
         cleared = p["phase"]=="CLEARED"
         late = d<self.deadline if g.legacy_guidance else d<=0
+        if g.current_pits:
+            late = d<=self.commit
         if late and not cleared:
             self.deny(i,p.get("failure","TOO_LATE"))
             return
@@ -262,10 +293,15 @@ class PitControl:
             p["guide_s"] = c["s"]
             self.phase(i,"CLEARED")
         if d<=self.commit:
-            p["trip"] += 1
-            if t:
-                self.change(t,"COMMITTED",trip_id=p["trip"])
-            self.phase(i,"COMMITTED")
+            self.commit_trip(i)
+
+    def commit_trip(self,i):
+        p = self.g.pits[i]
+        p["trip"] += 1
+        t = self.bound(i)
+        if t:
+            self.change(t,"COMMITTED",trip_id=p["trip"])
+        self.phase(i,"COMMITTED")
 
     def entry_fraction(self,s,left,ds,end_left,line):
         # 车心轨迹与入口区域求交，预测和提交共用。 Clip the swept centre against the same zone in both passes.
@@ -316,7 +352,8 @@ class PitControl:
                  controller="CONTROLLER" if c["lane"]!="TRACK" else
                  "LATERAL_GUIDE" if g.legacy_guidance and phase in ("CLEARED","COMMITTED") else "DRIVER",
                  ghost=bool(c.get("ghost")),min_offset=minimum,target_left=target,
-                 distances=dict(deadline=d-self.deadline if g.legacy_guidance else d,commit=d-self.commit,speed_start=d),
+                 distances=dict(deadline=d-self.deadline if g.legacy_guidance or g.current_pits else d,
+                                commit=d-self.commit,speed_start=d),
                  mandatory=int(bool(t) or p["phase"]=="COMMITTED" and p["purpose"]!=NORMAL),guide=[])
         bound = t or self.bound(i)
         if bound:
@@ -354,7 +391,7 @@ class PitControl:
         p = self.g.pits[i]
         self.phase(i,"BOX")
         if p["purpose"]==STOP:
-            p.update(wait=100,serving=0)
+            p.update(wait=STOP_SECONDS*10,serving=0)
         else:
             ids = [t["id"] for t in self.tickets[i] if t["type"]=="TIME" and t["status"]=="PENDING"]
             p.update(wait=self.g.service,time_ids=ids,serving=0)
@@ -384,6 +421,9 @@ class PitControl:
                 g.fit(i,p["request"])
                 c["stops"] += 1
                 p["request"] = 0
+            elif g.current_pits and p["purpose"]==STOP and "finish_at" in p:
+                # The race clock has already stopped at the line. Charge only the stationary period.
+                p["post_line_stop"] = True
             c["lane"] = "OUT"
             self.phase(i,"OUTBOUND")
 
@@ -391,7 +431,11 @@ class PitControl:
         p = self.g.pits[i]
         t = self.bound(i)
         if t:
-            self.change(t,"PENDING" if p.get("missed") else "SERVED")
+            if p.pop("post_line_stop",False):
+                self.g.cars[i]["finish_adjustment_s"] += STOP_SECONDS
+                self.change(t,"SERVED",finish_adjustment_s=STOP_SECONDS)
+            else:
+                self.change(t,"PENDING" if p.get("missed") else "SERVED")
         self.phase(i,"EXIT_LANE")
         p.update(penalty_id=None,purpose=NORMAL,release=False)
 
@@ -407,6 +451,18 @@ class PitControl:
                     self.convert(t)
         self.phase(i,"RACING")
         p.update(penalty_id=None,request=0)
+
+    def settle_classified(self):
+        # A stopped car can qualify for points only after another car takes the flag.
+        for i,c in enumerate(self.g.cars):
+            if not c["classified"] or c["finish"] is not None or c["flag"]=="BLACK":
+                continue
+            for t in self.tickets[i]:
+                if (t["type"]!="TIME" and t["counted_crossings"]<=2 and
+                        t["status"] in ("PENDING","COMMITTED","SERVING","UNSERVED")):
+                    if t["status"]!="PENDING":
+                        self.change(t,"PENDING")
+                    self.convert(t)
 
     def pass_zone(self,i,zone,passed):
         old = self.passes.get(i)

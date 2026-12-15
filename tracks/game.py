@@ -319,6 +319,8 @@ class Game:
                         s=c.get("completed",1)*self.length)
             if not any(map(running,self.cars)) and self.engine.parking:
                 self.done = False
+        if self.done and self.multi and self.current_pits:
+            self.stewards.settle_classified()
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
         skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()

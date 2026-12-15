@@ -184,6 +184,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
         if pitting and "at_line" not in game.pits[i]:
             delta = c["s"]+dist-s
+            if game.current_pits and s<entry<=s+delta:
+                game.pits[i]["speed_start"] = v+(v1-v)*(entry-s)/delta
             if game.legacy_guidance:
                 fraction = (entry-s)/delta if s<entry<=s+delta else None
             else:
@@ -345,6 +347,7 @@ class PhysicsEngine:
             if g.stewards:
                 g.pits[i].pop("source",None)
                 g.pits[i].pop("at_line",None)
+                g.pits[i].pop("speed_start",None)
             if c["lane"]=="IN":
                 c.update(straight=False,attack_ticks=0,overtake=False)
             g.peak[i] = max(g.peak[i],v)

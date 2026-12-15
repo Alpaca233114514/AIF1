@@ -10,7 +10,7 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-5"
+VERSION = "constructor-gp-6"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -29,15 +29,19 @@ class GrandPrix(Game):
     multi = True
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
-                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,legacy_guidance=False):
+                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
+                 legacy_guidance=False,legacy_pits=False):
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
                          penalties=penalties,recovery=recovery,physics=physics)
         if mode not in ("short","gp"):
             raise ValueError("unknown race mode")
         self.mode = mode
+        self.current_pits = self.physics=="grip-14" and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
         if self.physics!="grip-14" and self.rules==VERSION:
             self.rules = "constructor-gp-4"
+        elif not self.current_pits and self.rules==VERSION:
+            self.rules = "constructor-gp-5"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -198,6 +202,8 @@ class GrandPrix(Game):
                 continue
             road.append(i)
             choice = orders.get(i,{}).get("pit",0)
+            if self.current_pits:
+                self.stewards.watch_window(i,previous)
             if self.stewards and p["phase"]=="COMMITTED":
                 continue
             if self.turn==0:
@@ -222,6 +228,10 @@ class GrandPrix(Game):
         c = self.cars[i]
         s = c["s"]
         c["s"] += ds
+        if self.current_pits and self.pits[i]["phase"]=="CLEARED":
+            # Lock before the next observation or order, including a landing exactly on the line.
+            if c["s"]>=self.pits[i]["line"]+self.entry-self.stewards.commit:
+                self.stewards.commit_trip(i)
         for gate in self.gates:
             where = c["completed"]*self.length+gate
             if s < where <= c["s"]:
@@ -285,6 +295,11 @@ class GrandPrix(Game):
         crossed = c["s"]<line+self.entry<=c["s"]+ds
         fraction = (line+self.entry-c["s"])/ds if crossed else None
         permitted = self.authorised(i,c)
+        if self.current_pits and permitted and crossed:
+            # Measure at the speed line, but issue only if this trip actually enters.
+            v0 = c["v"] if initial is None else initial
+            speed = p.get("speed_start",v0+(c["v"]-v0)*fraction)
+            self.stewards.line_speed[i] = (speed,p.get("source","DRIVER"))
         if self.stewards and not self.legacy_guidance and permitted:
             start = c["left"] if old_left is None else old_left
             fraction = self.stewards.entry_fraction(c["s"],start,ds,c["left"],line)
@@ -301,10 +316,10 @@ class GrandPrix(Game):
             if self.guided_exit:
                 c["ghost"] = True
             if self.current_physics:
-                at_line = initial+(c["v"]-initial)*fraction
+                at_line = c["v"] if initial is None else initial+(c["v"]-initial)*fraction
                 if self.stewards:
                     self.stewards.enter(i)
-                    self.stewards.speed(i,p.pop("at_line",at_line),p.pop("source","DRIVER"))
+                    self.stewards.entry_speed(i,p.pop("at_line",at_line),p.pop("source","DRIVER"))
                 else:
                     self.check_pit_speed(i,max(at_line,c["v"]))
             elif self.sporting and c["v"]>self.cap+.01:
