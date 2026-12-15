@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { teams, meow } from './liveries.js'
 
@@ -39,7 +40,8 @@ for(const [name,file] of Object.entries(modules)){
   if(/<\/script/i.test(code))throw Error('Cannot embed '+file)
   parts.push('<script type="text/plain" data-module="'+name+'">'+code+'</script>')
 }
-const artwork=autumn?(cover?['cover']:[]):Object.keys(teams)
+const mascot=autumn&&!cover&&existsSync('assets/quartermaster-race.png')
+const artwork=autumn?(cover?['cover']:mascot?['quartermaster-race']:[]):Object.keys(teams)
 for(const key of ['chassis',...artwork]){
   const model=key==='chassis'
   const bytes=await readFile(key==='cover'?cover:'assets/'+key+(model?'.glb':'.png'))
@@ -47,8 +49,10 @@ for(const key of ['chassis',...artwork]){
   parts.push('<script type="application/octet-stream" id="asset-'+key+'" data-mime="'+
     (model?'model/gltf-binary':'image/png')+'">'+bytes.toString('base64')+'</script>')
 }
-const credits=[...(autumn?['adachi 00 · Autumn Edition']:
-  [meow,await read('docs/meow-LICENSE.txt'),...new Set(Object.values(teams).map(t=>t.credit))]),
+const credits=[
+  ...(autumn?['adachi 00 · Autumn Edition']:[]),
+  ...(!autumn||mascot?[meow,await read('docs/meow-LICENSE.txt')]:[]),
+  ...(autumn?[]:new Set(Object.values(teams).map(t=>t.credit))),
   'Three.js r180',await read('node_modules/three/LICENSE')].join('\n')
 const html=(await read(autumn?'itasha/show.html':'index.html'))
   .replace('<body>',autumn&&process.argv.includes('--race')?'<body data-race>':'<body>')

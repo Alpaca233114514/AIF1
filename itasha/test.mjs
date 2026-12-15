@@ -1,4 +1,5 @@
 // node itasha/test.mjs [private-cover.png]
+import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -8,6 +9,7 @@ import {packCars} from '../tracks/pack-cars.mjs'
 import {carIndex,defaultDriver} from '../tracks/motion.js'
 
 const cover=process.argv[2]
+const mascot=!cover&&existsSync('assets/quartermaster-race.png')
 await mkdir('tmp/check',{recursive:true})
 const folder=await mkdtemp('tmp/check/autumn-')
 const show=folder+'/show.html'
@@ -21,8 +23,9 @@ try{
   await page.goto(pathToFileURL(show).href)
   await page.waitForSelector('#studio[data-view=hero]')
   assert.equal(await page.locator('h1').innerText(),'安達としまむら')
-  assert.equal(await page.locator('#thumb').isVisible(),Boolean(cover))
-  if(cover){
+  assert.equal(await page.locator('#thumb').isVisible(),Boolean(cover||mascot))
+  if(mascot)assert.match(await page.innerText('small'),/军需官/)
+  if(cover||mascot){
     await page.click('#art')
     await page.waitForSelector('dialog[open]')
     await page.keyboard.press('Escape')
@@ -60,6 +63,7 @@ try{
   const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
   assert.equal(json.nodes.find(n=>n.name==='AIF1').extras.livery,'adachi-autumn')
   assert.equal(json.nodes.filter(n=>/^WHEEL_..$/.test(n.name)).length,4)
+  if(mascot)assert.match(json.nodes.find(n=>n.name==='AIF1').extras.credits,/军需官/)
   const cars=new Map()
   const driver=await packCars((k,v)=>cars.set(k,v),['--livery','adachi',model])
   assert.equal(cars.size,4)

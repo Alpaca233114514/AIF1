@@ -118,9 +118,12 @@ export function drawWrap(image,{scale=1,panel=false}={}){
       ctx.save()
       ctx.translate(2050,695)
       ctx.rotate(.155)
-      const size=750*1.235/(image.naturalWidth||image.width)
+      const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height
+      // Center wide AI wraps, retain the portrait crop. 横图居中，竖图沿用原构图。
+      const wide=w>h
+      const size=wide?710/h:750*1.235/w
       ctx.scale(size,size)
-      ctx.drawImage(image,-(image.naturalWidth||image.width)*388/750,-(image.naturalHeight||image.height)*382/1334)
+      ctx.drawImage(image,wide?-w/2:-w*388/750,wide?-h/2:-h*382/1334)
       ctx.restore()
     }else{
       rect(ink,1480,401,1140,624)

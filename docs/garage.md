@@ -17,7 +17,7 @@ npm ci --ignore-scripts
 node pack-show.mjs adachi.html --autumn
 ```
 
-默认涂装有深蓝底、枫叶、银杏、车号 00 和小写 adachi 字标。点「选择原画」载入本地 PNG，点「换图」重新选择。侧箱按 750 × 1334 竖图的上半部构图，等比缩放。同一张图在两侧共用，左右字标各自正读。「导出车衣 WebP」生成 1420 × 710 的 `adachi.webp`，放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣) 即可用于侧视图和 3D 回放。
+打包时若有本地 `assets/quartermaster-race.png`，默认在两侧显示军需官。显式指定的 PNG 优先，横图居中、竖图沿用原构图。缺图时保留深蓝底、枫叶、银杏、车号 00 和小写 adachi 字标。此时点「选择原画」载入本地 PNG，点「换图」重新选择。侧箱按 750 × 1334 竖图的上半部构图，等比缩放。同一张图在两侧共用，左右字标各自正读。「导出车衣 WebP」生成 1420 × 710 的 `adachi.webp`，放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣) 即可用于侧视图和 3D 回放。
 
 也可以在打包时内嵌《安达与岛村》秋日双人插画（图上署名 ©Moke Yuzuhara/Hitoma Iruma 2020）。原画、含图的 GLB、WebP 和离线 HTML 留在本机。下例的 `--race` 可选，打开本地文件时会在车库右上角链接到同目录的 `adachi-race.html`，通过 HTTP 打开时链接到相对路径 `./race`。
 

@@ -50,6 +50,7 @@ async function show(){
     car.userData.credits=byline?chassisCredit+' · '+byline:chassisCredit
   }
   if($('#asset-cover'))await dress(assetURL('cover'),credit)
+  else if($('#asset-quartermaster-race'))await dress(assetURL('quartermaster-race'),'FM · 军需官')
   else await dress(null)
   paint.color.set(0xffffff)
   paint.roughness=.42
