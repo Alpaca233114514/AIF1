@@ -102,10 +102,12 @@ go build -trimpath ./cmd/aif1
 
 视频封装使用 [Mediabunny 1.66.7](https://github.com/Vanilagy/mediabunny/tree/v1.66.7)（MPL-2.0），离线包内含许可和源码地址。浏览器回归测试运行 `node tracks/test-director.mjs AIF1-UHD.html`。
 
+跟车和环绕视角共用右下角仪表。车速和 ERS 来自回放，蓝色表示制动回收，黄色表示释放。带 gear 和 rpm 的回放使用物理挡位与转速，旧回放按车速估算。可用 `?track=shanghai&view=free&driver=Vector` 指定离线回放打开时的赛道、视角和车手。
+
 | 自由视角 | 操作 |
 | --- | --- |
-| 赛道自由 | 从所选赛车附近开始。左键拖动旋转，右键平移，滚轮缩放。离线回放中用 WASD 移动、Q 下降、E 上升。双击回到选中赛车附近。 |
-| 跟车自由 | 左键拖动绕车，滚轮调节距离，双击复位。切换车手或拖动时间轴时保留相对角度和距离。 |
+| 自由（赛道自由） | 默认跟随选中的车，过弯时保持观察方向。左键拖动环绕，滚轮缩放，点排名榜换车。按 F 或点左下角切换跟随，右键平移可脱离。离线回放中用 WASD 移动、Q 下降、E 上升、Shift 加速。双击复位并重新跟随。 |
+| 环绕（跟车自由） | 左键拖动绕车，滚轮调节距离，双击复位。切换车手或拖动时间轴时保留相对角度和距离。 |
 
 新版回放可从「精彩片段」跳到攻防、进站或出站。玩家按油门配合 Shift 或手柄 A / × 用电，直道追近时亮起「超车就绪」。转向和加速共享抓地，提前刹车可以更快恢复出弯动力。规则和遥测见[选手协议](tracks/PROTOCOL.md#直道与超车)。
 
@@ -128,6 +130,7 @@ python -X utf8 tracks/race.py --mode short --humans 1
 Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
 - `npm start` 打开[车库服务](http://127.0.0.1:5173/)，可切换涂装和下载车模。`npm run pack:show` 将车库打包成离线 `AIF1-Garage-25.html`（需要本地的 25 张 PNG）。方向键切换涂装，点击「素车」卸下贴图，「下载 GLB」导出当前状态。
+- `node pack-show.mjs adachi.html --autumn` 生成 [adachi 00 秋日车库](docs/garage.md#adachi-00-秋日车库)。可以直接看枫叶版，或选取本地 PNG，导出 Meow 侧箱 WebP 和独立回放用的 GLB。
 - `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，九站包需要目录内有八站的 `回放/*.json.gz`，巴库回放缺失时自动生成。只提供原四站回放时仍可构建五站包。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
 - 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。没有私有贴图时，车库自动用车队配色和车号生成涂装。已有 GLB 会保留，打包前请确认其来源。
 

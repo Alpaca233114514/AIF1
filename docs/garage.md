@@ -8,6 +8,32 @@
 
 本地启动用 `npm start`，无角色图的源码环境仍能显示号码与条纹。离线成品用 `node pack-show.mjs AIF1-Garage-25.html` 构建，需要全部 25 张 `assets/<key>.png`。每个输出只写新文件。使用 `node test.mjs` 和 `node test-show.mjs AIF1-Garage-25.html` 检查在线服务和离线车库。已安装的依赖和本机 Chrome 即可。
 
+## adachi 00 秋日车库
+
+在仓库根目录安装依赖后运行下面的命令。用 Chrome 或 Edge 打开生成的 HTML，可拖动旋转、滚轮缩放，或用六个机位检查车身、侧箱、车鼻和尾翼。车库离线运行，无需准备官方车队的 25 张原画。
+
+```sh
+npm ci --ignore-scripts
+node pack-show.mjs adachi.html --autumn
+```
+
+打包时若有本地 `assets/quartermaster-race.png`，默认在两侧显示军需官。显式指定的 PNG 优先，横图居中、竖图沿用原构图。缺图时保留深蓝底、枫叶、银杏、车号 00 和小写 adachi 字标。此时点「选择原画」载入本地 PNG，点「换图」重新选择。侧箱按 750 × 1334 竖图的上半部构图，等比缩放。同一张图在两侧共用，左右字标各自正读。「导出车衣 WebP」生成 1420 × 710 的 `adachi.webp`，放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣) 即可用于侧视图和 3D 回放。
+
+也可以在打包时内嵌《安达与岛村》秋日双人插画（图上署名 ©Moke Yuzuhara/Hitoma Iruma 2020）。原画、含图的 GLB、WebP 和离线 HTML 留在本机。下例的 `--race` 可选，打开本地文件时会在车库右上角链接到同目录的 `adachi-race.html`，通过 HTTP 打开时链接到相对路径 `./race`。
+
+```sh
+node pack-show.mjs adachi-preview.html --autumn liveries/cover.png --race
+```
+
+在车库中点「下载 GLB」，把导出的 `00-adachi-autumn.glb` 放到 `liveries/`。下例假设 `tmp/grid/回放/` 中有相应赛道的 `.json.gz` 回放。用实际参赛车手名替换 `--livery` 后的 `adachi`，只有名字完全匹配的车手使用这台车，换发车位也会保留车衣。打开回放可加 `?driver=adachi&view=orbit&angle=side` 查看侧面。
+
+```sh
+npm run build:cars
+node tracks/pack.mjs tmp/grid adachi-race.html --livery adachi liveries/00-adachi-autumn.glb
+node circuit-hd/pack.mjs tmp/grid adachi-hd.html --fuhd --livery adachi liveries/00-adachi-autumn.glb
+node itasha/test.mjs
+```
+
 ## 角色来源
 
 - [Meow 原仓库](https://github.com/chen-006/meow-ai-arena) 的 art/ 原画按 [MIT](meow-LICENSE.txt) 署名。角色形象设计参考：小叶子XIYZ（B 站）／美术和制作：喵了个猫了个咪了个猫。新形象参考自小叶子XIYZ 的设计，由节目组制作。军需官为节目组原创。

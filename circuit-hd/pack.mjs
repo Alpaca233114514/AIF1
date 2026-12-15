@@ -1,6 +1,7 @@
 import {readFile,open,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {execFileSync} from 'node:child_process'
+import {packCars} from '../tracks/pack-cars.mjs'
 import {existsSync} from 'node:fs'
 import {makeModel} from './model.mjs'
 
@@ -31,6 +32,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  './instruments.js':'./tracks/instruments.js',
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
@@ -73,8 +75,8 @@ for(const id of ids){
   buttons.push('<button data-track="'+id+'">'+track.cn+'</button>')
   console.log(id,model.length)
 }
-for(const name of ['04-gemini','06-gpt','03-claude'])add(name,await readFile('models/'+name+'.glb'))
-add('data',Buffer.from(JSON.stringify({sources,replays})))
+const liveryDriver=await packCars(add)
+add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver})))
 async function boot(){
   try{
     window.unpack=async id=>{
@@ -84,7 +86,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    const {sources,replays,liveryDriver}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){
