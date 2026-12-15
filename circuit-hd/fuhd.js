@@ -195,7 +195,7 @@ function weather(material,grain){
   const patch=material.onBeforeCompile,road=['Asphalt','Pit'].includes(material.name)
   const grass=['Ground','Verge','Dry'].includes(material.name)
   const paint=['White','Red','Lane','Aqua','Pink'].includes(material.name)
-  material.customProgramCacheKey=()=>'aif1-surface-'+(road?material.name:grass?'grass':paint?'paint':'stone')
+  material.customProgramCacheKey=()=>'fm-surface-'+(road?material.name:grass?'grass':paint?'paint':'stone')
   material.onBeforeCompile=(shader,renderer)=>{
     patch(shader,renderer)
     shader.uniforms.aggregateMap={value:grain}
@@ -247,7 +247,7 @@ function weather(material,grain){
 // 网格小于屏幕采样间距时保持平均覆盖率。 Preserve mean coverage for subpixel fence wires.
 function wireMesh(m){
   const patch=m.onBeforeCompile
-  m.customProgramCacheKey=()=>'aif1-wire'
+  m.customProgramCacheKey=()=>'fm-wire'
   m.onBeforeCompile=(shader,renderer)=>{
     patch(shader,renderer)
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
@@ -266,7 +266,7 @@ function wireMesh(m){
 // 轮胎坐标随车轮转动，胎肩保留较粗糙的橡胶。 Anchor tyre wear in rotating wheel space.
 function slick(m,grain){
   const patch=m.onBeforeCompile
-  m.customProgramCacheKey=()=>'aif1-slick'
+  m.customProgramCacheKey=()=>'fm-slick'
   m.onBeforeCompile=(shader,renderer)=>{
     patch(shader,renderer)
     shader.uniforms.fmRubber={value:grain}

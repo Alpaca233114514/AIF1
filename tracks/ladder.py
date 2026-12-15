@@ -430,7 +430,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def main():
-    p = Parser(prog="aif1 ladder",description="AIF1 本地天梯，仅运行可信车手和账本。",allow_abbrev=False)
+    p = Parser(prog="aif1 ladder",description="Formula Meow（FM） 本地天梯，仅运行可信车手和账本。",allow_abbrev=False)
     actions = p.add_subparsers(dest="action",required=True)
     for name in ["register","next","run","board","history","cup","audit","watch"]:
         sub = actions.add_parser(name,allow_abbrev=False)

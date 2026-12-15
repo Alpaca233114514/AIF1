@@ -1,4 +1,4 @@
-# AIF1 首季赛制提案 · 八车四站
+# Formula Meow（FM） 首季赛制提案 · 八车四站
 
 **首季先办八车大奖赛。** 每队一台车，四站累积分。每站每车单独排位一圈，全员同场正赛一圈。报名超过八支才启动资格天梯。天梯决定谁能进赛季，排位决定谁先发车，正赛决定冠军。
 
@@ -14,7 +14,7 @@
 
 依据 [Arena 项目目录](https://arena.meowllm.top/api/rank/games)、[足球规格](https://arena.meowllm.top/api/rank/games/soccer_2v2/spec) 和 [首页链接的回旋镖说明](https://arena.meowllm.top/rank/agents.md) 核对。2026-12-13 项目目录默认足球，首页 Agent 文档介绍回旋镖。二者均用同种子交换先手、邻近匹配、现役版本的 Bradley–Terry 评分，具体资源限制不同。回旋镖已封榜，采用基准池和挑战者规则，足球未封榜。不要把回旋镖挑战者的 1000 局上限当成通用要求。
 
-借用 [F1 的排位与发车关系](https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-weekend.5RFZzGXNhEi9AEuMXwo987) 和 [冲刺赛前八积分](https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-sprint.55yJBEiF7vYkZEwSV9lZJ9)。一圈静止起步、热车继承、单车车队、四站和下述晋级条件均为 AIF1 自定。首季无需额外冲刺赛、最快圈奖或杆位积分。
+借用 [F1 的排位与发车关系](https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-weekend.5RFZzGXNhEi9AEuMXwo987) 和 [冲刺赛前八积分](https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-sprint.55yJBEiF7vYkZEwSV9lZJ9)。一圈静止起步、热车继承、单车车队、四站和下述晋级条件均为 FM 自定。首季无需额外冲刺赛、最快圈奖或杆位积分。
 
 ## 2. 跑一次分站
 

@@ -425,7 +425,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       }
     }
     lettering(f,city,width*.55+1,5.97,-.61,Math.min(.84,(width-2.6)/city.length))
-    lettering(f,i?'S '+(i===1?'II':'III'):'AIF1',-width*.55-1,5.95,-.61,.83)
+    lettering(f,i?'S '+(i===1?'II':'III'):'FM',-width*.55-1,5.95,-.61,.83)
     for(let j=-width;j<=width;j+=2){
       beam('Trim',f.pos(j,7.25),f.pos(j,7.98),.035)
       if(uhd&&j+2<=width)beam('Alloy',f.pos(j,7.27),f.pos(j+2,7.94),.034)

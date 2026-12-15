@@ -119,7 +119,7 @@ async function init(){
       const index=keys.indexOf(key)
       const accent=team ? (team.ink==='#ffffff' ? team.base : team.dark) : '#656a76'
       document.documentElement.style.setProperty('--accent',accent)
-      document.querySelector('h1').textContent=team ? (key==='quartermaster-race'?'军需官':team.label) : 'AIF1'
+      document.querySelector('h1').textContent=team ? (key==='quartermaster-race'?'军需官':team.label) : 'Formula Meow'
       document.querySelector('#variant').textContent=key==='gpt'?'Astra · 白龙':key==='astra'?'绿白':team?'':'素车'
       document.querySelector('#number').textContent=team?.no||'—'
       document.querySelector('#count').textContent=(team?String(index+1).padStart(2,'0'):'—')+' / '+keys.length

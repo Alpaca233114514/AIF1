@@ -50,9 +50,9 @@ class ArenaExportTests(unittest.TestCase):
             self.assertTrue((site / "aif1-3d/temporal.js").is_file())
             self.assertFalse(list(site.rglob("*.webp")))
             manifest = json.loads((site / "season.json").read_text("utf8"))
-        self.assertEqual(manifest["boardLabel"], "AIF1 · 赛季总榜")
+        self.assertEqual(manifest["boardLabel"], "Formula Meow · 赛季总榜")
         self.assertEqual(manifest["myId"], "AIF1")
-        self.assertIn("AIF1 · 赛季总榜", preview(data))
+        self.assertIn("Formula Meow · 赛季总榜", preview(data))
         self.assertEqual(data["boardLabel"], "AIF1 · 赛季总榜")
 
     def test_track_and_order(self):

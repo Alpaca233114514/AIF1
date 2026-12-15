@@ -193,11 +193,12 @@ if __name__ == "__main__":
             parser.error(f"缺少 {folder / 'season.json'}，请先用 arena_export.py --site 导出赛季")
         frontend = folder
         if args.folder is None:
-            frontend = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="aif1-preview-")))
+            frontend = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="fm-preview-")))
             count = current_frontend(folder, frontend)
             print(f"当前源码 · {count} 张车衣 · {folder}")
         http = stack.enter_context(server(folder, args.port, allowed, args.review, frontend))
-        url = f"http://127.0.0.1:{http.server_port}/#aif1/studio"
+        router = "fm" if 'data-router="fm"' in (frontend / "index.html").read_text("utf8") else "aif1"
+        url = f"http://127.0.0.1:{http.server_port}/#{router}/studio"
         print(f"本机裁判 · {PHYSICS} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
         if args.open:
             webbrowser.open(url)
