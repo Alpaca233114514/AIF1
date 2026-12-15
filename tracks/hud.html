@@ -46,16 +46,12 @@
 <div id="flags"><div id="signal" hidden></div><div id="penalty" hidden></div></div>
 <div id="route">
   <canvas id="map" width="440" height="300"></canvas>
-  <div id="mapInfo">
-    <span aria-label="圈数">L<b id="mapLap"></b><small id="mapTotal"></small></span>
-    <span aria-label="发车位"><em>发车</em>P<b id="mapGrid"></b></span>
-    <strong id="mapState"></strong>
-  </div>
   <div id="checkpoint"></div>
 </div>
 <div id="hud"></div>
-<aside id="strategy" hidden>
-  <div class="metric"><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
+<aside id="strategy">
+  <div class="metric"><span id="startSlot">发车 <strong id="startGrid"></strong></span><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
+  <div id="sprintState"></div>
   <div id="laptime"></div>
   <div id="compound"></div>
   <div id="pitinfo"></div>

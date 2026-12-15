@@ -119,12 +119,15 @@ export function mapState(c,gp,atEnd,vsc){
 
 export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,grid,laps,vsc}){
   const board=$('#board'),leader=cars[ranking[0]]
-  const car=cars[focus],state=$('#mapState'),[label,tone]=mapState(car,gp,atEnd,vsc)
-  write($('#mapLap'),Math.min(car.lap||1,laps||1))
-  write($('#mapTotal'),'/'+(laps||1))
-  write($('#mapGrid'),grid[focus])
-  write(state,label)
-  if(state.dataset.tone!==tone)state.dataset.tone=tone
+  const car=cars[focus]
+  write($('#startGrid'),'P'+grid[focus])
+  write($('#lap'),pad(Math.min(car.lap||1,laps||1)))
+  write($('#laps'),'/ '+pad(laps||1))
+  if(!gp){
+    const state=$('#sprintState'),[label,tone]=mapState(car,gp,atEnd,vsc)
+    write(state,label)
+    state.dataset.tone=tone
+  }
   write($('#driverName'),names[focus])
   $('#position').textContent=pad(rank(focus))
   $('#field').textContent='/ '+pad(cars.length)

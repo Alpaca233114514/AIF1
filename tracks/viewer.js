@@ -247,7 +247,6 @@ async function choose(id,custom){
   replay=custom||replays[id]
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
-  $('#strategy').hidden=!replay.header.mode
   if(replay.header.mode){
     replay.stints=replay.names.map(()=>[])
     replay.frames.forEach(f=>recordStints(f))
@@ -367,8 +366,6 @@ function recordStints(frame){
 }
 function showStrategy(c,focus,turn){
   const t=c.tyres,shade=compoundColor[c.compound]
-  $('#lap').textContent=String(c.lap).padStart(2,'0')
-  $('#laps').textContent='/ '+String(replay.header.laps).padStart(2,'0')
   $('#laptime').textContent=clock(c.finish?c.last_lap:Math.max(0,now-c.lap_start))
   $('#compound').textContent=tyreName[c.compound]+' · '+c.age+' 圈'
   $('#compound').style.color=shade
