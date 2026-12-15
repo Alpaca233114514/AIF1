@@ -1,15 +1,18 @@
 import * as T from 'three'
+import {corridor,localLight} from './stream.js'
+import {temporal} from './temporal.js'
 
 // 天空每站烘一次，车漆与背景使用同一个 HDR 立方体。 Bake a shared HDR sky for paint and backdrop.
-function atmosphere(web,light,hdr){
-  const target=new T.WebGLCubeRenderTarget(512,{type:hdr?T.HalfFloatType:T.UnsignedByteType})
+function atmosphere(web,light,hdr,smooth,cloudBase){
+  const target=new T.WebGLCubeRenderTarget(smooth?384:512,{type:hdr?T.HalfFloatType:T.UnsignedByteType})
   const lens=new T.CubeCamera(.1,10,target)
   const dome=new T.Mesh(new T.SphereGeometry(2,24,12),new T.ShaderMaterial({
-    side:T.BackSide,uniforms:{sun:{value:light}},
+    side:T.BackSide,uniforms:{sun:{value:light},base:{value:cloudBase}},
     vertexShader:`varying vec3 ray;
       void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 ray;
       uniform vec3 sun;
+      uniform float base;
       float hash(vec2 p){
         vec3 v=fract(p.xyx*vec3(.1071,.1031,.0939));
         v+=dot(v,v.yzx+31.4);
@@ -24,19 +27,23 @@ function atmosphere(web,light,hdr){
         for(int i=0;i<7;i++){
           n+=w*noise(p); p=mat2(1.63,1.22,-1.22,1.63)*p+11.7; w*=.49;
         }
-        return smoothstep(.435,.72,n);
+        return smoothstep(base,base+.285,n);
       }
       void main(){
         vec3 d=normalize(ray);
         float y=max(0.,d.y),cosine=max(0.,dot(d,sun));
         vec3 warm=vec3(1.,.71,.41);
-        vec3 air=mix(vec3(.98,1.11,1.27),vec3(.062,.235,.52),1.-exp(-4.8*y));
-        air+=warm*(.62*pow(cosine,6.)+1.85*pow(cosine,48.));
+        vec3 air=mix(vec3(.94,1.04,1.19),vec3(.038,.184,.47),1.-exp(-5.4*y));
+        air+=warm*(.53*pow(cosine,6.)+1.7*pow(cosine,48.));
         vec2 uv=d.xz*vec2(2.1,3.2)/(y+.055);
-        float mass=cloud(uv),shade=cloud(uv+.16*sun.xz);
-        vec3 vapor=mix(vec3(.33,.42,.53),vec3(2.45,2.28,2.09),pow(1.-shade,1.65));
-        vapor+=warm*(.3+pow(cosine,9.)*2.1)*max(0.,mass-shade);
-        air=mix(air,vapor,smoothstep(.015,.18,y)*mass*.91);
+        vec2 warp=vec2(noise(uv*.7),noise(uv*.8+13.))-.5;
+        uv+=warp*.54;
+        float mass=cloud(uv),shade=cloud(uv+.13*sun.xz);
+        float veil=cloud(uv*vec2(.48,2.4)+8.);
+        air=mix(air,vec3(1.13,1.24,1.37),veil*.21*smoothstep(.06,.3,y));
+        vec3 vapor=mix(vec3(.31,.39,.51),vec3(2.08,2.04,1.99),pow(1.-shade,1.65));
+        vapor+=warm*(.75+pow(cosine,9.)*2.1)*max(0.,mass-shade);
+        air=mix(air,vapor,smoothstep(.015,.14,y)*mass*.94);
         air+=warm*(3.*pow(cosine,560.)+26.*smoothstep(.99991,.99999,cosine))*(1.-.8*mass);
         vec3 earth=mix(vec3(.115,.107,.094),vec3(.041,.066,.052),smoothstep(-.4,0.,d.y));
         gl_FragColor=vec4(mix(earth,air,smoothstep(-.07,.012,d.y)),1.);
@@ -159,12 +166,20 @@ function aggregate(){
   let seed=5174
   const heights=Float32Array.from({length:n*n},()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
   const get=(x,y)=>heights[(x&(n-1))+n*(y&(n-1))]
+  // 多尺度磨损共用颗粒图的透明通道。 Store seamless wear in the unused grain alpha.
+  function field(x,y,period){
+    const u=x%period/period,v=y%period/period
+    const a=x-x%period,b=y-y%period
+    const fx=u*u*(3-2*u),fy=v*v*(3-2*v)
+    return (1-fy)*((1-fx)*get(a,b)+fx*get(a+period,b))+
+      fy*((1-fx)*get(a,b+period)+fx*get(a+period,b+period))
+  }
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     const i=(x+n*y)*4
     data[i]=128+115*(get(x+1,y)-get(x-1,y))
     data[i+1]=128+115*(get(x,y+1)-get(x,y-1))
     data[i+2]=get(x,y)*255
-    data[i+3]=255
+    data[i+3]=255*(.48*field(x,y,64)+.29*field(x,y,16)+.16*field(x,y,4)+.07*get(x,y))
   }
   const map=new T.DataTexture(data,n,n)
   map.wrapS=map.wrapT=T.RepeatWrapping
@@ -178,22 +193,49 @@ function aggregate(){
 
 function weather(material,grain){
   const patch=material.onBeforeCompile,road=['Asphalt','Pit'].includes(material.name)
-  material.customProgramCacheKey=()=>road?'fm-paving':'fm-stone'
+  const grass=['Ground','Verge','Dry'].includes(material.name)
+  const paint=['White','Red','Lane','Aqua','Pink'].includes(material.name)
+  material.customProgramCacheKey=()=>'aif1-surface-'+(road?material.name:grass?'grass':paint?'paint':'stone')
   material.onBeforeCompile=(shader,renderer)=>{
     patch(shader,renderer)
     shader.uniforms.aggregateMap={value:grain}
-    shader.fragmentShader='uniform sampler2D aggregateMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    // 按面法线选择投影平面，避免立面细节沿对角线拉伸。 Project along the dominant face axis.
+    shader.vertexShader='varying vec2 planeUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec3 axis=abs(normal);
+      planeUV=axis.y>.65?position.xz:(axis.x>axis.z?position.zy:position.xy);
+    `)
+    shader.fragmentShader='varying vec2 planeUV; uniform sampler2D aggregateMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
-      vec2 planeUV=trackPosition.xz+trackPosition.y*vec2(.73,.91);
-      vec3 chip=texture2D(aggregateMap,planeUV*.37).rgb-.5;
-      float patchiness=texture2D(aggregateMap,planeUV*.0017).b-.5;
-      float wear=texture2D(aggregateMap,planeUV*.014).b-.5;
-      diffuseColor.rgb*=1.+.23*patchiness+.18*wear+.46*chip.b;
+      vec2 footprint=fwidth(planeUV);
+      float resolved=1.-smoothstep(.008,.048,max(footprint.x,footprint.y));
+      vec3 chip=(texture2D(aggregateMap,planeUV*.37).rgb-.5)*resolved;
+      vec4 broad=texture2D(aggregateMap,planeUV*.0137);
+      vec4 fine=texture2D(aggregateMap,planeUV*.161);
+      float patchiness=broad.a-.5,wear=fine.a-.5;
+      diffuseColor.rgb*=1.+.37*patchiness+.26*wear+.43*chip.b;
+      ${grass?`
+        float straw=smoothstep(.48,.83,broad.a+.37*wear);
+        diffuseColor.rgb*=mix(vec3(.74,.93,.88),vec3(1.42,1.09,.75),straw);
+        diffuseColor.rgb*=1.+.25*(fine.b-.5);
+      `:paint?`
+        float fade=smoothstep(.63,.78,fine.a+.26*chip.b);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.085,.082,.079),fade*.55);
+      `:''}
     `)
     if(road)shader.fragmentShader=shader.fragmentShader
+      .replace('#include <alphamap_fragment>',`#include <alphamap_fragment>
+        float sealed=smoothstep(.63,.73,broad.a+.19*wear);
+        diffuseColor.rgb*=mix(vec3(.91,.94,.96),vec3(.68,.68,.69),sealed);
+        ${material.name==='Asphalt'?`
+          float edge=1.-smoothstep(.018,.15,min(vMapUv.x,1.-vMapUv.x));
+          float dust=edge*smoothstep(.28,.76,fine.a+.16*chip.b);
+          diffuseColor.rgb+=vec3(.024,.019,.012)*dust;
+        `:''}
+      `)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+.18*patchiness+.24*wear+.32*chip.b,.32,.89);
+        roughnessFactor=clamp(roughnessFactor+.15*patchiness+.21*wear+.31*chip.b-.095*sealed,.39,.88);
       `)
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
@@ -202,10 +244,89 @@ function weather(material,grain){
   }
 }
 
-export function fuhdLighting(web,scene,sun,sky){
+// 网格小于屏幕采样间距时保持平均覆盖率。 Preserve mean coverage for subpixel fence wires.
+function wireMesh(m){
+  const patch=m.onBeforeCompile
+  m.customProgramCacheKey=()=>'aif1-wire'
+  m.onBeforeCompile=(shader,renderer)=>{
+    patch(shader,renderer)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      vec4 cycle=vec4(vMapUv.x*2.,vMapUv.y*4.,(vMapUv.x+vMapUv.y)*8.,(vMapUv.x-vMapUv.y)*8.);
+      vec4 rate=max(fwidth(cycle),vec4(.0001));
+      vec4 gauge=vec4(.033,.0625,.055,.055);
+      vec4 edge=abs(fract(cycle+.5)-.5);
+      vec4 wires=clamp((.5*(rate+gauge)-edge)/rate,vec4(0.),min(gauge/rate,vec4(1.)));
+      vec4 openWire=1.-mix(wires,gauge,smoothstep(.35,.8,rate));
+      diffuseColor.rgb*=vec3(.036,.047,.052);
+      diffuseColor.a*=.76*(1.-openWire.x*openWire.y*openWire.z*openWire.w);
+    `)
+  }
+}
+
+// 轮胎坐标随车轮转动，胎肩保留较粗糙的橡胶。 Anchor tyre wear in rotating wheel space.
+function slick(m,grain){
+  const patch=m.onBeforeCompile
+  m.customProgramCacheKey=()=>'aif1-slick'
+  m.onBeforeCompile=(shader,renderer)=>{
+    patch(shader,renderer)
+    shader.uniforms.fmRubber={value:grain}
+    shader.vertexShader='varying vec3 wheelLocal;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nwheelLocal=position;')
+    shader.fragmentShader='varying vec3 wheelLocal; uniform sampler2D fmRubber;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        #include <map_fragment>
+        float belt=smoothstep(.335,.356,length(wheelLocal.yz));
+        vec2 rubberUV=vec2(wheelLocal.x*2.3,atan(wheelLocal.y,wheelLocal.z)/6.2831853);
+        vec4 rubber=texture2D(fmRubber,rubberUV);
+        float abrasion=texture2D(fmRubber,rubberUV*vec2(1.7,.04)).a-.5;
+        diffuseColor.rgb*=1.+belt*(.16+.89*abrasion+.35*(rubber.a-.5));
+      `)
+      .replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor+=belt*(-.115+.28*abrasion+.16*(rubber.a-.5));
+      `)
+  }
+}
+
+// 只调绘制节奏，比赛时间仍由回放时钟决定。 Pace drawing independently of the race clock.
+export function playbackBudget(fps=30){
+  const limits=[960*540,1120*630,1280*720,1440*810]
+  const step=1000/fps
+  let level=limits.length-1,next=0,previous,elapsed=0,count=0,stable=0
+  function reset(){
+    next=elapsed=count=stable=0
+    previous=undefined
+  }
+  function due(t){
+    if(t+1<next)return false
+    const dt=t-previous
+    if(dt>250)reset()
+    next=next&&t-next<step?next+step:t+step
+    if(previous!==undefined){
+      count++
+      elapsed+=dt
+      if(elapsed>=1200){
+        const avg=elapsed/count
+        if(avg>step*1.18){
+          level=Math.max(0,level-1)
+          stable=0
+        }else if(avg<step*1.05){
+          if(++stable>=5){level=Math.min(limits.length-1,level+1);stable=0}
+        }else stable=0
+        count=elapsed=0
+      }
+    }
+    previous=t
+    return true
+  }
+  return {due,reset,ratio:(w,h,dpr)=>Math.min(dpr,1.5,Math.sqrt(limits[level]/Math.max(1,w*h)))}
+}
+
+export function fuhdLighting(web,scene,sun,sky,smooth=false){
   const hemi=scene.children.find(o=>o.isHemisphereLight)
   const hdr=web.extensions.has('EXT_color_buffer_float')
-  const effects=finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
+  const effects=smooth?(hdr?temporal(web,sun):null):finish(web,hdr),grain=aggregate(),converted=new Map(),swaps=[]
+  const light=localLight()
   const original={environment:scene.environment,environmentIntensity:scene.environmentIntensity,
     background:scene.background,fog:scene.fog}
   const saved=[sun,hemi].map(l=>[l.color.clone(),l.intensity])
@@ -217,8 +338,9 @@ export function fuhdLighting(web,scene,sun,sky){
     shadow.map=null
     shadow.mapSize.set(px,px)
   }
-  resolution(Math.min(3072,web.capabilities.maxTextureSize))
-  Object.assign(shadow,{bias:-.000038,normalBias:.014,radius:1.28})
+  resolution(Math.min(smooth?1536:3072,web.capabilities.maxTextureSize))
+  // 双面路肩的顶点法线可能朝下。 Avoid pushing reversed kerb normals under the road.
+  Object.assign(shadow,{bias:smooth?-.000046:-.000028,normalBias:0,radius:1})
   sun.color.setHex(0xffe0b6)
   sun.intensity=4.25
   hemi.color.setHex(0xaccdff)
@@ -228,19 +350,27 @@ export function fuhdLighting(web,scene,sun,sky){
   function illuminate(id){
     if(id!==last){
       environment?.dispose()
-      environment=atmosphere(web,sky.material.uniforms.light.value,hdr)
+      const cloudBase=({spa:.38,silverstone:.4,suzuka:.42,miami:.45,barcelona:.49,baku:.465})[id]??.44
+      environment=atmosphere(web,sky.material.uniforms.light.value,hdr,smooth,cloudBase)
       scene.environment=environment.texture
       last=id
     }
     sky.visible=false
     scene.background=environment.texture
-    scene.fog=new T.FogExp2(0xc2d0dc,id==='spa'?.00155:.00126)
+    const haze=({spa:0xb9cbd3,barcelona:0xe2cfb9,miami:0xb3d4e1,baku:0xd6d2ca})[id]??0xc2d0dc
+    scene.fog=new T.FogExp2(haze,id==='spa'?.00155:.00126)
   }
-  function scenery(model,atlas){
+  function chaseShadows(atlas){
+    // 保留镜头后侧的过渡余量。 Keep the blend inside the light camera even behind the eye.
+    atlas.range.set(19,27)
+    return {span:32,lead:4}
+  }
+  function scenery(model,atlas,track){
     const materials=new Map()
     model.traverse(o=>{
       if(!o.isMesh)return
       const m=o.material,name=m.name
+      if(smooth&&['Tuft','Bolt','Mesh','Shale'].includes(name))o.castShadow=false
       if(materials.has(m)){o.material=materials.get(m);return}
       const road=name==='Asphalt'||name==='Pit'
       const leaves=m.alphaTest>0
@@ -249,19 +379,22 @@ export function fuhdLighting(web,scene,sun,sky){
         const params={name,color:m.color,map:m.map,side:m.side}
         next=road?new T.MeshStandardMaterial({...params,roughness:.63}):
           new T.MeshLambertMaterial({...params,alphaTest:.33,alphaToCoverage:true,emissive:0x0b1306})
-        next.map.anisotropy=Math.min(road?16:4,web.capabilities.getMaxAnisotropy())
+        next.map.anisotropy=Math.min(road?(smooth?8:16):(smooth?1:4),web.capabilities.getMaxAnisotropy())
         atlas.receive(next)
       }
       if(['Guardrail','RailWeb','RailPost'].includes(name)){
         next.color.multiplyScalar(.68)
         if(next.isMeshStandardMaterial){next.metalness=.62;next.roughness=.36}
       }
-      if(road||['Guardrail','Concrete','Limestone','Turret','White','Red','Verge','Ground','Gravel','Lane'].includes(name))weather(next,grain)
+      if(road||['Stone','Cloud','Sand','Ground','Dry','Verge','White','Red','Lane','Aqua','Pink','Concrete','Limestone','Turret','Gravel','Guardrail'].includes(name))weather(next,grain)
+      if(road)light.apply(next,false)
+      if(name==='Mesh')wireMesh(next)
       if(['Verge','Ground'].includes(name))next.color.setHex(0x79814e)
       if(name==='Glass'||name==='DarkGlass'){next.metalness=.64;next.roughness=.14}
       materials.set(m,next)
       o.material=next
     })
+    return corridor(model,track,light,web,atlas)
   }
   function paint(car,atlas){
     car.traverse(o=>{
@@ -279,6 +412,8 @@ export function fuhdLighting(web,scene,sun,sky){
           next.metalness=m.name==='EXT_TYRE'?0:.27
         }
         atlas.receive(next)
+        if(m.name==='AIF1_Wrap')light.apply(next,true)
+        if(m.name==='EXT_TYRE')slick(next,grain)
         converted.set(m,next)
       }
       swaps.push([o,m])
@@ -286,7 +421,8 @@ export function fuhdLighting(web,scene,sun,sky){
     })
   }
   function dispose(){
-    effects.dispose()
+    light.dispose()
+    effects?.dispose()
     environment?.dispose()
     Object.assign(scene,original)
     for(const [i,l] of [sun,hemi].entries()){
@@ -298,5 +434,5 @@ export function fuhdLighting(web,scene,sun,sky){
     for(const m of converted.values())m.dispose()
     grain.dispose()
   }
-  return {illuminate,draw:effects.draw,scenery,paint,dispose}
+  return {illuminate,chaseShadows,draw:effects?.draw??((world,cam)=>web.render(world,cam)),reset:effects?.reset,scenery,paint,dispose}
 }

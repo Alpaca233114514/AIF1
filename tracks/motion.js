@@ -333,6 +333,7 @@ export function showGuide(circuit,pose,path,enabled){
 }
 
 export function releaseCircuit(circuit){
+  circuit.stream?.dispose()
   for(const url of circuit.downloads)URL.revokeObjectURL(url)
   circuit.root.traverse(o=>{
     if(!o.isMesh)return

@@ -23,16 +23,17 @@ export function detail(T,web,scene,sun,sky){
   }
   const shadow={nearEnd:22,farStart:36,filter(shader){
     // 双线性深度比较，减少每个像素的重复采样。 Four comparisons reconstruct a continuous shadow edge.
-    const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace(
+    const chunk=T.ShaderChunk.shadowmap_pars_fragment.replace('shadowCoord.z += shadowBias;',
+      'shadowCoord.z += shadowBias; vec2 slope = receiverSlope(shadowCoord.xyz, shadowMapSize);').replace(
       /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
       `#if defined( SHADOWMAP_TYPE_PCF )
         vec2 px = shadowCoord.xy * shadowMapSize - .5;
         vec2 f = fract(px), unit = 1. / shadowMapSize;
         vec2 p = (floor(px) + .5) * unit;
-        float z = shadowCoord.z;
+        float z = shadowCoord.z - dot(f,slope);
         shadow = mix(
-          mix(texture2DCompare(shadowMap, p, z), texture2DCompare(shadowMap, p + vec2(unit.x,0.), z), f.x),
-          mix(texture2DCompare(shadowMap, p + vec2(0.,unit.y), z), texture2DCompare(shadowMap, p + unit, z), f.x), f.y);
+          mix(texture2DCompare(shadowMap, p, z), texture2DCompare(shadowMap, p + vec2(unit.x,0.), z+slope.x), f.x),
+          mix(texture2DCompare(shadowMap, p + vec2(0.,unit.y), z+slope.y), texture2DCompare(shadowMap, p + unit, z+slope.x+slope.y), f.x), f.y);
       #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk)
   }}
@@ -147,6 +148,9 @@ export function detail(T,web,scene,sun,sky){
       if(o.castShadow&&o.geometry.index?.count>5000&&!ranges.has(o.geometry))shadowIndices(o.geometry)
       o.renderOrder=-1
     })
+    root.add(contact(root))
+  }
+  function contact(root){
     // 将底板和四个接地斑烘到同一平面。 Bake floor and tyre occlusion into one decal.
     const tyres=['LF','RF','LR','RR'].map(k=>root.getObjectByName('WHEEL_'+k).position)
     const w=128,h=256,pixels=new Uint8Array(w*h*4)
@@ -167,9 +171,9 @@ export function detail(T,web,scene,sun,sky){
     shadow.rotation.x=-Math.PI/2
     shadow.position.y=.014
     shadow.renderOrder=1
-    root.add(shadow)
+    return shadow
   }
-  return {align,car,scenery,samples,sunlight,shadow,bindShadows,visibility}
+  return {align,car,contact,scenery,samples,sunlight,shadow,bindShadows,visibility}
 }
 
 export function skyDome(T){

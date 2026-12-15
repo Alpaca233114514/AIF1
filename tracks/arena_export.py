@@ -231,9 +231,9 @@ window.addEventListener('hashchange',()=>window.scrollTo(0,0))
 
 def website(data, folder, art=None):
     """Keep bulky frame streams out of the initial ranking request."""
-    from arena_assets import build
     folder.mkdir(exist_ok=False, parents=True)
-    build(folder / "aif1-3d", art)
+    write_frontend(folder, art)
+    (folder / "LICENSE.txt").write_bytes((ROOT.parent / "LICENSE").read_bytes())
     manifest = dict(data, events=[dict(e) for e in data["events"]])
     for n, entry in enumerate([*manifest["events"], manifest]):
         key = "featured" if entry is manifest else "playback"
@@ -246,6 +246,11 @@ def website(data, folder, art=None):
         entry[key] = info
     (folder / "season.json").write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":"),
                                                    allow_nan=False), "utf8")
+
+
+def write_frontend(folder, art=None):
+    from arena_assets import build
+    build(folder / "aif1-3d", art)
     (folder / "aif1-arena.js").write_bytes((ROOT / "aif1-arena.js").read_bytes())
     (folder / "index.html").write_text("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>AIF1 · 赛事与排位</title>

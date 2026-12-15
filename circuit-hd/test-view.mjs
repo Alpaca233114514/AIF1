@@ -24,6 +24,11 @@ try{
   await ready('baku')
   const quality=await page.locator('body').getAttribute('data-quality')
   const fuhd=quality==='fuhd',uhd=fuhd||quality==='uhd'
+  const largeCanvas=async()=>{
+    const canvas=page.locator('#scene canvas')
+    const smooth=await canvas.getAttribute('data-profile')==='smooth'
+    assert.deepEqual(await canvas.evaluate(el=>[el.width,el.height]),smooth?[1440,810]:[3840,2160])
+  }
   assert.equal(await page.textContent('#shots [aria-pressed=true]'),'T8 城堡弯')
   await snap('baku-opening')
   if(uhd){
@@ -31,7 +36,7 @@ try{
     assert.deepEqual(await page.evaluate(()=>Object.keys(replays).filter(id=>replays[id])),['baku'])
     await page.setViewportSize({width:3840,height:2160})
     await snap('baku-4k')
-    assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+    await largeCanvas()
   }
   await page.setViewportSize({width:390,height:844})
   await snap('baku-mobile')
@@ -84,7 +89,7 @@ try{
         assert.ok(+await page.inputValue('#seek')>0)
         await page.setViewportSize({width:3840,height:2160})
         await snap(id+'-4k')
-        assert.deepEqual(await page.locator('#scene canvas').evaluate(el=>[el.width,el.height]),[3840,2160])
+        await largeCanvas()
         await page.setViewportSize({width:1360,height:840})
       }
     }

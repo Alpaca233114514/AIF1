@@ -34,7 +34,20 @@ export function paintAtlas(t, image, scale=1) {
   stripe(t.line,0,310,1400,690,0,321)
   stripe(t.line,0,970,1600,845,1560,875,0,1120)
   stripe(t.flash,0,1130,1500,890,1420,912,0,1180)
-  if(image) ctx.drawImage(image,1420,376,1420,710)
+  if(image && t.blend) {
+    // Feather into body paint, keeping the faces clear. 人物中心保留原图，边缘融入车漆。
+    ctx.drawImage(image,1420,376,1420,710)
+    ctx.save()
+    ctx.translate(2130,731)
+    ctx.scale(710,355)
+    const blend=ctx.createRadialGradient(0,0,0,0,0,1)
+    blend.addColorStop(.56,t.base+'00')
+    blend.addColorStop(.76,t.base+'38')
+    blend.addColorStop(1,t.base)
+    fill(blend,-1,-1,2,2)
+    ctx.restore()
+  }
+  else if(image) ctx.drawImage(image,1420,376,1420,710)
   else {
     stripe(t.dark,1420,950,2590,376,2840,376,2840,1086,1420,1086)
     stripe(t.flash,1420,892,2530,376,2590,376,1420,950)

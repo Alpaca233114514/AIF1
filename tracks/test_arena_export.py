@@ -9,6 +9,20 @@ from arena_export import export, preview, project
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_meow_panels_and_driverless_web_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "webp"):
+                preview(dict(events=[]), root)
+            (root / "gpt.webp").write_bytes(b"side-panel")
+            data = dict(events=[])
+            website(data, root / "site", root)
+            assets = root / "site/aif1-3d"
+            self.assertEqual((assets / "gpt.webp").read_bytes(), b"side-panel")
+            self.assertIn('"gpt": "gpt.webp"', (assets / "art.js").read_text("utf8"))
+            self.assertFalse((assets / "arena-driver.mjs").exists())
+            self.assertNotIn("arena-driver", (assets / "arena-3d.js").read_text("utf8"))
+
     def setUp(self):
         self.name = "A</script><script>alert(1)</script>"
         self.car = dict(grid=1, team=self.name, place=1, finish=105, ticket="private",
@@ -25,6 +39,21 @@ class ArenaExportTests(unittest.TestCase):
         self.assertNotIn(self.name, preview(data))
         self.assertNotIn("playback", data["events"][0])
         self.assertEqual(data["events"][0]["cars"][0]["team"], self.name)
+
+    def test_legacy_season_title_in_both_exports(self):
+        data = dict(boardLabel="AIF1 · 赛季总榜", events=[], myId="AIF1")
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory) / "site"
+            website(data, site)
+            self.assertTrue((site / "LICENSE.txt").is_file())
+            self.assertTrue((site / "aif1-3d/fuhd.js").is_file())
+            self.assertTrue((site / "aif1-3d/temporal.js").is_file())
+            self.assertFalse(list(site.rglob("*.webp")))
+            manifest = json.loads((site / "season.json").read_text("utf8"))
+        self.assertEqual(manifest["boardLabel"], "AIF1 · 赛季总榜")
+        self.assertEqual(manifest["myId"], "AIF1")
+        self.assertIn("AIF1 · 赛季总榜", preview(data))
+        self.assertEqual(data["boardLabel"], "AIF1 · 赛季总榜")
 
     def test_track_and_order(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=[self.name],

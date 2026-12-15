@@ -145,7 +145,7 @@ panel.data = {
 
 点击车手名切换焦点，3D 支持跟车、环绕、航拍。环绕视角可拖动旋转、滚轮缩放、双击复位。点击剧场放大原舞台，按 Esc 或点击收起还原，不打开新页。画面切换、剧场和关键时刻共用相同的进度、倍速与播放状态。
 
-3D 首次使用 UHD，可切换 HD 和标准。高清两档共用高清赛道的建模与纹理生成代码，UHD 增加分区细节、高清路面、远景剔除及材质处理。按容器大小与设备像素比渲染，UHD 像素预算上限为 3840 × 2160。浏览器记住画质和赛车线选择。
+3D 首次使用 UHD，可切换 [FUHD 流畅模式](../circuit-hd/README.md#fuhd)、HD 和标准。UHD 像素预算上限为 3840 × 2160。FUHD 使用室外环境反射和更丰富的植被，用自适应分辨率和每秒 30 帧的回放目标控制负载。浏览器记住画质和赛车线选择。
 
 绿色、黄色和红色赛车线对应 Vector 单车示范圈的加速、收油和制动。跟车时显示速度、名次、圈数、旗语和未执行的罚时。遥测面板展示实际踏板、制动力、能量、走线、转向、轮胎、四轮载荷及圈速。裁判列表按时间列出旗语、判罚和进站执行罚时的记录。点击带有车手的判罚会定位并跟车，最终成绩使用裁判结算后的时间。
 
@@ -156,8 +156,10 @@ panel.data = {
 在完整演示包中运行 `AIF1-Arena.cmd`，或在仓库根目录执行以下命令。需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++，内置对手也有 C++ 车手。双击离线 HTML 只播放存档。
 
 ```powershell
-python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
+python -X utf8 tracks/arena_local.py --review --open
 ```
+
+源码预览统一从 `dist/Meow/site` 读取赛季、回放和车衣。首次使用先按下方示例导出站点，安装仓库锁定的前端依赖。每次启动会用当前源码重新构建临时页面，修改源码后重启即可。显式传入网站目录时原样运行该导出包，便于复查旧版本。
 
 本地服务仅绑定 127.0.0.1，默认端口 8766。试跑为演示车队 apex-reserve 新建临时账本，执行准入、单车排位、按排位结果发车、12 圈比赛及动作复算。种子控制对手抽取，赛道决定原裁判使用的赛道编号。试跑不计入已导出的排行榜。Ctrl+C 停止。
 
@@ -185,9 +187,11 @@ python -X utf8 tracks/arena_local.py dist/meow-judge11 --review --open
 - 在车队行提供 `rating_snapshots[]`，每项带 `version_id`、`games_played` 和 `rating`。同一版本至少两个采样点才画曲线。版本切换同步更新技术统计与参赛记录。页面顶部展示现役版本总览。
 - 登录、提交、排队进度更新、版本换回和源码权限由站方服务处理。组件仅展示已提供的数据，未访问个人后台。站方可重新赋值或调用 `panel.reload()` 刷新数据地址。筛选、分页和交手统计均只覆盖已载入的记录。
 
-#### 赛车设定与官方车衣
+#### 赛车设定与车衣
 
-Meow 三维回放为每辆车配备同一款标准车手，包括头盔、面罩、赛车服和手套。手臂随方向盘转动，头部根据纵横向加速度轻微俯仰和转动。旧回放也能显示车手，缺失加速度时采用中立姿态。切到「环绕」后滚轮拉近可查看座舱。
+「我的 Bot」按贴图是否存在显示社区车衣。71 我心里危险的东西（`bokuyaba.webp`）、72 终将成为你（`bloom-into-you.webp`）、73 上伊那牡丹（`botan.webp`）、74 绫濑沙季（`saki.webp`）在名称下署名 Alpaca233114514。社区车衣不参与车队默认分配。四款均参照用户提供的图片重绘，素材仅保留在本机。
+
+Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立九站 FUHD 观赛器中显示。
 
 本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。重导出时会从回放头按造车字段白名单取出车名与最多 20 项参数。旧版设计如 [Apex 样例](../tracks/designs/apex.json) 缺少的四项调校使用 [grip-13 默认值](../tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。
 
@@ -203,12 +207,12 @@ grip-13 回放的 `poses` 包含前后轴下压力、ERS 电量、放电和回�
 
 ### 导出与本地验证
 
-在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。
+在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。本机车衣放在 `tmp/meow-wraps`，站点和单文件版一次生成。无图环境或公开打包时省略 `--livery-art tmp/meow-wraps`。只有默认本机源码预览会在站点缺图时尝试读取这个本地目录。
 
 ```powershell
 ./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber
 ./aif1.exe ladder history --db demo.db | Out-File history.json -Encoding utf8 -NoClobber
-python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --site dist/meow-judge11 --preview AIF1-Arena-local.html
+python -X utf8 tracks/arena_export.py --board board.json --history history.json --replays demo.db.races --livery-art tmp/meow-wraps --site dist/Meow/site --preview dist/Meow/Formula-Meow.html
 python -X utf8 tracks/test_arena_export.py
 python -X utf8 tracks/test_arena_local.py
 node tracks/test-arena.mjs
@@ -216,6 +220,15 @@ node tracks/test-arena.mjs
 
 [导出工具](../tracks/arena_export.py)只挑选展示字段。原始 history 可能含本机路径，不要原样发布。省略 `--replays` 只导出成绩。增加 `--featured 一场比赛.json.gz` 可加入独立节目回放，或用 `--result results.json` 只加节目成绩。没有节目赛果时离线页面默认进入总榜。可用 `--preview` 生成内嵌组件和数据、可双击的独立 HTML。
 
-`--site` 生成网页、组件、三维资源和独立的 `race-N.gz`，只在打开对应的比赛时读取帧。请将压缩文件作为二进制文件原样提供，不要再添加 Content-Encoding。示例站点按页面同目录解析归档名。使用 `--out season.json` 可得到包含全部压缩帧的单个数据文件，适合嵌入其他路径的页面。部署与离线打包需要仓库已锁定的 Three.js 依赖。
+### 静态回放站点
+
+`--site` 生成网页、组件、三维资源和独立的 `race-N.gz`，只在打开对应的比赛时读取帧。部署与离线打包需要仓库已锁定的 Three.js 依赖。渲染和解压在客户端执行。站点只提供赛季快照和回放，在线提交、裁判和实时比赛需单独接入后端。
+
+1. 将完整站点目录放到独立的静态目录，入口使用以斜杠结尾的路径或 `index.html`。保留 `LICENSE.txt` 与 `aif1-3d/CREDITS.txt`。默认不包含本地角色侧箱图。
+2. 为 `.js` 和 `.mjs` 返回 `text/javascript`，为 `.glb` 返回 `model/gltf-binary`。为 `race-N.gz` 返回 `application/gzip`，原样提供文件字节，避免额外设置 `Content-Encoding: gzip`，播放器会自行解压。
+3. 文件名随更新复用。建议让浏览器重新验证缓存，或整包发布到新版本目录再切换入口。保留上一版目录供回退，避免旧榜单配新回放。
+4. 上线前检查总榜首屏只取页面、脚本和 `season.json`。进入一场比赛后应按需取得对应的 `race-N.gz`，切换到 3D 后再加载车模和赛道。查看 `#aif1/match/1` 及移动端的 2D 回退。
+
+使用 `--out season.json` 可得到包含全部压缩帧的单个数据文件，适合嵌入其他路径的页面。
 
 离线 HTML 内嵌模块和模型，打开时无需联网。2D 按累计里程和横向偏移插值，3D 使用原观赛器的赛道几何、姿态与镜头算法。仅含动作的 12 圈记录和稀疏采样的大奖赛通过 `verify(..., expand=True)` 复算，不启动车手代码。适用赛道为天梯目录中的八站。[f1-circuits](https://github.com/bacinger/f1-circuits)、赛车底盘及渲染依赖的许可见资源目录的 `CREDITS.txt` 和离线 HTML 内嵌署名。

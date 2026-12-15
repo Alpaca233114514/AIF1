@@ -25,12 +25,13 @@ MODULES = {
     "city.mjs": HD / "baku/city.mjs",
     "circuit.mjs": HD / "model.mjs",
     "detail.js": HD / "detail.js",
+    "stream.js": HD / "stream.js",
+    "temporal.js": HD / "temporal.js",
     "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
     "paint.js": ROOT.parent / "paint.js",
-    "arena-driver.mjs": ROOT / "arena-driver.mjs",
     "arena-3d.js": ROOT / "arena-3d.js",
 }
 GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "liveries.js",
@@ -43,7 +44,10 @@ def artwork(folder):
         return {}
     if not folder.is_dir():
         raise ValueError("车衣目录不存在")
-    return {p.stem: p.read_bytes() for p in folder.glob("*.webp") if re.fullmatch("[a-z-]+", p.stem)}
+    panels = {p.stem: p.read_bytes() for p in folder.glob("*.webp") if re.fullmatch("[a-z-]+", p.stem)}
+    if not panels:
+        raise ValueError(f"{folder} 中没有可用的 <车衣键>.webp")
+    return panels
 
 
 def sources():
