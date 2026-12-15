@@ -70,7 +70,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     pitting = steward and route is None and game.pits[i]["phase"] in ("CLEARED","COMMITTED")
     if pitting:
         entry = (c["completed"]+1)*game.length+game.entry
-        trace["controller"] = "LATERAL_GUIDE"
+        if game.legacy_guidance:
+            trace["controller"] = "LATERAL_GUIDE"
     h = dt/SUBSTEPS
     for step in range(SUBSTEPS):
         s = c["s"]+dist
@@ -88,7 +89,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             loads[j] += load/SUBSTEPS
 
         braking = min(46.,mu*(9.81+down/mass))*tyre.brake
-        if pitting and s>=entry and steward.legal(i,left):
+        if (pitting and s>=entry and steward.legal(i,left) and
+                (game.legacy_guidance or s<=entry+steward.geometry["entry_depth"])):
             target,pedal = game.cap,None
         requested = (target-v)/((SUBSTEPS-step)*h)
         deployment = 0.
@@ -117,7 +119,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         j = floor(look)%len(game.rows)
         ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
         goal = last+(offset-last)*(step+1)/SUBSTEPS
-        if pitting:
+        if pitting and game.legacy_guidance:
             goal = offset = steward.guide(i,s)
 
         guidance = None
@@ -180,9 +182,14 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         lateral_step = .5*(side+side1)*h
         left += lateral_step
         dist += sqrt(max(0.,(.5*(v+v1)*h)**2-lateral_step**2))/(max(1.,ratio) if off else ratio)
-        if pitting and s<entry<=c["s"]+dist:
-            fraction = (entry-s)/(c["s"]+dist-s)
-            game.pits[i]["at_line"] = v+(v1-v)*fraction
+        if pitting and "at_line" not in game.pits[i]:
+            delta = c["s"]+dist-s
+            if game.legacy_guidance:
+                fraction = (entry-s)/delta if s<entry<=s+delta else None
+            else:
+                fraction = steward.entry_fraction(s,left-lateral_step,delta,left,entry-game.entry)
+            if fraction is not None:
+                game.pits[i]["at_line"] = v+(v1-v)*fraction
         v,side = v1,side1
 
     if "slip" in reasons:

@@ -39,10 +39,10 @@ int main() {
                 if(line.find("\"blocked\":true")!=string::npos) mix=0;
                 left += (number(line,"target_left")-left)*(1-mix);
             } else if ((number(line,"mandatory") || number(line,"requested")) && d>0 && d<300) {
-                double u=clamp((300-d)/130.,0.,1.);
+                double u=clamp((120-d)/105.,0.,1.);
                 if(line.find("\"blocked\":true")==string::npos)
-                    left += (number(line,"target_left")-left)*u*u*(3-2*u);
-                target=min(target,sqrt(pow(number(line,"transit")-.3,2)+20*number(line,"brake_grip")*max(0.,d-14)));
+                    left += (number(line,"target_left")-left)*u*u*u*(10-15*u+6*u*u);
+                target=min(target,sqrt(pow(number(line,"transit")-.3,2)+28*number(line,"brake_grip")*max(0.,d-6)));
             }
         }
         int boost = (target > v + 15 && v < 62);

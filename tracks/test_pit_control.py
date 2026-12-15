@@ -15,7 +15,7 @@ class CorridorTests(unittest.TestCase):
     def test_width_and_permission(self):
         for track in ("shanghai","baku","monaco"):
             for eps in (-.001,0.,.001,.23):
-                g = GrandPrix(1,0,track=track,mode="short")
+                g = GrandPrix(1,0,track=track,mode="short",legacy_guidance=True)
                 c,p = g.cars[0],g.pits[0]
                 c.update(s=g.length+g.entry-115,v=24.)
                 minimum,target,maximum = edge(g,c["s"],c)
@@ -26,7 +26,7 @@ class CorridorTests(unittest.TestCase):
                 self.assertEqual(p["phase"]=="CLEARED",eps>=0)
 
     def test_unstable_late_cancel_and_lock(self):
-        g = race()
+        g = race(legacy_guidance=True)
         c,p = g.cars[0],g.pits[0]
         c.update(s=g.length+g.entry-105,v=25.,lateral_v=3.)
         c["left"] = edge(g,c["s"],c)[1]
@@ -160,7 +160,7 @@ class CorridorTests(unittest.TestCase):
         self.assertEqual(t["status"],"PENDING")
 
     def test_no_clearance_when_already_occupied(self):
-        g = race(2)
+        g = race(2,legacy_guidance=True)
         c,o = g.cars
         c.update(s=g.length+g.entry-80,v=26.)
         c["left"] = edge(g,c["s"],c)[1]
@@ -215,3 +215,33 @@ class CorridorTests(unittest.TestCase):
         g.stewards.shadow(0,[dict(reasons=set()),{}])
         self.assertEqual(g.stewards.log[-1]["event"],"RETURNED")
         self.assertFalse(g.control.penalties)
+
+    def test_clearance_leaves_wheel_with_driver(self):
+        g = race()
+        c,p = g.cars[0],g.pits[0]
+        c.update(s=g.length+g.entry-105,left=0.,v=38.,lateral_v=1.8)
+        c["passed"] = sum(cp["s"]<=c["s"] for cp in g.checkpoints)
+        p["request"] = 3
+        frame = g.step({0:dict(v=40.,left=2.)})
+        self.assertEqual(p["phase"],"CLEARED")
+        self.assertEqual(frame["telemetry"][0]["target_left"],2.)
+        self.assertEqual(g.observe(0)["car"]["pit"]["controller"],"DRIVER")
+        self.assertFalse(c.get("ghost"))
+
+    def test_region_sweep_and_automatic_ghost(self):
+        from contacts import Motion
+        for booked,left,expected in [(True,-4.5,True),(True,2.,False),(False,-5.,False),(False,-8.,False)]:
+            g = race()
+            c,p = g.cars[0],g.pits[0]
+            c.update(s=g.length+g.entry+2,left=-3.,v=g.cap)
+            if booked:
+                p.update(request=3,phase="COMMITTED",line=g.length)
+            predicted = g.ghost_times([0],{0:Motion(g.cap,left,3.,False,0)},g.cars)
+            c["left"] = left
+            g.check_entry(0,3.,g.cap,-3.)
+            self.assertEqual(0 in predicted,expected)
+            self.assertEqual(bool(c.get("ghost")),expected)
+            self.assertEqual(c["lane"]=="IN",expected)
+            if not booked:
+                self.assertEqual(c["lane"],"TRACK")
+                self.assertFalse(g.stewards.log)

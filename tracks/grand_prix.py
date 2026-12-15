@@ -29,7 +29,7 @@ class GrandPrix(Game):
     multi = True
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
-                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False):
+                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,legacy_guidance=False):
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
                          penalties=penalties,recovery=recovery,physics=physics)
         if mode not in ("short","gp"):
@@ -71,6 +71,7 @@ class GrandPrix(Game):
         self.stock = [[3,2,2] for _ in self.cars]
         self.history = [[] for _ in self.cars]
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
+        self.legacy_guidance = legacy_guidance
         self.stewards = PitControl(self) if self.physics=="grip-14" else None
         if experimental_limits and (not self.stewards or mode!="short" or not penalties):
             raise ValueError("experimental limits require grip-14 short with penalties")
@@ -249,7 +250,11 @@ class GrandPrix(Game):
             line = (c["completed"]+1)*self.length
             if not ds:
                 continue
-            if self.authorised(i,c) and c["s"]<line+self.entry<=c["s"]+ds:
+            if self.stewards and not self.legacy_guidance and self.authorised(i,c):
+                f = self.stewards.entry_fraction(c["s"],c["left"],ds,moves[i].left,line)
+                if f is not None:
+                    times[i] = f
+            elif self.authorised(i,c) and c["s"]<line+self.entry<=c["s"]+ds:
                 f = (line+self.entry-c["s"])/ds
                 if not self.stewards or self.stewards.legal(i,c["left"]+f*(moves[i].left-c["left"])):
                     times[i] = f
@@ -277,17 +282,25 @@ class GrandPrix(Game):
     def check_entry(self,i,ds,initial=None,old_left=None):
         c,p = self.cars[i],self.pits[i]
         line = (c["completed"]+1)*self.length
-        if self.stewards and self.authorised(i,c) and c["s"]<line+self.entry<=c["s"]+ds:
+        crossed = c["s"]<line+self.entry<=c["s"]+ds
+        fraction = (line+self.entry-c["s"])/ds if crossed else None
+        permitted = self.authorised(i,c)
+        if self.stewards and not self.legacy_guidance and permitted:
+            start = c["left"] if old_left is None else old_left
+            fraction = self.stewards.entry_fraction(c["s"],start,ds,c["left"],line)
+            if fraction is None and c["s"]+ds>=line+self.entry+self.stewards.geometry["entry_depth"]:
+                self.stewards.deny(i,"WRONG_SIDE" if self.side*c["left"]<0 else "OUTSIDE_ENTRY")
+        elif self.stewards and permitted and crossed:
             left = c["left"] if old_left is None else old_left+(c["left"]-old_left)*(line+self.entry-c["s"])/ds
             if not self.stewards.legal(i,left):
                 self.stewards.deny(i,"OUTSIDE_ENTRY")
-        if (self.authorised(i,c) and (self.sporting or i not in self.control.incidents)
-                and c["s"]<line+self.entry<=c["s"]+ds):
+                permitted = False
+        if (permitted and (self.sporting or i not in self.control.incidents)
+                and fraction is not None):
             c["lane"] = "IN"
             if self.guided_exit:
                 c["ghost"] = True
             if self.current_physics:
-                fraction = (line+self.entry-c["s"])/ds
                 at_line = initial+(c["v"]-initial)*fraction
                 if self.stewards:
                     self.stewards.enter(i)

@@ -55,8 +55,6 @@ def trial(track,kind,traffic="",version="grip-14"):
             left = edge(g,o["s"],o)[1]
             v = min(70.,min(sqrt((.76*g.by_seat[i][g.index(o["s"]+ds)])**2+24*max(0,ds-12))
                             for ds in range(0,231,5)))
-            if d>0 and track in ("monaco","spa","suzuka","shanghai"):
-                v = min(v,16.)
             if kind!="control" and d>0:
                 v = min(v,sqrt((g.cap-.2)**2+22*max(0,d-12)))
             if kind=="wrong":
@@ -83,7 +81,7 @@ def trial(track,kind,traffic="",version="grip-14"):
         walls += int("wall" in f["telemetry"][0]["reasons"])
         rows.append([round(c["s"]-g.length,3),round(c["left"],3),round(c["v"],3),
                      round(c["lateral_v"],3),round(c["ay"],3),p.get("phase",c["lane"])])
-        if c["s"]>=end or g.done or (kind=="wrong" or traffic=="parallel") and c["s"]>=g.length+g.entry+10:
+        if c["s"]>=end or g.done or (kind=="wrong" or traffic=="parallel") and c["s"]>=g.length+g.entry+14:
             break
     elapsed = (tick+1-(c["s"]-end)/max(.01,c["s"]-last))*.1 if c["s"]>=end else None
     return dict(time=elapsed,wait=wait/10,walls=walls,gap=gap,stops=c["stops"],phase=p.get("phase"),

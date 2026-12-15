@@ -62,11 +62,14 @@ class PitControl:
         self.end = self.solid+merge
         self.bend = bend
         self.deadline,self.commit = (100,90) if g.track["id"]=="monaco" else (80,60)
-        self.geometry = dict(version="corridor-1",notice=g.entry-300,approach=g.entry-240,
+        self.geometry = dict(version="corridor-1" if g.legacy_guidance else "corridor-2",notice=g.entry-300,approach=g.entry-240,
                              opens=g.entry-120,deadline=g.entry-self.deadline,commit=g.entry-self.commit,
                              split=g.entry,speed_start=g.entry,takeover=g.entry,hold=g.exit-32,
                              speed_end=g.exit,handoff=g.exit,solid=self.solid,merge=self.end,
                              edge=self.edge,bend=bend,side=g.side,entry_left=edge(g,g.entry,g.cars[0])[1])
+        if not g.legacy_guidance:
+            self.geometry.update(deadline=g.entry,entry_depth=12.,entry_inner=.52*g.rows[g.index(g.entry)][7],
+                                 exit_inner=.52*g.rows[g.index(g.exit)][7])
         if not (g.entry+48<=g.boxes[0]<=g.boxes[-1]<=g.exit-bend and
                 all(b-a>=6 for a,b in zip(g.boxes,g.boxes[1:])) and
                 all(edge(g,s,g.cars[0])[0]>1 for s in range(g.entry-120,self.end+1,2))):
@@ -93,8 +96,8 @@ class PitControl:
         for x in range(g.entry-300,self.end+1):
             if x<g.entry:
                 y = edge(g,x,dict(g.cars[0],yaw=0.))[1]
-                weight = blend((x-g.entry+300)/180)
-                tone = 2
+                weight = blend((x-g.entry+300)/180) if g.legacy_guidance else blend((x-g.entry+120)/105)
+                tone = 2 if g.legacy_guidance or x>=g.entry-70 else 1
             elif x<g.exit-self.bend:
                 y = self.geometry["entry_left"]+(lane-self.geometry["entry_left"])*blend(
                     (x-g.entry)/min(72.,g.boxes[0]-g.entry-2.))
@@ -194,7 +197,8 @@ class PitControl:
             t = self.bound(i)
             if t:
                 self.change(t,"PENDING")
-                p["exemption"] = "GUIDANCE_LOST"
+                if self.g.legacy_guidance:
+                    p["exemption"] = "GUIDANCE_LOST"
         p.update(denial=why,penalty_id=None)
         self.event(i,"DENIED",reason=why)
         self.phase(i,"RACING")
@@ -206,17 +210,18 @@ class PitControl:
         d = (c["completed"]+1)*g.length+g.entry-c["s"]
         if p["phase"] in ("EXIT_LANE","MERGING"):
             x = c["s"]-p["line"]
-            if x>=self.end and abs(c["lateral_v"])<1.5 and abs(c["yaw"])<.08 and abs(c["left"])<=g.bounds[g.index(c["s"])]:
+            if x>=self.end and (not g.legacy_guidance or (abs(c["lateral_v"])<1.5 and abs(c["yaw"])<.08 and abs(c["left"])<=g.bounds[g.index(c["s"])])):
                 self.phase(i,"RACING")
             elif x>=self.solid:
                 self.phase(i,"MERGING")
             return
         if p["phase"]=="COMMITTED" or p["denial"]:
             return
-        minimum,target,maximum = edge(g,c["s"],c)
-        ok = minimum-1e-9<=g.side*c["left"]<=maximum+1e-9
-        stable = abs(c["yaw"])<=.08 and abs(c["lateral_v"])<=1.5
-        p["stable"] = min(4,p["stable"]+1) if ok and stable else 0
+        if g.legacy_guidance:
+            minimum,target,maximum = edge(g,c["s"],c)
+            ok = minimum-1e-9<=g.side*c["left"]<=maximum+1e-9
+            stable = abs(c["yaw"])<=.08 and abs(c["lateral_v"])<=1.5
+            p["stable"] = min(4,p["stable"]+1) if ok and stable else 0
         t = self.oldest(i)
         p.update(purpose=t["type"] if t else NORMAL,penalty_id=t["id"] if t else None)
         if self.deadline<=d<=120:
@@ -233,11 +238,14 @@ class PitControl:
             self.phase(i,"REQUESTED" if d>300 else "APPROACH")
             return
         cleared = p["phase"]=="CLEARED"
-        if d<self.deadline and not cleared:
+        late = d<self.deadline if g.legacy_guidance else d<=0
+        if late and not cleared:
             self.deny(i,p.get("failure","TOO_LATE"))
             return
-        failure = ("WRONG_SIDE" if not ok else "UNSTABLE" if p["stable"]<4 else
-                   "OCCUPIED" if conflict(g,i,previous,target) else None)
+        failure = None
+        if g.legacy_guidance:
+            failure = ("WRONG_SIDE" if not ok else "UNSTABLE" if p["stable"]<4 else
+                       "OCCUPIED" if conflict(g,i,previous,target) else None)
         if failure:
             p["failure"] = failure
             p["blocked"] = failure=="OCCUPIED" and p.get("blocked",True)
@@ -259,12 +267,34 @@ class PitControl:
                 self.change(t,"COMMITTED",trip_id=p["trip"])
             self.phase(i,"COMMITTED")
 
+    def entry_fraction(self,s,left,ds,end_left,line):
+        # 车心轨迹与入口区域求交，预测和提交共用。 Clip the swept centre against the same zone in both passes.
+        g = self.g
+        x = s-line-g.entry
+        depth = self.geometry["entry_depth"]
+        if ds<=0 or x>depth or x+ds<0:
+            return None
+        lo,hi = max(0.,-x/ds),min(1.,(depth-x)/ds)
+        y = g.side*left-self.geometry["entry_inner"]
+        dy = g.side*(end_left-left)
+        if dy>0:
+            lo = max(lo,-y/dy)
+        elif dy<0:
+            hi = min(hi,-y/dy)
+        elif y<0:
+            return None
+        return lo if lo<=hi else None
+
     def legal(self,i,left):
+        if not self.g.legacy_guidance:
+            return self.g.side*left>=self.geometry["entry_inner"]
         return abs(left-self.geometry["entry_left"])<=1.35
 
     def guide(self,i,s):
         g,p = self.g,self.g.pits[i]
         if p["phase"] in ("CLEARED","COMMITTED"):
+            if not g.legacy_guidance:
+                return p["guide_start"]+(self.geometry["entry_left"]-p["guide_start"])*blend((s-p["guide_s"])/max(1.,p["line"]+g.entry-p["guide_s"]-15))
             return p["guide_start"]+(self.geometry["entry_left"]-p["guide_start"])*blend(
                 (s-p["guide_s"])/max(1.,p["line"]+g.entry-p["guide_s"]))
         return g.side*min(abs(self.edge),abs(edge(g,s,dict(g.cars[i],yaw=0.))[1]))
@@ -275,6 +305,8 @@ class PitControl:
         state["pending_penalties"] = self.pending(i)
         t = self.oldest(i) if c["lane"]=="TRACK" and p["phase"]!="COMMITTED" else None
         minimum,target,_ = edge(g,c["s"],c)
+        if not g.legacy_guidance:
+            minimum = self.geometry["entry_inner"]
         if c["lane"]!="TRACK":
             a["entry_distance"] = p["line"]+g.entry-c["s"]
         d = a["entry_distance"]
@@ -282,9 +314,9 @@ class PitControl:
         a.update(phase=phase,purpose=t["type"] if t else p["purpose"],side=g.side,
                  penalty_id=t["id"] if t else p["penalty_id"],denial=p["denial"],
                  controller="CONTROLLER" if c["lane"]!="TRACK" else
-                 "LATERAL_GUIDE" if phase in ("CLEARED","COMMITTED") else "DRIVER",
+                 "LATERAL_GUIDE" if g.legacy_guidance and phase in ("CLEARED","COMMITTED") else "DRIVER",
                  ghost=bool(c.get("ghost")),min_offset=minimum,target_left=target,
-                 distances=dict(deadline=d-self.deadline,commit=d-self.commit,speed_start=d),
+                 distances=dict(deadline=d-self.deadline if g.legacy_guidance else d,commit=d-self.commit,speed_start=d),
                  mandatory=int(bool(t) or p["phase"]=="COMMITTED" and p["purpose"]!=NORMAL),guide=[])
         bound = t or self.bound(i)
         if bound:
@@ -411,7 +443,9 @@ class PitControl:
     def crossings(self,previous,traces,events):
         # 只判有明确方向的主动越线。 Require a directed crossing and driver input.
         g,r = self.g,self.g.control
-        protected = [j for j in r.active if g.pits[j]["phase"] in PROTECTED]
+        protected = [j for j in r.active if g.pits[j]["phase"] in PROTECTED and
+                     (g.legacy_guidance or g.pits[j]["phase"]=="EXIT_LANE" or
+                      g.side*g.cars[j]["left"]>=self.geometry["entry_inner"])]
         for i in r.active:
             c,old = g.cars[i],previous[i]
             p = g.pits[i]
@@ -425,6 +459,8 @@ class PitControl:
                 direction = -1 if exit_car else 1
                 side = direction*g.side
                 line = abs(self.guide(j,o["s"]))-1.35
+                if not g.legacy_guidance and g.pits[j]["phase"]!="EXIT_LANE":
+                    line = self.geometry["entry_inner"]
                 start,end = (side*x["left"]-direction*line+.5*x["width"] for x in (old,c))
                 if not start<=.12<end or side*(c["line_target"]-old["left"])<=0:
                     continue

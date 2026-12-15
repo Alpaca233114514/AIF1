@@ -25,6 +25,8 @@ SETTLE = 14.
 
 def aligned(g,c,p):
     if getattr(g,"stewards",None):
+        if not g.legacy_guidance:
+            return g.side*c["left"]>=g.stewards.geometry["exit_inner"]
         return abs(c["left"]-g.stewards.edge)<.4 and abs(c["yaw"])<.08 and abs(c["lateral_v"])<1.5
     left,slope = EXIT_LINE.get(g.track["id"],(0.,0.))
     target = left+slope*(c["s"]-p["line"]-g.exit)

@@ -25,9 +25,7 @@ for line in sys.stdin:
             line = lane["target_left"]*(1-weight)+line*weight
         elif (lane["requested"] or lane["mandatory"]) and not lane["denial"] and 0<d<300:
             if not lane.get("blocked"):
-                u = min(1.,(300-d)/130)
-                line += (lane["target_left"]-line)*u*u*(3-2*u)
-            safe = min(safe,math.sqrt((lane["speed_limit"]-.35)**2+20*obs["brake_grip"]*max(0.,d-14)))
-            if obs["track"] in ("monaco","suzuka","spa","shanghai"):
-                safe = min(safe,math.sqrt(16**2+20*obs["brake_grip"]*max(0.,d-180)))
+                u = max(0.,min(1.,(120-d)/105))
+                line += (lane["target_left"]-line)*u**3*(10-15*u+6*u*u)
+            safe = min(safe,math.sqrt((lane["speed_limit"]-.35)**2+28*obs["brake_grip"]*max(0.,d-6)))
     print(min(96, safe), line, int(boost), *pit, flush=True)
