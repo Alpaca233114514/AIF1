@@ -13,6 +13,7 @@ files += ["tracks/"+name for name in (
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
+    "qualifying.py","weekend.py","weekend_probe.py","test_weekend.py","WEEKEND.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",

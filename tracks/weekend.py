@@ -32,7 +32,7 @@ def weekend(track, mode, names, designs, draw_seed, run):
     for stage in stage_plan(n, mode):
         entrants = [i for i in draw if i in prior]
         fallback = [entrants.index(i) for i in prior]
-        for retry in range(2):
+        for _ in range(1 if mode=="short" else 2):
             replay, path = run(stage, entrants, fallback)
             h, result = replay["header"], replay["result"]
             expected = [designs[i] for i in entrants] if designs else None
@@ -48,7 +48,7 @@ def weekend(track, mode, names, designs, draw_seed, run):
             if not failed:
                 break
         else:
-            raise RuntimeError(f"{stage} 两次超时或全员无成绩，本场不计分，诊断回放 {path}")
+            raise RuntimeError(f"{stage} 超时或全员无成绩，本场不计分，诊断回放 {path}")
         order = [entrants[i] for i in q["order"]]
         cut = STAGES[stage][1] or len(order)
         prior = order[:cut]

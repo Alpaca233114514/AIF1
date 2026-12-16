@@ -1,8 +1,15 @@
 import unittest
+from contextlib import closing
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from game import PHYSICS
+from game import PHYSICS, IDS, ROOT
+from ladder import Ladder, audit, season_entry
 from qualifying import Qualifying, rank_laps, stage_plan
 from weekend import weekend, apply_drops
+from workshop import PRESETS, request
 
 
 class TimingTests(unittest.TestCase):
@@ -101,8 +108,63 @@ class WeekendTests(unittest.TestCase):
             stage_plan(1,"gp")
 
     def test_retry_and_drops(self):
-        self.assertTrue(self.simulate(8,"short",1)["sessions"][0]["void"])
+        self.assertTrue(self.simulate(8,"gp",1)["sessions"][0]["void"])
         with self.assertRaises(RuntimeError):
-            self.simulate(8,"short",2)
+            self.simulate(8,"short",1)
+        with self.assertRaises(RuntimeError):
+            self.simulate(8,"gp",2)
         self.assertEqual(apply_drops([0,1,2,3,4],[dict(entry=0,places=3),dict(entry=2,places=3)]),
                          [1,3,4,0,2])
+
+
+class SharedLadderTests(unittest.TestCase):
+    def test_packages(self):
+        entry = dict(revision=1,version=1,design=PRESETS[0],setups={})
+        for i,k in enumerate(IDS[:3]):
+            d = deepcopy(entry["design"])
+            d["front_wing"]["angle"] += i+1
+            entry["setups"][k] = d
+        with self.assertRaises(ValueError):
+            season_entry("A",entry,IDS)
+        entry["setups"].pop(IDS[2])
+        self.assertEqual(season_entry("A",entry,IDS)["packages"],3)
+        with self.assertRaises(ValueError):
+            season_entry("A",entry,IDS,{})
+
+    def test_cup_freezes_revisions(self):
+        with TemporaryDirectory() as tmp, patch("ladder.preflight"):
+            db = Path(tmp)/"test.db"
+            with closing(Ladder(db,shared=True)) as league:
+                for t in ("A","B"):
+                    request(t,"build",PRESETS[0],db=db)
+                    league.register(t,ROOT/"drivers/pace.py")
+                original = league.roster()["A"]
+                with patch.object(league,"weekend",side_effect=RuntimeError("stop after lock")):
+                    with self.assertRaisesRegex(RuntimeError,"stop after lock"):
+                        league.cup("S",1,False)
+                league.register("A",ROOT/"drivers/vector.py")
+                with patch.object(league,"weekend",side_effect=RuntimeError("resume")) as run:
+                    with self.assertRaisesRegex(RuntimeError,"resume"):
+                        league.cup("S",1,False)
+                    locked = run.call_args.args[1]["A"]
+                    self.assertEqual(locked["revision"],original["revision"])
+                    self.assertEqual(locked["files"],original["files"])
+                    self.assertNotEqual(locked["revision"],league.roster()["A"]["revision"])
+
+    def test_one_q_and_one_race(self):
+        with TemporaryDirectory() as tmp:
+            db = Path(tmp)/"test.db"
+            with closing(Ladder(db,shared=True)) as league:
+                for t,driver in (("A","attack.py"),("B","pace.py")):
+                    request(t,"build",PRESETS[0],db=db)
+                    league.register(t,ROOT/"drivers"/driver)
+                event = league.run(1)["events"][0]
+                self.assertEqual([s["stage"] for s in event["qualifying"]["sessions"]],["Q"])
+                self.assertEqual(audit([event])["replays"],2)
+                self.assertEqual([c["completed"] for c in event["cars"]],[12,12])
+                event["qualifying"]["grid"].reverse()
+                with self.assertRaises(ValueError):
+                    audit([event])
+            with closing(Ladder(db)) as old:
+                self.assertFalse(old.events())
+                self.assertFalse(old.roster())
