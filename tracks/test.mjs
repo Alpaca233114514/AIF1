@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {showGuide,pitGuide,pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
-import {gridColors,liveResults,pitStatus} from './hud.js'
+import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
@@ -12,6 +12,11 @@ import {existsSync} from 'node:fs'
 
 {
   assert.match(pitStatus({pit:{phase:'HOLD'}}),/等待放行/)
+  assert.deepEqual(startingGrid([{s:-24},{s:-8},{s:-16}]),[3,1,2])
+  assert.deepEqual(mapState({lane:'TRACK'},true,false,true),['VSC','warn'])
+  assert.deepEqual(mapState({lane:'SERVICE',pit:{serving:8}},true),['停罚','warn'])
+  assert.deepEqual(mapState({flag:'RETIRED'},true,true),['退赛','out'])
+  assert.deepEqual(mapState({finish:90,classified:true},true,true),['完赛','done'])
   assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
   assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
   const path=Array.from({length:100},()=>[0,0])

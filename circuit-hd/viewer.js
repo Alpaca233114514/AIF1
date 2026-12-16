@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
+import {clock,speedometer,standings,startingGrid,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following,pose} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
@@ -211,7 +211,7 @@ const group=new T.Group()
 scene.add(group)
 const map=$('#map'),ctx=map.getContext('2d'),mini=document.createElement('canvas')
 mini.width=map.width;mini.height=map.height
-let toMap,carColors
+let toMap,carColors,grid
 function section(t,s){
   return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
 }
@@ -317,6 +317,7 @@ async function choose(id,custom){
   group.clear();vehicles.length=0;dots.length=0
   $('#driver').replaceChildren()
   carColors=gridColors(replay.names)
+  grid=startingGrid(replay.frames[0].cars)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const j=['Attack','Pace','Cruise'].indexOf(name)
@@ -548,7 +549,8 @@ function render(take){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor})
+  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,
+    grid,laps:replay.header.laps,vsc:replay.frames[idx].control?.vsc})
   if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
   const views=[]
   let nextGate

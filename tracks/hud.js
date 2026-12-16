@@ -101,8 +101,34 @@ export function liveResults(replay,score){
   return '完赛顺序　'+rows.join('　')
 }
 
-export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
+export function startingGrid(cars){
+  return cars.map(c=>1+cars.filter(other=>other.s>c.s).length)
+}
+
+export function mapState(c,gp,atEnd,vsc){
+  if(c.flag==='BLACK')return ['黑旗','out']
+  if(c.flag==='RETIRED')return ['退赛','out']
+  if(gp&&atEnd&&!c.classified)return ['未分类','out']
+  if(c.finish)return ['完赛','done']
+  if(atEnd)return ['未完赛','out']
+  if(c.lane==='SERVICE')return [c.pit?.serving>0?'停罚':'换胎','warn']
+  if(c.pit?.phase==='HOLD')return ['待放行','warn']
+  if(c.lane==='OUT'||['MERGING','EXIT_LANE'].includes(c.pit?.phase))return ['出站','warn']
+  if(c.lane==='IN'||['APPROACH','CLEARED','COMMITTED'].includes(c.pit?.phase))return ['进站','warn']
+  if(vsc)return ['VSC','warn']
+  if(c.race_flag==='DOUBLE_YELLOW')return ['双黄旗','warn']
+  if(c.race_flag==='YELLOW')return ['黄旗','warn']
+  return ['赛道上','green']
+}
+
+export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,grid,laps,vsc}){
   const board=$('#board'),leader=cars[ranking[0]]
+  const car=cars[focus],state=$('#mapState'),[label,tone]=mapState(car,gp,atEnd,vsc)
+  write($('#mapLap'),Math.min(car.lap||1,laps||1))
+  write($('#mapTotal'),'/'+(laps||1))
+  write($('#mapGrid'),grid[focus])
+  write(state,label)
+  if(state.dataset.tone!==tone)state.dataset.tone=tone
   $('#position').textContent=pad(rank(focus))
   $('#field').textContent='/ '+pad(cars.length)
   if(board.childElementCount!==cars.length){
@@ -120,7 +146,7 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
     write(cells[1],names[i].slice(0,14))
     write(cells[2],gp?c.compound[0]:'')
     cells[2].style.color=compoundColor[c.compound]||''
-    write(cells[3],gp?c.age+'圈 · P'+c.stops:'')
+    write(cells[3],gp?c.age+'圈 · PIT '+c.stops:'')
     let state
     if(c.flag==='BLACK')state='DSQ'
     else if(c.flag==='RETIRED')state='DNF'
