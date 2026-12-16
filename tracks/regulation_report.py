@@ -15,8 +15,22 @@ EVENTS = (("field","original",7,False,"原规则"),("field","previous",7,False,"
 MAIN = ("stock","drag","floor","load")
 
 
+def mark_penalties(race):
+    # 罚时可能已经在站内执行。 Sanctions use zero-based seats, not finishing positions.
+    seats = {event["seat"] for event in race["sanctions"]}
+    if not seats <= {c["grid"]-1 for c in race["cars"]}:
+        raise ValueError("unknown sanction seat")
+    for c in race["cars"]:
+        c["finish_addition"] = c["penalty"] + c["finish_adjustment_s"] > 0
+        c["penalized"] = c["grid"]-1 in seats or c["finish_addition"]
+
+
 def read(base,name):
-    return [json.loads(line) for line in (base/("reg-"+name+".jsonl")).read_text().splitlines()]
+    rows = [json.loads(line) for line in (base/("reg-"+name+".jsonl")).read_text().splitlines()]
+    for row in rows:
+        if "cars" in row:
+            mark_penalties(row)
+    return rows
 
 
 def unique(rows):
@@ -110,7 +124,7 @@ def pole_trials(out,base,grids,groups):
                 if c["status"]!="OK":
                     raise ValueError(("pole retired",t,rule))
                 times.append(c["time"])
-                mark = ("†" if max(c["wear"])>=1 else "")+("罚" if c["penalty"] else "")
+                mark = ("†" if max(c["wear"])>=1 else "")+("罚" if c["penalized"] else "")
                 row.append(f'P{c["place"]} / {c["time"]:.2f}{mark}')
             row.append(f"{times[0]-min(times[1:]):+.2f}")
             rows.append(row)
@@ -158,7 +172,7 @@ def aero(out,base,solo,qtimes):
                 if any(x["stop_laps"]!=[a for a,_ in PLANS[p][1:]] for x in (c,e)):
                     result.append("计划未执行")
                     continue
-                mark = ("†" if max(c["wear"]+e["wear"])>=1 else "")+("罚" if c["penalty"]+e["penalty"] else "")
+                mark = ("†" if max(c["wear"]+e["wear"])>=1 else "")+("罚" if c["penalized"] or e["penalized"] else "")
                 delta = e["time"]-c["time"]
                 evidence[i].append(delta)
                 result.append(f"{delta:+.2f}"+mark)
@@ -186,7 +200,7 @@ def aero(out,base,solo,qtimes):
                 if any(c["status"]!="OK" or c["stop_laps"]!=[i for i,_ in PLANS[plan][1:]] for c in (x,y)):
                     sample.append("未执行")
                     continue
-                mark = ("†" if max(x["wear"]+y["wear"])>=1 else "")+("罚" if x["penalty"]+y["penalty"] else "")
+                mark = ("†" if max(x["wear"]+y["wear"])>=1 else "")+("罚" if x["penalized"] or y["penalized"] else "")
                 sample.append(f'{y["time"]-x["time"]:+.2f}'+mark)
             tests.append(sample)
     table(out,"115% 配 68 N/mm 相对 100% 配 65 N/mm","赛道 前翼/后翼 Q毫秒 一停秒 两停秒",tests)
@@ -205,8 +219,10 @@ def report(base):
                          sum(c["place"]==1 and two(c) for c in cars),
                          sum((c["place"] or 99)<=3 and two(c) for c in cars),int(pts),
                          sum(max(c["wear"])>=1 for c in cars),sum(c["hits"] for c in cars),
-                         sum(c["penalty"]>0 for c in cars),sum(len(r["moves"]) for r in group.values())])
-    table(out,"八站混战","方案 完赛/176 两停胜/8 两停领奖台 两停分/288 胎尽车次 接触累计 受罚车次 超越",overview)
+                         sum(c["penalized"] for c in cars),sum(c["finish_addition"] for c in cars),
+                         sum(len(r["moves"]) for r in group.values())])
+    table(out,"八站混战","方案 完赛/176 两停胜/8 两停领奖台 两停分/288 胎尽车次 接触累计 受罚车次 终点加时车次 超越",overview)
+    out.append("\n受罚车次按每场发车格去重，包含已执行的处罚。终点加时车次仅计终点仍有罚时或追加时间的车辆。两列不相加。")
     out.append("\n胎尽指任意一条胎剩余寿命归零。每起车车接触计两辆，护墙计一辆。超越要求连续领先两秒并完全驶过一个车长，排除开场、旗区、进站和接触。")
     out.append("\n每格为胜者调校、停站次数、发车位及全场两停积分。")
     wins = []
@@ -245,7 +261,7 @@ def report(base):
                     row.append("—")
                     continue
                 a,b = (solo[r,t,s,p] for p in ("base","mhh"))
-                mark = ("†" if max(a["wear"]+b["wear"])>=1 else "")+("罚" if a["penalty"]+b["penalty"] else "")
+                mark = ("†" if max(a["wear"]+b["wear"])>=1 else "")+("罚" if a["penalized"] or b["penalized"] else "")
                 row.append(f'{b["time"]-a["time"]:+.2f}'+mark)
             delta.append(row)
     table(out,"同车单跑两停减一停，秒","赛道 规则 "+" ".join(NAMES[s] for s in SETUPS),delta)
