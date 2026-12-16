@@ -119,6 +119,20 @@ class ArenaExportTests(unittest.TestCase):
         self.assertIn("疑似主动撞击",race["moments"][1]["label"])
         self.assertEqual(race["flags"],["GREEN","GREEN"])
 
+    def test_live_leader_excludes_retired_and_disqualified(self):
+        names = ["A", "B", "C"]
+        frames = [
+            [dict(s=30), dict(s=20), dict(s=10)],
+            [dict(s=40, flag="RETIRED"), dict(s=35), dict(s=20)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=30)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=35, flag="RETIRED")],
+        ]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=names,
+                   frames=[dict(turn=i, cars=row) for i, row in enumerate(frames)])
+        moments = project(doc, "shanghai", names, {})["moments"]
+        self.assertEqual([(m["time"], m.get("seat"), m["label"]) for m in moments if "取得领先" in m["label"]],
+                         [(.1, 1, "B · 取得领先"), (.2, 2, "C · 取得领先")])
+
     def test_full_race_signals(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),
                    names=[self.name], frames=[dict(turn=i, cars=[dict(s=i*6, lap=1, v=60, penalty_s=p,

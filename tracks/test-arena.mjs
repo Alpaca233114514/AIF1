@@ -105,6 +105,21 @@ try {
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')
+  await panel.evaluate((el,data)=>{
+    data.events[1].playback={
+      names:data.events[1].playback.names,laps:2,
+      frames:[[0,0,-5,-10],[1,800,795,805],[2,800,800,810],[3,800,800,810]],
+      poseKeys:['completed','finish'],score:[10,10,5],
+      poses:[[[0,null],[0,null],[0,null]],[[2,.8],[1,null],[1,.9]],
+        [[2,.8],[2,1.1],[1,.9]],[[2,.8],[2,1.1],[1,.9]]]
+    }
+    el.data=data
+  },fixture)
+  await pick('.legend button').nth(1).click()
+  for (const [t,rank] of [[1,'P2'],[2,'P2'],[3,'P1'],[1,'P2']]) {
+    await slider.fill(String(t))
+    assert.equal(await pick('.rk-pos').textContent(),rank)
+  }
   await page.reload()
   await pick('.stage').waitFor()
   await visit('排位总榜')

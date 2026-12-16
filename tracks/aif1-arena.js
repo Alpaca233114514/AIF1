@@ -1954,6 +1954,29 @@
     update()
   }
 
+  function replayPosition(replay,at,seat,get) {
+    const frame=replay.frames[at]
+    const scores=at===replay.frames.length-1 && replay.score
+    if (scores) return 1+scores.reduce((n,s)=>n+Number(s>scores[seat]),0)
+    const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
+    const finish=j=>get('finish',j)==null?Infinity:get('finish',j)+(get('penalty_s',j)||0)+(get('finish_adjustment_s',j)||0)
+    function compare(j,k) {
+      const laps=get('completed',j),other=get('completed',k)
+      const status=out(j)-out(k)
+      if (status) return status
+      if (laps!=null && other!=null) {
+        if (laps!==other) return other-laps
+        // 同圈仍在跑的车已过该圈终点，收旗滑行不算里程。 Ignore cooldown distance after the flag.
+        const stopped=Number(get('finish',j)!=null)-Number(get('finish',k)!=null)
+        if (stopped) return stopped
+      }
+      return finish(j)-finish(k)||frame[k+1]-frame[j+1]||j-k
+    }
+    let rank=1
+    for (let j=0;j<replay.names.length;j++) if (j!==seat && compare(j,seat)<0) rank++
+    return rank
+  }
+
   function replayHUD(replay,layout,surface,tools,box,jump) {
     const read = key => {try {return localStorage.getItem('rk_aif1_'+key)} catch {}}
     const save = (key,value) => {try {localStorage.setItem('rk_aif1_'+key,value)} catch {}}
@@ -2023,12 +2046,6 @@
       const v=mix('v',(b[i+1]-a[i+1])/(b[0]-a[0]))
       hud.guideSpeed=v
       pace.textContent=Math.max(0,Math.round(v*3.6))
-      const order=names.map((_,j)=>j)
-      const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
-      const finish=j=>get('finish',j)==null?Infinity:get('finish',j)+(get('penalty_s',j)||0)+(get('finish_adjustment_s',j)||0)
-      order.sort((j,k)=>t>=frames.at(-1)[0]&&replay.score ? replay.score[k]-replay.score[j] :
-        out(j)-out(k)||finish(j)-finish(k)||frames[at][k+1]-frames[at][j+1])
-      const p=order.findIndex(j=>j===i || (t>=frames.at(-1)[0] && replay.score && replay.score[i]===replay.score[j]))
       const draw=get('deployment_kw'),regen=get('regen_kw'),energy=get('energy_kj')
       const state=get('overtake')?'超车释放':regen>2?'制动回收':draw>1?'电力增压':get('straight')?'直道减阻':'常规'
       const pct=energy>=800?100:Math.min(99,Math.max(0,Math.round(energy/8)))
@@ -2039,7 +2056,7 @@
         level.textContent='ERS '+pct+'%'
         flow.textContent=state
       }
-      pos.textContent='P'+(p+1)
+      pos.textContent='P'+replayPosition(replay,at,i,get)
       lap.textContent=Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈'
       const global=replay.flags?.[at]
       const local=get('race_flag')
