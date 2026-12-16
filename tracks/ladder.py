@@ -21,6 +21,7 @@ from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_c
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
 from qualifying import FORMAT
+from direct import DirectSprint, DirectRace, VERSION as DIRECT
 import weekend
 
 
@@ -49,13 +50,15 @@ def source(path):
     files = {"driver"+path.suffix.lower():contents}
     if path.suffix.lower()==".py" and re.search(r"(?m)^\s*(from pace import|import pace\b)",contents):
         files["pace.py"] = path.with_name("pace.py").read_text("utf-8-sig")
+    if path.suffix.lower()==".py" and re.search(r"(?m)^\s*from free import Driver\b",contents):
+        files["free.py"] = path.with_name("free.py").read_text("utf-8-sig")
     return files
 
 
 def command(files,folder,build):
     folder.mkdir()
     for name,content in files.items():
-        if name not in ("driver.cpp","driver.cc","driver.cxx","driver.py","pace.py"):
+        if name not in ("driver.cpp","driver.cc","driver.cxx","driver.py","pace.py","free.py"):
             raise ValueError("invalid program bundle")
         (folder/name).write_text(content,"utf-8")
     return core.command_for(next(folder/k for k in files if k.startswith("driver.")),build)
@@ -68,9 +71,9 @@ class Check(Game):
         return result
 
 
-def preflight(cmd,design,classic=False):
+def preflight(cmd,design,classic=False,direct=False):
     if not classic:
-        result,_ = core.run_match(partial(Game,designs=[design]),[cmd],["check"],0,record=False)
+        result,_ = core.run_match(partial(DirectSprint if direct else Game,designs=[design]),[cmd],["check"],0,record=False)
         b = result["bots"][0]
         if b["dead"] or b["faults"] or result["match_wall_exceeded"] or result["stats"]["cars"][0]["finish"] is None:
             raise ValueError(f"单圈准入未通过 {IDS[0]} {b['dead']} {b['faults'][:1]}")
@@ -105,8 +108,9 @@ def save_replay(folder,replay):
     return str(path)
 
 
-def measured(track,commands,names,designs,carry,folder,mode="sprint"):
-    game = partial(race_class(mode),designs=designs,carry=carry,track=track)
+def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False):
+    factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
+    game = partial(factory,designs=designs,carry=carry,track=track)
     for _ in range(2):
         result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
         if not result["match_wall_exceeded"]:
@@ -145,7 +149,7 @@ def season_entry(team,entry,calendar,sealed=None):
 
 
 class Ladder:
-    def __init__(self,path,*,classic=False,shared=False):
+    def __init__(self,path,*,classic=False,shared=False,legacy_shared=False):
         self.path = Path(path).resolve()
         self.path.parent.mkdir(exist_ok=True,parents=True)
         self.folder = self.path.with_name(self.path.name+".races")
@@ -161,8 +165,10 @@ class Ladder:
         CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
         CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
         """)
-        self.shared = shared
-        self.rules = VERSION+"-"+FORMAT if shared else CONSTRUCTOR if classic else VERSION
+        self.shared = shared or legacy_shared
+        self.direct = shared
+        self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
+        self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
         with self.db:
             for track,kind in CIRCUITS.items():
@@ -216,7 +222,7 @@ class Ladder:
             if old:
                 hint = next(r["rating"] for r in board(self.events(),roster,CIRCUITS,False) if r["team"]==team)
             with tempfile.TemporaryDirectory() as tmp:
-                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR)
+                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR,self.direct)
         else:
             hint = old["hint"]
         entry = dict(version=v,design=old["design"] if track else d,files=files,
@@ -245,7 +251,7 @@ class Ladder:
         if six:
             return OLD_VERSION
         if self.shared:
-            return self.rules if series else LADDER_VERSION+"-"+FORMAT
+            return self.rules if series else LADDER_VERSION+"-"+self.weekend_version
         return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
 
     def events(self,series="",*,six=False):
@@ -278,7 +284,7 @@ class Ladder:
                 commands[t]=cmd
             if self.shared:
                 report = weekend.qualify(k,mode,[commands[t] for t in teams],teams,
-                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder))
+                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder),direct=self.direct)
                 grid = [teams[i] for i in report["grid"]]
                 for row in report["entries"]:
                     q[row["driver"]] = dict(finish=None if row["best_ms"] is None else row["best_ms"]/1000,
@@ -296,7 +302,7 @@ class Ladder:
                 if not grid:
                     raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
-                                      None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode)
+                                      None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct)
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
@@ -449,7 +455,8 @@ def audit_grid(event,race,read):
             raise ValueError("排位阶段缺失")
         return read(session["file"]),session["file"]
 
-    expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run)
+    expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run,
+                                direct=race["header"].get("driving")==DIRECT)
     if report!=expected or [names[i] for i in expected["grid"]]!=race["names"]:
         raise ValueError("共享排位发车顺序不符")
     by_team = {c["team"]:c for c in event["cars"]}
@@ -555,9 +562,11 @@ def main():
         sub = actions.add_parser(name,allow_abbrev=False)
         sub.add_argument("--db",type=Path,default=DB)
         versions = sub.add_mutually_exclusive_group()
+        versions.add_argument("--legacy-guided",action="store_true",help="使用旧目标速度和横移协议")
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
+            versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
             versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
         if name=="register":
             sub.add_argument("--team",required=True)
@@ -576,7 +585,8 @@ def main():
         p.error("--six 仅用于六圈天梯，不适用于杯赛")
     if hasattr(a,"count") and a.count<int(a.action!="cup"):
         p.error("invalid count")
-    with closing(Ladder(a.db,classic=a.classic,shared=a.shared)) as league:
+    shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
+    with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":

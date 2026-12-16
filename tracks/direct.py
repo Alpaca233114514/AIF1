@@ -1,0 +1,70 @@
+"""Direct control for local autonomous races. No target-speed or path commands."""
+from grand_prix import GrandPrix
+from game import Game, PHYSICS
+from qualifying import Qualifying
+
+VERSION = "direct-1"
+
+
+class Direct:
+    direct = True
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.physics != PHYSICS or (self.multi and not self.current_pits):
+            raise ValueError("direct driving requires current physics and pit rules")
+
+    def header(self):
+        return dict(super().header(),driving=VERSION)
+
+    def _observe(self,i,*,include_preview):
+        obs = super()._observe(i,include_preview=include_preview)
+        obs["driving"] = VERSION
+        c = obs["car"]
+        c.pop("line_target",None)
+        c.pop("wheel_grip",None)
+        if self.multi:
+            c["tyres"].pop("grip",None)
+            for other in obs["cars"]:
+                other.pop("corridor_left",None)
+            p = c["pit"]
+            for key in ("target_left","guide","blocked","merge"):
+                p.pop(key,None)
+            if "geometry" in p:
+                p["geometry"].pop("entry_left",None)
+                p["geometry"].pop("edge",None)
+        return obs
+
+    def decode(self,i,line):
+        parts = line.split()
+        count = 6 if hasattr(self,"stage") else 5
+        if len(parts)!=count or parts[0]!="D":
+            raise ValueError("expected D pedal steer boost pit [intent]")
+        pedal,steer = map(float,parts[1:3])
+        if not (-1<=pedal<=1 and -.55<=steer<=.55 and parts[3] in ("0","1")
+                and parts[4] in ("0","1","2","3","4")):
+            raise ValueError("invalid pedal, front wheel angle, boost or tyre code")
+        action = dict(pedal=pedal,steer=steer,boost=int(parts[3]),pit=int(parts[4]))
+        if count==6:
+            if parts[5] not in ("0","1","2"):
+                raise ValueError("invalid qualifying intent")
+            action["q"] = int(parts[5])
+        return action
+
+    def step(self,orders):
+        for cmd in orders.values():
+            if cmd and ("pedal" not in cmd or "steer" not in cmd or "v" in cmd or "left" in cmd):
+                raise ValueError("direct control required")
+        return super().step(orders)
+
+
+class DirectSprint(Direct,Game):
+    pass
+
+
+class DirectRace(Direct,GrandPrix):
+    pass
+
+
+class DirectQ(Direct,Qualifying):
+    pass

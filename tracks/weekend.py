@@ -5,6 +5,7 @@ from random import Random
 
 from arena import core
 from game import PLAY_TRACKS, PHYSICS
+from direct import DirectQ, VERSION as DIRECT
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
 
@@ -33,7 +34,7 @@ def collision_drops(stats,entrants,stage,previous):
     return penalties
 
 
-def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None):
+def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False):
     n = len(names)
     draw = list(range(n))
     Random(draw_seed).shuffle(draw)
@@ -48,7 +49,7 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None):
             replay, path = run(stage, entrants, fallback)
             h, result = replay["header"], replay["result"]
             expected = [designs[i] for i in entrants] if designs else None
-            if (h.get("aero_model")!=aero_model or h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
+            if (h.get("driving")!=(DIRECT if direct else None) or h.get("aero_model")!=aero_model or h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
                     or h["qualifying"]["stage"]!=stage or h["qualifying"]["fallback"]!=fallback
                     or h.get("designs")!=expected or replay["names"]!=[names[i] for i in entrants]):
                 raise ValueError("排位阵容、赛道或阶段不符")
@@ -71,18 +72,18 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None):
         penalties = collision_drops(result["stats"],entrants,stage,penalties)
     raw = prior + eliminated
     grid = apply_drops(raw, penalties)
-    return dict(format=FORMAT, seed=draw_seed, draw=draw, sessions=sessions, entries=rows,
+    return dict(format=FORMAT+"-"+DIRECT if direct else FORMAT, seed=draw_seed, draw=draw, sessions=sessions, entries=rows,
                 raw=raw, fastest=raw[0], penalties=penalties, grid=grid, pole=grid[0])
 
 
-def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None):
+def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None, direct=True):
     seed = PLAY_TRACKS.index(track)
 
     def run(stage, entrants, fallback):
-        game = partial(Qualifying, track=track, aero_model=aero_model, stage=stage, fallback=fallback,
+        game = partial(DirectQ if direct else Qualifying, track=track, aero_model=aero_model, stage=stage, fallback=fallback,
                        designs=[designs[i] for i in entrants] if designs else None)
         _, replay = core.run_match(game, [commands[i] for i in entrants],
                                    [names[i] for i in entrants], seed, record="actions")
         return replay, str(save(replay))
 
-    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model)
+    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model, direct=direct)

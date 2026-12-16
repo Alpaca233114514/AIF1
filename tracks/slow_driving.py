@@ -39,6 +39,8 @@ class SlowDriving:
             command = orders.get(i, {})
             speed = car["v"]
             target = command.get("v")
+            if getattr(game,"direct",False) and command:
+                target = 96. if command["pedal"]>.25 else 0.
             if not self.ticks[i] and (speed >= MAX_SPEED or target is None or target >= MAX_SPEED):
                 continue
             if not running(car):

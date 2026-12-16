@@ -223,7 +223,8 @@ class Game:
         c = self.cars[i]
         # 各车按前方限速规划制动。 Preview the lowest speed in each 10 m interval.
         p = self.index(c["s"])
-        limits = self.preview_limits(i,p)
+        direct = getattr(self,"direct",False)
+        limits = None if direct else self.preview_limits(i,p)
         frame = self.public_frame() if self.multi else self.frame()
         cars = frame["cars"]
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
@@ -232,13 +233,13 @@ class Game:
                     **(dict(aero_model=self.aero_model) if self.aero_model else {}),
                     **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
-                    **({} if self.classic else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
-                    **(dict(brake_grip=brake_grip) if self.axles else {}),
-                    dt=DT, car=cars[i], limits=limits, stride=5*self.ds, cars=cars,
+                    **({} if self.classic or direct else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
+                    **(dict(brake_grip=brake_grip) if self.axles and not direct else {}),
+                    dt=DT, car=cars[i], **({} if direct else dict(limits=limits)), stride=5*self.ds, cars=cars,
                     halfWidth=self.rows[p][7], curvature=self.rows[p][8],
                     checkpointCount=len(self.checkpoints),
                     nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=self.gate_limit(gate)) if gate else None,
-                    **(dict(layout=[[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
+                    **(dict(layout=[[r[8],r[7]] for r in self.rows] if direct else [[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
                                     zip(self.rows,self.bounds,self.by_seat[i])])
                        if not self.turn and self.kerbs else {}),
                     preview=self.track_preview(p) if include_preview else None, gates=list(self.gates), rules=self.rules,

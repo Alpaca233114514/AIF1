@@ -161,22 +161,26 @@ class GrandPrix(Game):
                      pit=dict(state=c["lane"],requested=p["request"],wait=p["wait"],
                               entry_distance=(c["completed"]+1)*self.length+self.entry-c["s"],
                               speed_limit=self.cap,transit=self.transit,box=self.boxes[i]))
-        state["traffic_speed"] = 96.
-        if c["lane"]=="TRACK":
-            for other in self.cars:
-                d = (other["s"]-c["s"])%self.length
-                if (0<d<65 and running(other) and other["lane"]=="TRACK"
-                        and abs(other["left"]-c["left"])<(other["width"]+c["width"])*.5):
-                    gap = d-(other["length"]+c["length"])*.5
-                    # 保留反应距离，减小车队的制动波。 Leave reaction space for a braking pack.
-                    target = other["v"]+.6*(gap-1.5-.20*c["v"])
-                    state["traffic_speed"] = min(state["traffic_speed"],max(0.,target))
+        direct = getattr(self,"direct",False)
+        if not direct:
+            state["traffic_speed"] = 96.
+            if c["lane"]=="TRACK":
+                for other in self.cars:
+                    d = (other["s"]-c["s"])%self.length
+                    if (0<d<65 and running(other) and other["lane"]=="TRACK"
+                            and abs(other["left"]-c["left"])<(other["width"]+c["width"])*.5):
+                        gap = d-(other["length"]+c["length"])*.5
+                        # 保留反应距离，减小车队的制动波。 Leave reaction space for a braking pack.
+                        target = other["v"]+.6*(gap-1.5-.20*c["v"])
+                        state["traffic_speed"] = min(state["traffic_speed"],max(0.,target))
         if c["lane"]!="TRACK":
             state["lane_offset"],state["left"] = c["left"],0.
         obs.update(car=state,mode=self.mode,total_laps=self.laps,lap=c["lap"],wear_scale=self.scale,
                    **(dict(pit_side=self.side) if self.sporting else {}),
-                   match_ms=self.match_ms,hot_start=self.carry is not None,brake=(32 if self.classic else obs["brake"])*t.brake)
-        if self.axles:
+                   match_ms=self.match_ms,hot_start=self.carry is not None)
+        if not direct:
+            obs["brake"] = (32 if self.classic else obs["brake"])*t.brake
+        if self.axles and not direct:
             obs["brake_grip"] = t.brake
         if self.sporting:
             state["pit"]["serving"]=p.get("serving",0)

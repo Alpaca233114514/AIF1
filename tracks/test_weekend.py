@@ -196,7 +196,7 @@ class SharedLadderTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             db = Path(tmp)/"test.db"
             with closing(Ladder(db,shared=True)) as league:
-                for t,driver in (("A","attack.py"),("B","pace.py")):
+                for t,driver in (("A","free.py"),("B","free.py")):
                     request(t,"build",PRESETS[0],db=db)
                     league.register(t,ROOT/"drivers"/driver)
                 event = league.run(1)["events"][0]

@@ -52,7 +52,12 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     tyre, suspension = game.rubber[i], game.suspensions[i]
     mass = suspension.mass
     target, offset = command.get("v",0.), command.get("left",c["left"])
-    pedal = command.get("pedal")
+    direct = route is None and getattr(game,"direct",False) and running(c)
+    pedal = command.get("pedal",0.) if direct else command.get("pedal")
+    if direct:
+        # 只用于动力释放与制动标记。 Pedal overrides longitudinal demand below.
+        target = 96. if pedal>0 else 0.
+        wheel = command.get("steer",0.)
     last = c.get("line_target",offset)
     v, left, side = c["v"], c["left"], c["lateral_v"]
     # 滚动起步先匹配车速。 Match the initial ratio for a rolling start.
@@ -144,7 +149,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             offset = goal
         side1,lateral,sf,sr,loss = turn(c,v,side,goal-left,k/ratio,ahead/ratio,front,rear,h,
                                        combined=True,longitudinal=longitudinal,guidance=guidance,
-                                       geometry=suspension.geometry)
+                                       geometry=suspension.geometry,direct_steer=wheel if direct else None)
         force = clamp(longitudinal,-front*sf-rear*sr,rear*sr)
         suspension.drive = force
         if abs(force-longitudinal)>1e-6:
@@ -226,6 +231,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         reasons.add("driver" if route is None else "pit_brake")
     if machine:
         c.update(power_kw=work/dt,derate=derate,temperature=machine.heat(c["v"],c["temperature"],work/dt,dt))
+    if direct:
+        offset = left
     c.update(lateral_v=side,ay=ay,line_target=offset,slip_front=slide_f,slip_rear=slide_r,
              boost=round(c["energy_kj"]/((machine.draw if machine else normal)*dt),5),regen_kw=recovery/dt,
              deployment_kw=electric/dt,overtake=bool(electric and c["attack_ticks"]))
@@ -254,7 +261,10 @@ class PhysicsEngine:
         for i in active:
             c = states[i] = g.cars[i].copy()
             cmd = orders.get(i,{})
-            draft,boost,relief = control(g,i,previous,active,cmd.get("v",0.),cmd.get("boost"),False,c)
+            target = cmd.get("v",0.)
+            if getattr(g,"direct",False):
+                target = 96. if cmd.get("pedal",0.)>0 else 0.
+            draft,boost,relief = control(g,i,previous,active,target,cmd.get("boost"),False,c)
             moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i],relief=relief)
             if getattr(g,"stewards",None):
                 traces[i].setdefault("controller","DRIVER")

@@ -235,6 +235,7 @@ def main():
     formats = parser.add_mutually_exclusive_group()
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
+    parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
     parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
@@ -272,7 +273,12 @@ def main():
         parser.error("--db requires --team")
     if args.aero_trial and ((args.mode != "sprint" and not args.shared) or args.live or args.humans or not (args.car or args.team)):
         parser.error("--aero-trial requires an AI sprint or --shared weekend and --car or --team without --live")
+    direct = not (args.live or args.humans or args.legacy_guided)
+    if direct:
+        from direct import DirectSprint, DirectRace
     drivers = args.players
+    if not drivers and direct:
+        drivers = [ROOT/"drivers"/"free.py"]*2
     if not drivers and args.humans < 2:
         drivers = [ROOT/"drivers"/"vector.py"]
         if not args.humans:
@@ -281,7 +287,7 @@ def main():
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):
         parser.error("driver file missing")
-    sprint = Game
+    sprint = DirectSprint if direct else Game
     try:
         designs = load_grid(args.car, len(drivers)+args.humans)
         if args.team:
@@ -291,7 +297,7 @@ def main():
             # 先验完整阵容，避免部分车手已跑完排位。 Validate all entries before qualifying.
             for design in designs:
                 Machine(design, aero_model=AERO_TRIAL)
-            sprint = partial(Game, aero_model=AERO_TRIAL)
+            sprint = partial(sprint, aero_model=AERO_TRIAL)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.weekend and (args.live or args.humans or not designs):
@@ -313,7 +319,7 @@ def main():
         grid, carry = None, None
         if args.shared:
             from weekend import qualify as shared_qualify
-            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,
                                   aero_model=AERO_TRIAL if args.aero_trial else None)
             order = grid["grid"]
             commands = [commands[i] for i in order]
@@ -328,6 +334,8 @@ def main():
             designs = [designs[i] for i in order]
             carry = [r["carry"] for r in grid]
         race = sprint if args.mode == "sprint" else race_class(args.mode)
+        if direct and args.mode!="sprint":
+            race = partial(DirectRace,mode=args.mode)
         if args.shared and args.aero_trial:
             race = partial(race, aero_model=AERO_TRIAL)
         result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)

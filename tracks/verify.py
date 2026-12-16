@@ -68,14 +68,19 @@ def _verify(doc, expand):
         raise ValueError("invalid human seats")
     recovery = physics in ("grip-2","grip-3",*SPORTING_VERSIONS)
     legacy_limits = "race_limits" not in h
+    direct = "driving" in h
+    if direct:
+        from direct import DirectQ, DirectRace, DirectSprint
+        if humans:
+            raise ValueError("direct control requires bots")
     if "qualifying" in h:
         from qualifying import Qualifying
         q = h["qualifying"]
-        g = Qualifying(*args,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
+        g = (DirectQ if direct else Qualifying)(*args,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
                        aero_model=h.get("aero_model"),
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
     elif "mode" in h:
-        g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
+        g = (DirectRace if direct else GrandPrix)(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       aero_model=h.get("aero_model"),
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_finish_review="finish_review" not in h,
@@ -84,7 +89,7 @@ def _verify(doc, expand):
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
-        g = Game(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
+        g = (DirectSprint if direct else Game)(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
                  legacy_limits=legacy_limits, aero_model=h.get("aero_model"),
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
@@ -122,6 +127,12 @@ def _verify(doc, expand):
                 g.retire(i)
             if a and i in retired and retired[i] <= tick:
                 raise ValueError(f"action after retirement at {turn}")
+            if direct and a:
+                fields = ["pedal","steer","boost","pit"] + (["q"] if "qualifying" in h else [])
+                if not isinstance(a,dict) or set(a)!=set(fields) or any(type(v) not in (int,float) for v in a.values()):
+                    raise ValueError(f"invalid direct action at {turn}")
+                orders[i] = g.decode(i,"D "+" ".join(str(a[key]) for key in fields))
+                continue
             if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal","q"}:
                 raise ValueError(f"invalid action at {turn}")
             if a:
