@@ -77,11 +77,16 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         if game.legacy_guidance:
             trace["controller"] = "LATERAL_GUIDE"
     h = dt/SUBSTEPS
+    step_ms = round(h*1000)
+    has_gears = "gear" in c
+    rows, spacing = game.rows, game.ds
+    count = len(rows)
     for step in range(SUBSTEPS):
         s = c["s"]+dist
-        p = game.index(s)
-        row = game.rows[p]
-        k = row[8]+(s/game.ds%1)*(game.rows[(p+1)%len(game.rows)][8]-row[8])
+        sample = s/spacing
+        p = floor(sample)%count
+        row = rows[p]
+        k = row[8]+(sample%1)*(rows[(p+1)%count][8]-row[8])
         ratio = clamp(1-left*k,.8,1.2)
         bump = game.bumps[p] if machine else 0.
         drag, down = aero(c,machine,v,bump,draft,relief,wake=updated)
@@ -102,8 +107,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             budget = c["energy_kj"]/h
             deployment = min(motor,motor_limit(budget) if updated else budget)
         engine_kw = base_kw
-        if "gear" in c:
-            power,coupling = gearbox.advance(c,v,round(h*1000),pedal<0 if pedal is not None else requested+resist<0)
+        if has_gears:
+            power,coupling = gearbox.advance(c,v,step_ms,pedal<0 if pedal is not None else requested+resist<0)
             engine_kw *= power*coupling
             deployment *= coupling
             if coupling < 1:
@@ -126,9 +131,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             if reserve<longitudinal:
                 reasons.add("grip")
                 longitudinal = reserve
-        look = (s+.105*v)/game.ds
-        j = floor(look)%len(game.rows)
-        ahead = game.rows[j][8]+(look%1)*(game.rows[(j+1)%len(game.rows)][8]-game.rows[j][8])
+        look = (s+.105*v)/spacing
+        j = floor(look)%count
+        ahead = rows[j][8]+(look%1)*(rows[(j+1)%count][8]-rows[j][8])
         goal = last+(offset-last)*(step+1)/SUBSTEPS
         if pitting and game.legacy_guidance:
             goal = offset = steward.guide(i,s)
@@ -146,8 +151,10 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             reasons.add("grip")
         ay += lateral/SUBSTEPS
         lateral_work += abs(lateral)/SUBSTEPS
-        braking_work += max(0.,-force)/SUBSTEPS
-        drive_work += max(0.,force)/SUBSTEPS
+        braking_force = -force if force < 0 else 0.
+        drive_force = force if force > 0 else 0.
+        braking_work += braking_force/SUBSTEPS
+        drive_work += drive_force/SUBSTEPS
         if route is None and abs(left)+.94>row[7] and game.bounds[p]>row[7]-1.1 and abs(left)-.94<row[7]+.94:
             trace["kerb"] = True
         off = route is None and abs(left)>game.bounds[p]+1e-8
@@ -176,15 +183,15 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             route.peak = max(route.peak,v,v1)
         if v1<1e-10:
             v1 = 0.
-        throttle = max(0.,force)/max(.01,thrust)
+        throttle = drive_force/max(.01,thrust)
         gas += throttle
-        pressure += max(0.,-force)/braking
+        pressure += braking_force/braking
         drag_loss += resist
         scrub_loss += scrub
         delivered = deployment*throttle
         output += delivered*h
         used = (battery_draw(delivered) if updated else delivered)*h
-        recovered = min(CAPACITY-c["energy_kj"],h*min(125.,max(0.,-force)*mass*(v+v1)*.00024))
+        recovered = min(CAPACITY-c["energy_kj"],h*min(125.,braking_force*mass*(v+v1)*.00024))
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
         work += kw*throttle*h
         electric += used

@@ -43,10 +43,13 @@ class Tyres:
             brake = min(1.2, forces.braking/32)
             power = min(1.3, forces.drive/16)
         self.distance += ds
+        total_load = sum(loads) if loads is not None else None
+        base_heat = 35+min(1.,speed/22)*31
+        slip_heat = min(.42,.08*ds) if progressive else 1.1
         for i in range(4):
             sliding = slide[i//2] if isinstance(slide,tuple) else slide
             if loads is not None:
-                load = 4*loads[i]/sum(loads)
+                load = 4*loads[i]/total_load
             else:
                 outside = (i%2 == 1) == (curve > 0)
                 load = 1+(.32 if outside else -.32)*min(lateral,1.)
@@ -59,8 +62,7 @@ class Tyres:
             # 滑磨生热取决于滑行距离，重载时接地面积增加，单位面积温升趋缓。
             # Slip heating scales with travel. A loaded contact patch spreads heat over more area.
             heat = stress-.38*max(0.,stress-1.15) if progressive else stress
-            target = 35+min(1.,speed/22)*31+35*(heat-.48)+.16*speed
-            slip_heat = min(.42,.08*ds) if progressive else 1.1
+            target = base_heat+35*(heat-.48)+.16*speed
             self.skin[i] += (target-self.skin[i])*.1/self.tau + slip_heat*sliding*load
             self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
             hot = max(0., self.skin[i]-self.opt-14)

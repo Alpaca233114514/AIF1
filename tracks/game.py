@@ -204,12 +204,18 @@ class Game:
         p=int(u)
         return self.bounds[p]+(u-p)*(self.bounds[(p+1)%len(self.rows)]-self.bounds[p])
 
+    def track_preview(self, p):
+        rows = self.rows
+        return [[r[8], r[7], r[5]] for r in (rows[(p+j) % len(rows)] for j in range(0,155,5))]
+
     def observe(self, i):
+        return self._observe(i, include_preview=True)
+
+    def _observe(self, i, *, include_preview):
         c = self.cars[i]
         # 各车按前方限速规划制动。 Preview the lowest speed in each 10 m interval.
         p = self.index(c["s"])
         limits = self.preview_limits(i,p)
-        ahead = [self.rows[(p+j) % len(self.rows)] for j in range(0, 155, 5)]
         frame = self.public_frame() if self.multi else self.frame()
         cars = frame["cars"]
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
@@ -226,7 +232,7 @@ class Game:
                     **(dict(layout=[[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
                                     zip(self.rows,self.bounds,self.by_seat[i])])
                        if not self.turn and self.kerbs else {}),
-                    preview=[[r[8], r[7], r[5]] for r in ahead], gates=list(self.gates), rules=self.rules,
+                    preview=self.track_preview(p) if include_preview else None, gates=list(self.gates), rules=self.rules,
                     step_ms=budget.STEP_MS, first_ms=budget.FIRST_MS, match_ms=budget.MATCH_MS)
 
     def speed_limit(self, i, span):

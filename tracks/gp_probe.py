@@ -9,6 +9,7 @@ from functools import partial
 from arena import core
 from grand_prix import GrandPrix
 from game import IDS, ROOT
+from ladder_rules import GRID, LADDER_GRID
 from verify import verify
 from workshop import PRESETS
 
@@ -18,9 +19,24 @@ def showcase_grid():
     return names, [name.lower()+".py" for name in names], [PRESETS[0]]*len(names)
 
 
+def probe_grid(size):
+    if not 2 <= size <= LADDER_GRID:
+        raise ValueError("unsupported probe grid size")
+    if size <= GRID:
+        names = ["Attack","Pace","Starter","Reserve","Rush","Smooth","Rookie","Save"][:size]
+        drivers = (["attack.py","pace.py","starter.cpp","reserve.py"]*2)[:size]
+        return names, drivers, [PRESETS[i%3] for i in range(size)]
+    # 大车阵对照固定车型与车手轮换。 Keep the same spec and driver rotation in large-grid comparisons.
+    pool = ("attack","vector","pace","reserve","cruise")
+    roster = [pool[i%len(pool)] for i in range(size)]
+    return ([f"{name}-{i+1}" for i,name in enumerate(roster)],
+            [name+".py" for name in roster], [PRESETS[0]]*size)
+
+
 def run_circuit(track, *, mode, designs, commands, names, path):
     game = partial(GrandPrix,mode=mode,designs=designs)
-    result,replay = core.run_match(game,commands,names,IDS.index(track))
+    record = "actions" if len(names)>GRID else True
+    result,replay = core.run_match(game,commands,names,IDS.index(track),record=record)
     ticks = verify(replay)
     target = path/(track+".json.gz")
     with gzip.open(target,"xt",encoding="utf-8",compresslevel=2) as f:
@@ -40,12 +56,7 @@ def run_circuit(track, *, mode, designs, commands, names, path):
 
 def run(folder, modes, tracks, size=4, *, showcase=False, workers=1):
     folder.mkdir(parents=True,exist_ok=False)
-    if showcase:
-        names, drivers, designs = showcase_grid()
-    else:
-        names = ["Attack","Pace","Starter","Reserve","Rush","Smooth","Rookie","Save"][:size]
-        drivers = (["attack.py","pace.py","starter.cpp","reserve.py"]*2)[:size]
-        designs = [PRESETS[i%3] for i in range(size)]
+    names, drivers, designs = showcase_grid() if showcase else probe_grid(size)
     commands = [core.command_for(ROOT/"drivers"/d,folder/"build") for d in drivers]
     report = []
     for mode in modes:
@@ -67,6 +78,6 @@ if __name__=="__main__":
     p.add_argument("folder",type=Path)
     p.add_argument("--mode",choices=["short","gp","both"],default="short")
     p.add_argument("--track",choices=IDS)
-    p.add_argument("--cars",choices=range(2,9),type=int,default=4)
+    p.add_argument("--cars",choices=range(2,LADDER_GRID+1),type=int,default=4)
     a = p.parse_args()
     run(a.folder,["short","gp"] if a.mode=="both" else [a.mode],[a.track] if a.track else IDS,a.cars)

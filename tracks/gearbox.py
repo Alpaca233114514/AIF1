@@ -45,19 +45,22 @@ def advance(car, speed, milliseconds, braking=False):
             car.update(gear=gear, shift_ms=SHIFT_MS if smooth else 100, hold_ms=200)
 
     # 低速离合滑摩，接合后按转速限制功率。 Clutch slips at launch, then power follows RPM.
-    fraction = speed/SPEEDS[gear-1]
     coupling = 1.
     if smooth:
-        remaining = max(0.,car["shift_ms"]-.5*milliseconds)
+        remaining = max(0.,car["shift_ms"]-.5*milliseconds) if car["shift_ms"] else 0.
         fraction = shaft_rpm(car,speed,remaining)/SHIFT_RPM
         # 子步中点采样，先卸载再逐渐接合。 Sample clutch unloading and re-engagement at mid-step.
         if remaining:
             phase = (SHIFT_MS-remaining)/SHIFT_MS
             t = min(phase/.35,(1-phase)/.65)
             coupling = 1-.8*t*t*(3-2*t)
-    elif car["shift_ms"]:
-        coupling = .30
+    else:
+        fraction = speed/SPEEDS[gear-1]
+        if car["shift_ms"]:
+            coupling = .30
     power = min(1., .72+.32*fraction, max(0., 1.-5*max(0., fraction-1.)))
-    car["shift_ms"] = max(0, car["shift_ms"]-milliseconds)
-    car["hold_ms"] = max(0, car["hold_ms"]-milliseconds)
+    if car["shift_ms"]:
+        car["shift_ms"] = max(0, car["shift_ms"]-milliseconds)
+    if car["hold_ms"]:
+        car["hold_ms"] = max(0, car["hold_ms"]-milliseconds)
     return power, coupling

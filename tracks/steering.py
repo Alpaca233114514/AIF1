@@ -19,7 +19,9 @@ LONGITUDINAL_WEIGHT = .35  # 循迹辅助优先转向。 Guided steering retains
 
 
 def clamp(x, lo, hi):
-    return max(lo, min(hi, x))
+    # 保持与 max(lo, min(hi, x)) 相同的相等边界。 Match the original tie order, including signed zero.
+    bounded = x if x < hi else hi
+    return bounded if bounded > lo else lo
 
 
 def reset_turn(c):

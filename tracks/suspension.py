@@ -67,11 +67,16 @@ class Suspension:
 def road_height(game,s,left,geometry=STANDARD):
     # 前后轮沿各自里程采样路肩。 Sample the kerb separately under each contact patch.
     heights = []
+    wheels = (left+TRACK*.5,left-TRACK*.5)
+    outside = max(abs(wheels[0]),abs(wheels[1]))
     for axle in (s+geometry.a,s-geometry.b):
         p = game.index(axle)
         edge = game.rows[p][7]
+        if outside <= edge:
+            heights.extend((0.,0.))
+            continue
         width = game.bounds[p]-edge+1.1
-        for x in (left+TRACK*.5,left-TRACK*.5):
+        for x in wheels:
             t = (abs(x)-edge)/width if width>.01 else 0.
             heights.append(.024*t*(1-t) if 0<t<1 else 0.)
     return heights

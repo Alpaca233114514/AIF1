@@ -39,13 +39,13 @@ class Contacts:
             after=cars[j]
             gap=self.gap(lead,old)
             length=(old["length"]+lead["length"])*.5
-            width=(old["width"]+lead["width"])*.5
             if gap<length-EPS or gap>length+ds:
                 continue
             advance=after["s"]-lead["s"]
             room=max(0.,gap-length+advance)
             if ds<=room+EPS:
                 continue
+            width=(old["width"]+lead["width"])*.5
             start=old["left"]-lead["left"]
             end=left-after["left"]
             # 在纵向车身首次重叠时检查横向间隙。 A completed pull-out before overlap is legal.

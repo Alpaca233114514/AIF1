@@ -10,6 +10,12 @@ from drivers.pace import race_line, RacingLine
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_clamp_keeps_numeric_boundaries(self):
+        from dynamics import clamp
+        for value in (-2., -0., 0, .25, 1., 2., float("nan")):
+            for lo,hi in ((0.,1.),(-1.,0.),(0.,0.),(1.,-1.)):
+                self.assertEqual(repr(clamp(value,lo,hi)),repr(max(lo,min(hi,value))))
+
     def test_rejected_tick_does_not_change_steering_or_brake_history(self):
         live = Live([], ["P1", "P2"], 2, 0, mode="short")
         clean = Live([], ["P1", "P2"], 2, 0, mode="short")

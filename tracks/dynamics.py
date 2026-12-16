@@ -1,15 +1,11 @@
 """Guided racing dynamics in track coordinates. SI, kW and kJ."""
 from math import atan, hypot, sqrt
 from race_control import VSC_SPEED
-from steering import WHEELBASE, reset_turn
+from steering import WHEELBASE, clamp, reset_turn
 from suspension import Suspension
 
 CAPACITY = 800.
 SUBSTEPS = 4
-
-
-def clamp(x, lo, hi):
-    return max(lo, min(hi, x))
 
 
 def setup(game):

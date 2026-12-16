@@ -95,6 +95,7 @@ class GrandPrix(Game):
         self.sample_stride = 1
         self.winner = None
         self.cached = None
+        self.encoded_preview = {}
         # 预计算左右弯最低弯速，在线只应用当前抓地力。 Cache each side's minimum before grip.
         self.windows = []
         count = len(self.rows)
@@ -147,8 +148,8 @@ class GrandPrix(Game):
                     car["penalties"] = [t["type"] for t in self.stewards.pending(i)]
         return self.cached
 
-    def observe(self,i):
-        obs = super().observe(i)
+    def _observe(self, i, *, include_preview):
+        obs = super()._observe(i, include_preview=include_preview)
         c,p,t = self.cars[i],self.pits[i],self.rubber[i]
         gate = obs["nextCheckpoint"]
         if gate:
@@ -183,11 +184,16 @@ class GrandPrix(Game):
 
     def encode(self,i):
         # 每步共享车阵只编码一次，保持字段顺序。 Encode the shared grid once per tick in wire order.
-        obs = self.observe(i)
+        obs = self._observe(i, include_preview=False)
         if self.encoded_cars is None:
             self.encoded_cars = json.dumps(obs["cars"],separators=(",",":"))
+        # 只缓存固定赛道采样，轮胎和限速仍逐车逐步计算。 Cache track geometry only, never grip or limits.
+        p = self.index(self.cars[i]["s"])
+        if p not in self.encoded_preview:
+            self.encoded_preview[p] = '"preview":'+json.dumps(self.track_preview(p),separators=(",",":"))
         obs["cars"] = None
         wire = json.dumps(obs,separators=(",",":"))
+        wire = wire.replace('"preview":null',self.encoded_preview[p],1)
         return wire.replace('"cars":null','"cars":'+self.encoded_cars,1)+"\n"
 
     def speed_limit(self,i,span):
