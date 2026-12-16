@@ -527,9 +527,31 @@
       }
       .rk-webgl,.rk-webgl canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
       .rk-webgl canvas{touch-action:none}
+      .rk-webgl canvas.fm-mini{inset:46px 12px auto auto;width:min(21%,32vh);height:auto;pointer-events:none;
+        filter:drop-shadow(0 1px 3px #141921)}
+      .rk-stage[data-mode="3d"]:has(.fm-mini)>svg,.rk-stage[data-mode="3d"]:has(.fm-strategy) .rk-lap{display:none}
+      .fm-strategy{position:absolute;top:48px;left:12px;pointer-events:none;overflow:hidden;max-width:25%;
+        background:#101925da;color:#fff;border-radius:10px;text-align:right;font:600 clamp(11px,1.15cqw,15px)/1.45 system-ui}
+      .fm-strategy .metric{display:flex;align-items:center;gap:6px;background:#121925;padding:7px 11px}
+      .fm-strategy .metric small{font:800 10px Arial;color:#f3efe6;letter-spacing:.08em}
+      .fm-strategy #startSlot{display:flex;gap:5px;align-items:center;padding-right:9px;border-right:1px solid #ffffff38;margin-right:auto}
+      .fm-strategy #startGrid{font:italic 800 18px Arial;color:#ffbb90}
+      .fm-strategy #lap{font:italic 900 24px Arial}
+      .fm-strategy #laps{color:#cec8bb;font:italic 700 15px Arial}
+      .fm-strategy #laptime{font:italic 800 26px Arial;padding:5px 12px 0}
+      .fm-strategy #compound,.fm-strategy #sprintState{padding:3px 12px}
+      .fm-strategy #pitinfo{padding:0 12px 8px;white-space:pre-line;color:#d5def1;font-weight:500}
+      @container(max-width:820px){
+        .fm-strategy{top:42px;max-width:34%;transform:scale(.82);transform-origin:top left}
+        .rk-stage:has(.fm-strategy) .wr-flash{top:63%;font-size:11px;padding:4px 7px}
+      }
+      @container(max-width:560px){
+        .fm-strategy{display:none}
+        .rk-stage[data-mode="3d"]:has(.fm-strategy) .rk-lap{display:inline}
+      }
       .rk-webgl .fm-gauge{display:none;position:absolute;right:16px;bottom:55px;--dial:clamp(150px,min(20cqw,29vh),280px)}
       @media(min-height:570px){
-        @container (min-width:720px){
+        @container (min-width:570px){
           .rk-webgl:is([data-camera="chase"],[data-camera="orbit"]) .fm-gauge{display:block}
           .rk-stage[data-mode="3d"]:has(.rk-webgl:is([data-camera="chase"],[data-camera="orbit"]) .fm-gauge)
             .rk-dash :is(.rk-kmh,.rk-kmh+span,.rk-charge){display:none}

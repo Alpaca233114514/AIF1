@@ -1,4 +1,4 @@
-import {clock,speedometer,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
+import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
@@ -9,6 +9,7 @@ import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
 
 const $=s=>document.querySelector(s)
+const speedometer=initViewerHUD(),updateStrategy=mountStrategy($('#strategy'))
 const V=T.Vector3,up=new V(0,1,0)
 const web=new T.WebGLRenderer({antialias:true,alpha:true})
 web.setPixelRatio(Math.min(2,devicePixelRatio))
@@ -56,8 +57,7 @@ const fleet=await Promise.all(skin.map(async name=>{
 let circuit,track,replay,mode='map',playing=false,now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
-const orders=[0,0],compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff'}
-const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎'}
+const orders=[0,0]
 const corners=['FL','FR','RL','RR'].map(name=>{
   const cell=document.createElement('div')
   cell.innerHTML=name+'<strong></strong><span></span><i></i>'
@@ -175,9 +175,6 @@ scene.add(group)
 const map=$('#map'),ctx=map.getContext('2d'),mini=document.createElement('canvas')
 mini.width=map.width;mini.height=map.height
 let toMap,carColors,grid
-function section(t,s){
-  return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
-}
 async function load(id){
   const [data,glb]=await Promise.all([unpack(id+'.json'),unpack(id)])
   const t=JSON.parse(new TextDecoder().decode(data))
@@ -209,16 +206,7 @@ async function load(id){
   return {root,model,ribbon,t,box,downloads}
 }
 function updateMap(){
-  const c=mini.getContext('2d'),center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
-  const scale=Math.min(385/size.x,247/size.z)
-  toMap=v=>[220+(v.x-center.x)*scale,150+(v.z-center.z)*scale]
-  c.clearRect(0,0,440,300)
-  c.lineWidth=7;c.lineJoin='round';c.lineCap='round'
-  for(let i=0;i<3;i++){
-    c.beginPath()
-    for(const r of track.samples)if(section(track,r[0])===i)c.lineTo(...toMap(new V(r[1],r[2],r[3])))
-    c.strokeStyle='#fff';c.stroke()
-  }
+  toMap=drawTrackMap(mini,track,circuit.box)
 }
 function setPlay(on){
   if(on)padWarning=''
@@ -366,9 +354,6 @@ function recordStints(frame){
 }
 function showStrategy(c,focus,turn){
   const t=c.tyres,shade=compoundColor[c.compound]
-  $('#laptime').textContent=clock(c.finish?c.last_lap:Math.max(0,now-c.lap_start))
-  $('#compound').textContent=tyreName[c.compound]+' · '+c.age+' 圈'
-  $('#compound').style.color=shade
   corners.forEach((cell,i)=>{
     const pct=Math.round(100*t.life[i])+'%'
     cell.children[0].textContent=pct
@@ -384,8 +369,7 @@ function showStrategy(c,focus,turn){
     el.style.setProperty('--compound',compoundColor[s.compound])
     return el
   }))
-  const state=pitStatus(c)||(c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上')
-  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state)+(['APPROACH','CLEARED','COMMITTED'].includes(c.pit.phase)?' · '+Math.round(replay.header.pit_lane.limit*3.6)+' km/h':'')+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+
 }
 function flags(idx,focus){
   const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
@@ -440,8 +424,8 @@ function render(take){
   const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
   const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
   const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,
-    grid,laps:replay.header.laps,vsc:replay.frames[idx].control?.vsc})
+  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor})
+  updateStrategy(a[focus],grid[focus],replay.header.laps,now,replay.header.pit_lane?.limit,gp,atEnd,replay.frames[idx].control?.vsc)
   if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
   const views=[]
   let nextGate

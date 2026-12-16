@@ -105,10 +105,11 @@ class ArenaExportTests(unittest.TestCase):
         design = json.loads(Path(__file__).with_name("designs").joinpath("apex.json").read_text("utf8"))
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11",
                                designs=[dict(design, secret="private", cooling=dict(design["cooling"], secret="private"))],
-                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, secret="private")),
+                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, limit=20, secret="private")),
                    names=[self.name],
                    frames=[dict(turn=i, cars=[dict(s=i*6, stops=i, left=1.2, steer=.02, v=60,
-                                                  ghost=bool(i), lane="IN", secret="private")]) for i in range(2)],
+                                                  ghost=bool(i), lane="IN", pit=dict(wait=23, serving=5, request=2,
+                                                  denial=None, secret="private"), secret="private")]) for i in range(2)],
                    result=dict(self.result, bots=[dict(avg_ms=.2, p99_ms=.5, max_ms=2,
                                                       faults=["private"], stderr="private")]))
         with tempfile.TemporaryDirectory() as folder:
@@ -123,9 +124,11 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual(race["designs"], [design])
             self.assertEqual(data["layouts"]["shanghai"]["id"], "shanghai")
             self.assertEqual(race["pitLane"]["boxes"], [-5])
+            self.assertEqual(race["pitLane"]["limit"], 20)
             self.assertEqual(race["track"], "shanghai")
             self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
-                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1))
+                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1,
+                                  pit_wait=23, pit_serving=5, pit_request=2, pit_denial=None))
 
     def test_late_ghost_and_single_contact_verdict(self):
         names=["A","B"]

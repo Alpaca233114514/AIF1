@@ -147,6 +147,8 @@ def project(replay, track, names, layouts):
     pose_keys = [key for key in POSE if key in available]
     if header.get("pit_lane",{}).get("geometry",{}).get("ribbon"):
         pose_keys.append("pit_phase")
+    if "pit" in available:
+        pose_keys.extend(("pit_request", "pit_wait", "pit_serving", "pit_denial"))
     poses = []
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
@@ -171,7 +173,7 @@ def project(replay, track, names, layouts):
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
-                       for v in (car.get("pit",{}).get("phase") if k=="pit_phase" else car.get(k) for k in pose_keys)] for car in cars])
+                       for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)] for car in cars])
         first = max(range(len(cars)), key=lambda i: cars[i]["s"])
         if previous is not None:
             if first != leader and previous[leader].get("finish") is None:
@@ -236,7 +238,7 @@ def project(replay, track, names, layouts):
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
-        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry"])
+        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry", "limit"])
     if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 18)}:
         from constructor import FIELDS
         output["designs"] = [
