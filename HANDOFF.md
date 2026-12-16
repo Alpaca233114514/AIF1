@@ -1,0 +1,48 @@
+# AIF1 赛制实验交接
+
+2026-12-16 · 分支 `codex/review-30-31` · 最近实验提交 `4d16992`
+
+**接手先读 [分站结果](tracks/REGULATION-RESULTS.md) 和 [复测方法](tracks/REGULATION-LAB.md)。** 当前任务是用固定车手检验排位和正赛的选择空间。天梯保持一次共享 Q 和 12 圈正赛。车手只负责测试，造车系统与性能优化由其他人负责。尚未选出适合上线的赛制。
+
+## 结论和反例
+
+- **底板上限值得优先处理。** 固定前后翼角和其他参数，比较 100% 与 115% 底板负荷。两边有有效圈的单车 Q 中，115% 在 30/31 组更快。短通道单车正赛中，一停与两停各 32/32 组更快，剔除涉及罚时或轮胎寿命归零的组后仍为 30/30 和 29/29。上海最低翼角的 100% 组没有有效排位圈。这些结果只覆盖 Astra 和已测离散值，不能推断整个参数空间的最优解。
+- **两停获胜不足以证明策略有效。** 原规则、上轮候选、340 米短通道、短通道低磨损版在同一张发车表的八站两停胜场分别为 0、0、2、3。后两组的五个两停冠军均从杆位出发。巴塞罗那、铃鹿、斯帕分别在两档规则下固定另 21 辆车的计划，只让杆位车改跑中硬或硬中。六组中较快的一停都比原两停快 0.98–7.18 秒。斯帕低磨损组的两套一停都受罚。
+- **保留负面结果。** 340 米短通道增加了接触和部分处罚，同时改变了入站点、维修位和合流位置。高负荷配 68 N/mm 弹簧仍在两停 32/32 组更快。不要据此强制搭配或直接改正式赛制。
+
+## 复现入口
+
+从仓库根目录运行。验证环境为 Windows PowerShell 和 Python 3.13。先做下列检查，无需车库素材、Go 可执行文件或线上服务。
+
+```powershell
+git branch --show-current
+Push-Location tracks
+try {
+    python -X utf8 -m unittest test_regulation_lab test_traffic_lab test_short_lab test_strategy_diagnosis
+    $sample = Join-Path $env:TEMP ("aif1-q-" + [guid]::NewGuid() + ".jsonl")
+    python -X utf8 regulation_lab.py qsolo $sample --workers 4
+    (Get-Content -LiteralPath $sample).Count
+} finally {
+    Pop-Location
+}
+```
+
+期望 18 项测试通过，单车排位输出 40 条记录。并行任务的输出顺序不固定，按赛道和调校配对比较。交接时已在仅含 Git 跟踪源码和赛道数据的副本上完成这两步，40 条成绩与原记录逐条一致。
+
+完整重跑使用 [REGULATION-LAB.md 的复测命令](tracks/REGULATION-LAB.md#复测)，从创建 `trial` 目录开始。最后用 `python tracks/regulation_report.py trial trial.md` 重建报告。输出文件只允许新建，重复运行请用新的空目录。分支包含报告、调校值、生成脚本和测试。本机 `tracks/runs/`、原始 JSONL、压缩包、回放和构建产物不随分支发布。旧实验文档里的 `results` 指各自复测包解压后的数据目录。
+
+## 代码地图
+
+| 范围 | 入口 | 注意事项 |
+|---|---|---|
+| 合测基线 | [WEEKEND-TRIAL](tracks/WEEKEND-TRIAL.md) · [WEEKEND](tracks/WEEKEND.md) | 本分支整合 #30 的 `68e540b`、#31 的 `2ccbfaf` 和周末赛制 `57058ff`，不代表两条 PR 当前最新状态。 |
+| 自主驾驶 | [DIRECT](tracks/DIRECT.md) · [direct.py](tracks/direct.py) | 本地 AI 命令行支持直接控制。本次使用 `direct-1`、Grip-17 和 `wing-inlet-1`。线上 Arena、直播、人类驾驶的状态另行核实。 |
+| 车阵测试 | [traffic_lab.py](tracks/traffic_lab.py) · [TRAFFIC-LAB](tracks/TRAFFIC-LAB.md) | 最新赛制比较固定 `PackPilot`，保留五类驾驶风格和原节奏。早期的动态进站与旧车手实验另见 [SHORT-LAB](tracks/SHORT-LAB.md) 和 [PIT-PASS](tracks/PIT-PASS.md)。 |
+| 赛制与调校 | [regulation_lab.py](tracks/regulation_lab.py) · [short_lab.py](tracks/short_lab.py) | `SETUPS`、`WING_GRID`、`SUPPORT` 和 `RULES` 为试验输入。仅使用现有免费调校项。排位保持原布局，正赛通过 `CompactRace` 选择试验通道。 |
+| 验证 | [regulation_report.py](tracks/regulation_report.py) · [test_regulation_lab.py](tracks/test_regulation_lab.py) | 核对发车表、调校、计划、圈速和积分。批量测试运行在进程内，未验证线上时限。试验通道未接入正式回放版本。 |
+
+## 下一轮建议
+
+1. 与造车负责人对齐底板负荷、阻力、轮胎工作量的候选数据。保持 Bot 与硬件不变，补测 100% 和 115% 之间的档位及其他车型。同翼角比较 Q、一停、两停，并列出无有效圈、胎尽和受罚样本。
+2. 让赛制方案先通过同发车位单车换策。把第二停前后的时间差、剩余圈数和追回速度拆开记录。优先补测非杆位车，保留其他 21 辆车的计划。不同轮胎计划改变车流，重复使用同一张表的实验不能当成独立样本。
+3. 有稳定优势环境后再跑跨站调校轮换和新的共享排位。若准备接入正式模式，同步核查布局、回放复算、版本与缓存、天梯审计和协议。按 [AGENTS.md](AGENTS.md) 的项目约定先核对官方规则，走独立 PR 和 CI。
