@@ -3,7 +3,7 @@ from math import floor
 import legacy_physics
 import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
-from arena import budget
+from arena import budget, recording
 from game import Game, DT, MARGIN, PHYSICS, PIT_VERSIONS
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
@@ -30,12 +30,14 @@ class GrandPrix(Game):
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
-                 legacy_guidance=False,legacy_pits=False):
+                 legacy_guidance=False,legacy_pits=False,legacy_finish_review=False):
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
                          penalties=penalties,recovery=recovery,physics=physics)
         if mode not in ("short","gp"):
             raise ValueError("unknown race mode")
         self.mode = mode
+        self.replay_stride = recording.COMPACT if mode=="gp" else recording.FULL
+        self.finish_review = self.physics == "grip-17" and not legacy_finish_review
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
         if self.physics not in PIT_VERSIONS and self.rules==VERSION:
@@ -109,7 +111,8 @@ class GrandPrix(Game):
                      lane="TRACK",compound="MEDIUM",age=0,wear=0.,used=[],classified=False)
 
     def header(self):
-        return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
+        return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
+                    **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
                                   **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
@@ -397,20 +400,26 @@ class GrandPrix(Game):
             if c["compound"] not in c["used"]:
                 c["used"] = c["used"]+[c["compound"]]
 
+    def can_trigger_finish(self,c,when,leader_laps):
+        return c["completed"] >= self.laps or (
+            self.mode == "gp" and when-c["last_lap"] >= 7200 and c["completed"] == leader_laps)
+
     def complete_tick(self,previous,yellow,traces=None):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]
         for i in sorted(queue,key=lambda i:self.cars[i]["s"]-self.pits[i]["line"],reverse=True):
             self.pit_step(i,not self.sporting and (yellow or self.control.yellow),traces[i] if traces else None)
         leader_laps = max((o["completed"] for o in self.cars if running(o)),default=0)
+        provisional = []
+        first_flag = self.finish_review and self.winner is None
+        deadline = self.max_ticks
         for when,i in sorted(self.crossings):
             c = self.cars[i]
             if self.stewards:
                 self.stewards.crossing(i)
-            if self.control.penalties is not None and c["flag"] == "BLACK":
+            if (self.finish_review or self.control.penalties is not None) and c["flag"] == "BLACK":
                 continue
-            if self.winner is None and (c["completed"]>=self.laps or
-                    (self.mode=="gp" and when-c["last_lap"]>=7200 and
-                     c["completed"]==leader_laps)):
+            contender = self.can_trigger_finish(c,when,leader_laps)
+            if self.winner is None and contender:
                 if len(c["used"])<2:
                     c.update(flag="BLACK",reason="tyre_rule")
                     if not self.current_physics:
@@ -420,6 +429,8 @@ class GrandPrix(Game):
                 self.winner = c["completed"]
                 self.max_ticks = min(self.max_ticks,self.turn+2500)
             if self.winner is not None:
+                if first_flag:
+                    provisional.append((i,contender,c["flag"],c["reason"]))
                 if not self.current_physics:
                     c.update(v=0.,s=c["completed"]*self.length)
                 self.control.incidents.pop(i,None)
@@ -438,9 +449,37 @@ class GrandPrix(Game):
                 if c["lane"]=="TRACK" and "finish_at" in p and running(c):
                     c.update(finish=p.pop("finish_at"),flag="CHEQUERED")
         if self.winner is not None:
-            for c in self.cars:
-                c["classified"] = (c["flag"]!="BLACK" and len(c["used"])>=2
-                                   and c["completed"]>=floor(.9*self.winner))
+            self.classify()
+        if provisional:
+            return deadline, provisional
+
+    def classify(self):
+        for c in self.cars:
+            c["classified"] = (self.winner is not None and c["flag"]!="BLACK" and len(c["used"])>=2
+                               and c["completed"]>=floor(.9*self.winner))
+
+    def confirm_finish(self,deadline,crossings):
+        # 还位判责需要暂定冲线时间。 Only a valid leader can end the race after contact review.
+        if self.cars[crossings[0][0]]["flag"] != "BLACK":
+            return
+        self.winner = None
+        for i,contender,flag,reason in crossings:
+            c = self.cars[i]
+            if contender:
+                if c["flag"] != "BLACK":
+                    self.winner = c["completed"]
+                    break
+                continue
+            if c["flag"] == "BLACK" and c["reason"] != "tyre_rule":
+                continue
+            # 套圈车早于有效领跑者过线，继续下一圈。 Resume lapped cars ahead of the valid flag.
+            if c["reason"] == "tyre_rule":
+                c["reason"] = reason
+            c.update(flag=flag,finish=None,lap=c["completed"]+1,passed=0,splits=[])
+            self.pits[i].pop("finish_at",None)
+        if self.winner is None:
+            self.max_ticks = deadline
+        self.classify()
 
     def _score(self,c):
         if c["flag"]=="BLACK":

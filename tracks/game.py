@@ -6,7 +6,7 @@ import legacy_physics
 from physics import PhysicsEngine
 import re
 from pathlib import Path
-from arena import budget
+from arena import budget, recording
 from constructor import Machine
 from race_control import RaceControl, running, adjusted_time, SPRINT, CONSTRUCTOR
 from sporting import SportingControl
@@ -55,6 +55,7 @@ class Game:
 
     legacy_circuits = FIRST_SEASON
     multi = False
+    finish_review = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
                  classic=False, penalties=True, recovery=True, physics=PHYSICS):
@@ -335,7 +336,7 @@ class Game:
         if self.done and self.multi and self.current_pits:
             self.stewards.settle_classified()
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
-        skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
+        skip = self.multi and not recording.sample_turn(self.turn, self.done, self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()
         if self.record_telemetry and not skip:
             for old,c,trace in zip(previous,self.cars,traces):

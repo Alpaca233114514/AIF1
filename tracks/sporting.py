@@ -199,6 +199,8 @@ class SportingControl(RaceControl):
         g=self.game
         for i in self.active:
             c,old=g.cars[i],self.previous[i]
+            if g.finish_review and c["flag"] == "BLACK":
+                continue
             if c.get("lane","TRACK")!="TRACK":
                 if getattr(g,"stewards",None):
                     g.stewards.pass_zone(i,None,[])
@@ -253,6 +255,8 @@ class SportingControl(RaceControl):
                             self.warn(i,c,"track_limits")
             else:
                 self.off_track.discard(i)
+            if g.finish_review and c["flag"] == "BLACK":
+                continue
             if c["finish"] is not None:
                 c["flag"]="CHEQUERED"
                 continue

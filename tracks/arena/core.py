@@ -28,9 +28,10 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import budget
+    from . import budget, recording
 else:
     import budget
+    import recording
 
 CXX_FLAGS = ["-std=c++17", "-O2", "-ftemplate-depth=128", "-fconstexpr-depth=128",
              "-Werror=return-type"]
@@ -321,17 +322,17 @@ def replay_result(result):
 
 
 def run_match(game_cls, commands, names, seed, record=True):
+    if len(names) != len(commands):
+        raise ValueError("one driver name per command required")
     game = game_cls(len(commands), seed)
-    frames = [game.frame()] if record and hasattr(game, "frame") else []
+    multi = getattr(game, "multi", False)
+    recorder = recording.Recorder(game, names, actions_only=multi and record=="actions") if record else None
+    if multi:
+        game.sample_stride = recorder.stride if recorder else recording.ACTIONS_ONLY
     bots = []
     start = time.perf_counter()
     limits = budget.policy(mode=getattr(game,"mode",None))
     deadline = start + limits["match_wall_ms"] / 1000
-    compact = getattr(game,"multi",False) and record
-    stride = 0 if record=="actions" else 10 if getattr(game,"mode",None)=="gp" else 1
-    if getattr(game,"multi",False):
-        game.sample_stride = stride if record else 0
-    actions = []
     try:
         for cmd, name in zip(commands, names):
             bots.append(Bot(cmd, name,limits["match_ms"]))
@@ -339,13 +340,8 @@ def run_match(game_cls, commands, names, seed, record=True):
             frame = play_turn(game, bots, {}, match_deadline=deadline)
             if frame is None:
                 break
-            if compact:
-                if stride!=1:
-                    actions.append(frame["actions"])
-                if game.done or (stride and game.turn%stride==0):
-                    frames.append(frame)
-            elif record:
-                frames.append(frame)
+            if recorder:
+                recorder.append(frame, game.turn, game.done)
         elapsed = time.perf_counter() - start
     finally:
         for bot in bots:
@@ -353,12 +349,10 @@ def run_match(game_cls, commands, names, seed, record=True):
     result = game.result()
     result.update(seed=seed, names=list(names), bots=[b.report() for b in bots],
                   limits=limits, wall_ms=round(elapsed*1000, 3), match_wall_exceeded=not game.done)
-    if not record:
+    if not recorder:
         return result, None
-    replay = {"header": game.header(), "names": list(names), "result": replay_result(result), "frames": frames}
-    if compact and stride!=1:
-        replay.update(actions=actions,stride=stride)
-    return result, replay
+    recorder.doc["result"] = replay_result(result)
+    return result, recorder.doc
 
 
 def save_replay(replay, path, viewer=None):

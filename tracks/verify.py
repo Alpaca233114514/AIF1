@@ -1,17 +1,63 @@
 """Replay a local race from recorded actions, without launching player code."""
 import gzip
 import json
+import math
 import sys
+import zlib
 from pathlib import Path
+from arena import recording
 
 from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS
 from grand_prix import GrandPrix
 from race_control import SPRINT, CONSTRUCTOR
 
 
+def driver_events(result, names, humans):
+    faults, retired = {}, {}
+    if "bots" not in result:
+        return faults, retired
+    bots = result["bots"]
+    if not isinstance(bots, list) or len(bots) != len(names) - humans:
+        raise ValueError("invalid bot roster")
+    # 超时丢弃的半步可能已有故障。 A discarded deadline tick can still have bot diagnostics.
+    end = result["turns"] + int(result.get("match_wall_exceeded", False))
+    for seat, bot in enumerate(bots, humans):
+        if not isinstance(bot, dict) or bot.get("name", names[seat]) != names[seat]:
+            raise ValueError("bot order differs from drivers")
+        last = -1
+        for fault in bot.get("faults", []):
+            if not isinstance(fault, (list, tuple)) or len(fault) != 2:
+                raise ValueError("invalid bot fault")
+            tick, reason = fault
+            if type(tick) is not int or not last < tick < end or not isinstance(reason, str):
+                raise ValueError("invalid bot fault")
+            faults.setdefault(tick, []).append(dict(team=seat, reason=reason))
+            last = tick
+        if bot.get("dead"):
+            if last < 0:
+                raise ValueError("retirement without a fault")
+            retired[seat] = last
+    return faults, retired
+
+
 def verify(doc, expand=False):
+    try:
+        return _verify(doc, expand)
+    except (KeyError, IndexError, TypeError, AttributeError, OverflowError) as exc:
+        raise ValueError("malformed replay data") from exc
+
+
+def _verify(doc, expand):
     h = doc["header"]
-    if "names" in doc["result"] and doc["result"]["names"] != doc["names"]:
+    result = doc["result"]
+    if (not isinstance(doc["names"], (list, tuple)) or not isinstance(doc["frames"], list)
+            or not isinstance(result, dict) or not isinstance(h, dict)
+            or type(result.get("match_wall_exceeded", False)) is not bool
+            or type(result.get("turns")) is not int
+            or not isinstance(result.get("score"), list)
+            or any(type(score) not in (int, float) for score in result["score"])):
+        raise ValueError("invalid replay metadata")
+    if "names" in result and result["names"] != doc["names"]:
         raise ValueError("driver order differs from result")
     if not doc["frames"]:
         raise ValueError("missing starting state")
@@ -24,6 +70,7 @@ def verify(doc, expand=False):
     if "mode" in h:
         g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
+                      legacy_finish_review="finish_review" not in h,
                       legacy_guidance=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-1",
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
@@ -43,25 +90,33 @@ def verify(doc, expand=False):
     stride = doc.get("stride",1)
     if g.multi and not expand:
         g.sample_stride = stride
-    if type(stride) is not int or stride not in (0,1,10) or (not g.multi and "actions" in doc):
+    if type(stride) is not int or stride not in recording.STRIDES or (not g.multi and "actions" in doc):
         raise ValueError("invalid replay mode")
     if stride!=1 and "actions" not in doc:
         raise ValueError("missing replay actions")
     rows = doc["actions"] if "actions" in doc else (f["actions"] for f in doc["frames"][1:])
     output = [start]
-    retirements = {}
-    if g.current_physics:
-        for seat,bot in enumerate(doc["result"].get("bots",[]),humans):
-            if bot.get("dead") and bot.get("faults"):
-                retirements.setdefault(bot["faults"][-1][0],[]).append(seat)
+    faults, retired = driver_events(result, doc["names"], humans) if g.current_physics else ({}, {})
+    if "actions" in doc and not isinstance(rows, list):
+        raise ValueError("invalid replay actions")
     for turn, actions in enumerate(rows, 1):
         if g.done or not isinstance(actions, list) or len(actions) != len(g.cars):
             raise ValueError(f"invalid turn {turn}")
+        tick = turn - 1
+        issues = faults.get(tick, [])
+        if any(actions[f["team"]] for f in issues):
+            raise ValueError(f"action during fault at {turn}")
         orders = {}
         for i, a in enumerate(actions):
+            if retired.get(i) == tick:
+                g.retire(i)
+            if a and i in retired and retired[i] <= tick:
+                raise ValueError(f"action after retirement at {turn}")
             if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal"}:
                 raise ValueError(f"invalid action at {turn}")
             if a:
+                if any(type(value) not in (int, float) for value in a.values()):
+                    raise ValueError(f"non-numeric action at {turn}")
                 if "v" not in a or "left" not in a:
                     raise ValueError(f"incomplete action at {turn}")
                 extra = f' {a["pit"]}' if "pit" in a else ""
@@ -71,27 +126,31 @@ def verify(doc, expand=False):
                     if i>=humans or type(pedal) not in (int,float) or not -1<=pedal<=1:
                         raise ValueError(f"invalid pedal at {turn}")
                     orders[i]["pedal"] = pedal
-        for seat in retirements.get(turn-1,()):
-            g.retire(seat)
         actual = g.step(orders)
         if expand:
+            if issues:
+                actual["faults"] = issues
             output.append(actual)
-        if not g.done and (not stride or turn%stride):
+        if not recording.sample_turn(turn, g.done, stride):
             continue
         frame = next(snapshots,None)
         if not frame or frame["actions"]!=actions:
             raise ValueError(f"missing or altered snapshot at {turn}")
-        if expand and "faults" in frame:
-            actual["faults"] = frame["faults"]
+        if "faults" in frame:
+            if g.current_physics and "bots" in result and frame["faults"] != issues:
+                raise ValueError(f"fault mismatch at {turn}")
+            if expand:
+                actual["faults"] = frame["faults"]
         if (actual["cars"] != frame["cars"] or actual.get("control") != frame.get("control")
                 or actual.get("telemetry") != frame.get("telemetry") or frame["turn"] != turn):
             raise ValueError(f"state mismatch at {turn}")
-    if next(snapshots,None) is not None:
+    if any(True for _ in snapshots):
         raise ValueError("extra snapshot")
-    result = doc["result"]
     if result.get("match_wall_exceeded"):
         limit = result.get("limits", {}).get("match_wall_ms")
-        if g.done or not limit or result.get("wall_ms", 0) < limit:
+        elapsed = result.get("wall_ms")
+        if (g.done or not all(type(v) in (int, float) and math.isfinite(v) for v in (limit, elapsed))
+                or not 0 < limit <= elapsed):
             raise ValueError("invalid wall deadline")
     elif not g.done:
         raise ValueError("incomplete race")
@@ -103,14 +162,14 @@ def verify(doc, expand=False):
     return g.turn
 
 
-if __name__ == "__main__":
+def main():
     if len(sys.argv)==4 and sys.argv[1]=="--expand":
         with gzip.open(sys.argv[2],"rt",encoding="utf-8") as f:
             replay = json.load(f)
         verify(replay,expand=True)
         with gzip.open(sys.argv[3],"xt",encoding="utf-8",compresslevel=2) as f:
             json.dump(replay,f,separators=(",",":"))
-        sys.exit()
+        return
     if len(sys.argv) < 2:
         raise SystemExit("python tracks/verify.py REPLAY_OR_FOLDER [...]")
     count = turns = 0
@@ -122,3 +181,10 @@ if __name__ == "__main__":
     if not count:
         raise SystemExit("no replays")
     print(f"{count} races, {turns} ticks reproduced")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, EOFError, zlib.error) as exc:
+        raise SystemExit(f"Replay verification failed: {exc}") from None

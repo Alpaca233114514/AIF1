@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from arena import core
+from arena import core, recording
 from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
 from constructor import load_grid
 from grand_prix import race_class
@@ -83,6 +83,8 @@ def save(replay):
 
 class Live:
     def __init__(self, commands, names, humans, seed, designs=None,mode="sprint"):
+        if type(humans) is not int or not 0 <= humans <= 2 or len(commands)+humans != len(names):
+            raise ValueError("one name per occupied seat required")
         self.mode = mode
         self.designs = designs
         self.commands, self.names, self.humans = commands, names, humans
@@ -96,13 +98,13 @@ class Live:
 
     def reset(self, seed):
         self.close()
+        self.limits = core.budget.policy(live=True, mode=self.mode)
         self.controls = [(0.,0.,0.)]*self.humans
         self.game = race_class(self.mode)(len(self.names), seed, self.designs,track=PLAY_TRACKS[seed%len(PLAY_TRACKS)])
-        self.replay = dict(header=self.game.header(), names=self.names, frames=[self.game.frame()])
+        self.recorder = recording.Recorder(self.game, self.names)
+        self.replay = self.recorder.doc
         if self.humans:
             self.replay["human_seats"] = self.humans
-        if self.mode=="gp":
-            self.replay.update(actions=[],stride=10)
         return dict(**self.replay, humans=self.humans)
 
     def tick(self, inputs):
@@ -122,22 +124,16 @@ class Live:
         # 等玩家发车再启动 AI。 Keep the pre-race pause outside the startup deadline.
         if not g.turn:
             for cmd, name in zip(self.commands, self.names[self.humans:]):
-                self.bots.append(core.Bot(cmd, name, getattr(g,"match_ms",None)))
+                self.bots.append(core.Bot(cmd, name, self.limits["match_ms"]))
         frame = core.play_turn(g, self.bots, orders, self.humans)
-        if self.mode=="gp":
-            self.replay["actions"].append(frame["actions"])
-            if g.done or not g.turn%10:
-                self.replay["frames"].append(frame)
-            self.last_frame = frame
-        else:
-            self.replay["frames"].append(frame)
+        self.recorder.append(frame, g.turn, g.done)
         out = dict(frame=frame, done=g.done)
         if g.done:
             for bot in self.bots:
                 bot.close()
             self.replay["result"] = core.replay_result(dict(
                 **g.result(), names=self.names, bots=[b.report() for b in self.bots],
-                limits=core.budget.policy(live=True,mode=self.mode)))
+                limits=self.limits))
             out["file"] = save(self.replay).name
             out["score"] = self.replay["result"]["score"]
             self.bots.clear()
@@ -174,9 +170,7 @@ def serve(live, port, html, auto_open):
                 if not isinstance(data, dict):
                     raise ValueError("expected request object")
                 if self.path in ("/session", "/replay"):
-                    out = live.replay.copy()
-                    if live.mode=="gp" and live.game.turn%10 and not live.game.done:
-                        out["frames"] = [*out["frames"],live.last_frame]
+                    out = live.recorder.live_snapshot()
                     if self.path == "/replay":
                         if data.get("track") != out["header"]["track"] or data.get("turn") != live.game.turn:
                             return self.send_error(409)

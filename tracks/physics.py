@@ -272,10 +272,11 @@ class PhysicsEngine:
             g.stewards.crossings(previous,traces,events)
         for event in events:
             rc.contact(*event)
-        if g.multi:
-            g.complete_tick(previous,False,traces)
+        provisional = g.complete_tick(previous,False,traces) if g.multi else None
         if rc:
             rc.review(traces)
+            if provisional:
+                g.confirm_finish(*provisional)
             if getattr(g,"stewards",None):
                 for i,c in enumerate(g.cars):
                     if not running(c) and running(previous[i]):

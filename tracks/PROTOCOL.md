@@ -33,6 +33,8 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 
 ## GP 多圈协议 · constructor-gp-9 / spec-gp-9
 
+2026-12-16 复核 [Arena 首页](https://arena.meowllm.top/rank/) 所链 [agents.md](https://arena.meowllm.top/rank/agents.md) 后，保留 AIF1 的本地时限和动作格式。新 grip-17 多圈回放头带 `finish_review: 1`。同一步的黑旗优先于越界警告和停车退赛。若最先冲线的车辆在该步判罚后被取消资格，以首个仍符合条件的领跑者过线时刻触发收旗。此前过线的套圈车继续下一圈。旧回放缺少该字段时按原顺序复算。
+
 本地 grip-3 起在跨过维修入口后对 IN、SERVICE、OUT 车辆关闭相互碰撞与跟车限位，各车独立限速、计圈、停车 25 步及换胎。出站按通道进度从前到后检查主赛道空隙，已放行的车立即参与后续判断。主线碰撞、旗语、换胎要求与选手预算不变。
 
 新版天梯为 short 12 圈，规则标识为 constructor-gp-9-short12 或 spec-gp-9-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，以下“造车与调校”起的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
