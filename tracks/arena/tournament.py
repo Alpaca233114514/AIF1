@@ -23,6 +23,7 @@ rate 可以一次读多个赛事目录合并计分，比如 2–6 方和补跑�
 from __future__ import annotations
 
 import argparse
+import errno
 import gzip
 import importlib.util
 import json
@@ -32,8 +33,10 @@ import secrets
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from functools import partial
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -42,6 +45,25 @@ import core  # noqa: E402
 import schedule  # noqa: E402
 
 _GAMES = {}
+
+
+@contextmanager
+def tournament_writer(out):
+    # 保留同一个锁文件，关闭句柄即释放。 Keep a stable lock file, release on close or process exit.
+    with (out / ".tournament.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            raise SystemExit(f"{out} 已有赛事任务正在运行，请稍后重试。") from exc
+        yield
 
 
 def load_game(path):
@@ -84,7 +106,12 @@ def plan(config_path, out):
            "sizes": cfg["sizes"], "maps_per_size": cfg["maps_per_size"], "seed": seed,
            "replays": cfg.get("replays", True), "build_dir": cfg.get("build_dir"), "audit": schedule.audit(games, sorted(players)), "games": games}
     out.mkdir(parents=True, exist_ok=True)
-    (out / "赛程.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    with tournament_writer(out):
+        try:
+            with (out / "赛程.json").open("x", encoding="utf-8") as stream:
+                json.dump(doc, stream, ensure_ascii=False, indent=1)
+        except FileExistsError as exc:
+            raise SystemExit("赛程已存在，不覆盖。要重排请换一个赛事目录。") from exc
     total = len(games)
     print(f"已冻结赛程：{total} 局")
     for k, a in doc["audit"].items():
@@ -118,11 +145,13 @@ def play(game_path, commands, g, replay_dir):
             "stats": result.get("stats")}
 
 
-def read_results(path, games):
+def read_results(path, games, *, allow_missing=False):
     # 续跑与计分共用同一份赛程校验。 Resume and rating must agree on completed games.
     scheduled = {game["id"]: game for game in games}
     if len(scheduled) != len(games):
         raise SystemExit(f"{path.parent} 赛程中存在重复局号")
+    if allow_missing and not path.exists():
+        return
     seen = set()
     with path.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
@@ -149,15 +178,20 @@ def read_results(path, games):
 
 def run(out, workers):
     out = Path(out)
+    with tournament_writer(out):
+        _run_locked(out, workers)
+
+
+def _run_locked(out, workers):
     doc = json.loads((out / "赛程.json").read_text(encoding="utf-8"))
     done_file = out / "结果.jsonl"
     done = set()
     prefix = ""
+    for row in read_results(done_file, doc["games"], allow_missing=True):
+        if row.get("limits") != core.budget.policy():
+            raise SystemExit("已有比赛采用不同计时规则，请用新目录排赛。")
+        done.add(row["id"])
     if done_file.exists():
-        for row in read_results(done_file, doc["games"]):
-            if row.get("limits") != core.budget.policy():
-                raise SystemExit("已有比赛采用不同计时规则，请用新目录排赛。")
-            done.add(row["id"])
         # 最后一条完整记录可能缺少换行。 Keep an unterminated final record separate on resume.
         with done_file.open("rb") as stream:
             if stream.seek(0, os.SEEK_END):
@@ -168,7 +202,8 @@ def run(out, workers):
     if doc.get("limits", core.budget.policy()) != core.budget.policy():
         raise SystemExit("赛程时限与当前裁判不同，请用新目录排赛。")
     print(f"共 {len(doc['games'])} 局，已完成 {len(done)}，本次运行 {len(todo)}，并发 {workers}", flush=True)
-    replay_dir = str(out / "回放") if doc["replays"] else None
+    if not todo and done:
+        return
     # 开赛前在主进程里统一编译一次
     build = Path(doc.get("build_dir") or out / "build")
     commands = {}
@@ -179,11 +214,20 @@ def run(out, workers):
             raise SystemExit(f"{name}：{exc}")
     print(f"已编译 {len(commands)} 个程序，放在 {build}", flush=True)
     start = time.time()
-    with ProcessPoolExecutor(workers) as pool, done_file.open("a", encoding="utf-8") as f:
-        futures = [pool.submit(play, doc["game"], commands, g, replay_dir) for g in todo]
+    # 工作进程只写本轮暂存区，只有持锁的调度器能发布回放。 Only the lock owner publishes worker output.
+    replays = out / "回放"
+    if doc["replays"]:
+        replays.mkdir(exist_ok=True)
+    staging = TemporaryDirectory(dir=replays, prefix=".pending-") if doc["replays"] else nullcontext()
+    with staging as pending, ProcessPoolExecutor(workers) as pool, done_file.open("a", encoding="utf-8") as f:
+        futures = [pool.submit(play, doc["game"], commands, g, pending) for g in todo]
         for i, fut in enumerate(as_completed(futures), 1):
             row = fut.result()
-            f.write(prefix + json.dumps(row, ensure_ascii=False) + "\n")
+            line = json.dumps(row, ensure_ascii=False, allow_nan=False)
+            if pending is not None:
+                filename = f"{row['id']}.json.gz"
+                (Path(pending) / filename).replace(replays / filename)
+            f.write(prefix + line + "\n")
             prefix = ""
             f.flush()
             if i % 25 == 0 or i == len(todo):
