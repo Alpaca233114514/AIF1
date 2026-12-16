@@ -4,7 +4,7 @@ import {Vector3 as V, Color} from 'three'
 import {bakuCity} from './baku/city.mjs'
 import {randomStream,surface} from './surfaces.mjs'
 const colors={
-  NightGround:0x272932, Flood:0xf1fbff, Violet:0xc94aff, Ice:0x80edff,
+  YasWindows:0xffffff, NightGround:0x272932, Flood:0xf1fbff, Violet:0xc94aff, Ice:0x80edff,
   Fir:0xffffff, Tuft:0xffffff, Crag:0x77816c, Forest:0x3c5545, Bolt:0x667078,
   ...railColors,
   Canopy:0xffffff, Frond:0xffffff, Shale:0x7f8287, Stucco:0xffe5c1, Marble:0xdfeefe,
@@ -28,6 +28,7 @@ const vec=(p,...moves)=>{
   return v
 }
 const textures={
+  YasWindows:['yasWindows',128],
   Fir:['fir',1],Tuft:['tuft',1],Crag:['stone',30],Forest:['leaves',16],
   Canopy:['canopy',1],Frond:['frond',1],Shale:['kerb',1],Stucco:['facade',1],Marble:['facade',1],
   Limestone:['masonry',5.6],Turret:['masonry',5.6],Caspian:['water',20],
@@ -534,7 +535,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
         for(let y=3;y<=18;y+=3)box(y===12?'Ice':'Lamp',hotel,x,y,0,2.55,.18,depth+.3)
       }
     }
-    box('DarkGlass',hotel,0,8,0,50,6,12)
+    // 灯带独占桥底，避免与玻璃底面争夺深度。 Only the light strip owns the underside.
+    box('DarkGlass',hotel,0,8.30,0,50,5.70,12)
     box('Violet',hotel,0,8,0,51,.32,12.4)
     const skin=(i,j)=>{
       const x=i*3,a=j*Math.PI/26,k=1-Math.exp(-((x/26)**2))
@@ -563,8 +565,15 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     for(let i=0;i<76;i++){
       const angle=i*Math.PI/38,x=920*Math.cos(angle),z=1250*Math.sin(angle)-135
       const height=22+extra()**3*126
-      box('Panel',world,x,-12,z,46,height+12,38)
-      for(let y=5;y<height;y+=4)if(extra()>.32)box(extra()>.55?'Lamp':'Ice',world,x,y,z,46.3,.55,38.3)
+      const corners=[[-23,-19],[23,-19],[23,19],[-23,19]]
+      const point=(j,h)=>new V(x+corners[j%4][0],h,z+corners[j%4][1])
+      quad('Panel',point(0,height),point(1,height),point(2,height),point(3,height))
+      for(let j=0;j<4;j++){
+        const u=((i*37+j*43)%128)/128,v=(i%16)/32
+        const right=u+(j%2?38:46)/128,top=v+(height+12)/128
+        quad('YasWindows',point(j,-12),point(j+1,-12),point(j+1,height),point(j,height),
+          [u,v,right,v,right,top,u,top])
+      }
     }
     // 用上层平台封住敞开坡道外沿。 Cap the exposed ground alongside both ramps.
     for(const [start,end,side] of [[158,280,-1],[382,470,1]]){

@@ -83,7 +83,14 @@ export function detail(T,web,scene,sun,sky){
       const options={name:m.name,map:m.map,color:m.color,side:m.side,transparent:m.transparent,alphaTest:m.alphaTest}
       const foliage=m.alphaTest>0
       let next
-      if(night&&o.geometry.attributes.color){
+      if(m.name==='YasWindows'){
+        next=new T.MeshBasicMaterial(options)
+        // 远窗提前混合相邻楼层，抑制运动时的高频闪烁。 Prefilter distant windows in motion.
+        next.onBeforeCompile=shader=>{
+          const map=T.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )','texture2D( map, vMapUv, 1.15 )')
+          shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',map)
+        }
+      }else if(night&&o.geometry.attributes.color){
         options.vertexColors=true
         next=m.name==='Asphalt'?new T.MeshLambertMaterial(options):new T.MeshBasicMaterial(options)
       }else if(foliage||m.transparent){
@@ -235,7 +242,7 @@ function bakeFloodlights(T,model,track){
   model.traverse(o=>{
     if(!o.isMesh)return
     const m=o.material
-    if(m.transparent||m.emissive?.getHex()||m.name==='NightGround')return
+    if(m.transparent||m.emissive?.getHex()||m.name==='NightGround'||m.name==='YasWindows')return
     const {position,normal}=o.geometry.attributes
     const rgb=new Float32Array(position.count*3)
     const road=m.name==='Asphalt'

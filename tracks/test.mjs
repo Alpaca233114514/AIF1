@@ -2,7 +2,7 @@ import {additions,checkLayout} from './check-layout.mjs'
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
-import {Box3,Triangle,Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
+import {Box3,Ray,Triangle,Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {showGuide,pitGuide,pitGhost,prepareGhostCars,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
 import {shadowAtlas} from './shadows.js'
@@ -248,6 +248,22 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   const {makeModel:hd}=await import('../circuit-hd/model.mjs')
   function checkPassage(batches){
     checkRoadClearance(t,batches)
+    if(batches.has('NightGround')){
+      const windows=batches.get('YasWindows')
+      assert.ok(windows?.uv.length&&windows.uv.length*3===windows.xyz.length*2)
+      const [,x,y,z]=t.samples[Math.round(4370*t.samples.length/t.length)]
+      const ray=new Ray(new V(x,y,z),new V(0,1,0))
+      const layers=new Map()
+      for(const {key,xyz,indices} of batches.values()){
+        if(!['Violet','DarkGlass'].includes(key))continue
+        const point=i=>new V().fromArray(xyz,indices[i]*3)
+        for(let i=0;i<indices.length;i+=3){
+          const hit=ray.intersectTriangle(point(i),point(i+1),point(i+2),false,new V())
+          if(hit)layers.set(key,Math.min(layers.get(key)??Infinity,hit.y-y))
+        }
+      }
+      assert.ok(layers.get('DarkGlass')-layers.get('Violet')>.2,'Hotel soffit overlaps the LED strip')
+    }
     // 地面封板不可穿过隧道任一侧。 Check both covered shoulders for vertical terrain skirts.
     const land=batches.get('NightGround')??batches.get('Urban')
     const xyz=land.xyz
