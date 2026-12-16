@@ -73,7 +73,8 @@ def race_records(replay, event, leaders):
             elapsed = adjusted_time(car)
             if elapsed and elapsed > 0:
                 finishes.append((elapsed, car["lap_start"], seat))
-        penalties_at = [p["turn"] * header["dt"] for p in penalties if p["seat"] == seat]
+        # 罚时和过线统一到微秒。 Match the precision of official crossings at lap boundaries.
+        penalties_at = [round(p["turn"] * header["dt"], 6) for p in penalties if p["seat"] == seat]
         lap, start, limits = 0, 0, 0
         for frame in replay["frames"]:
             c = frame["cars"][seat]
@@ -121,6 +122,11 @@ def playback(folder, event, layouts, race=None, leaders=None):
     if leaders is not None:
         race_records(replay, race, leaders)
     return output
+
+
+def live_leader(cars):
+    eligible = (i for i, car in enumerate(cars) if car.get("flag") not in ("BLACK", "RETIRED"))
+    return max(eligible, key=lambda i: cars[i]["s"], default=None)
 
 
 def project(replay, track, names, layouts):
@@ -174,10 +180,11 @@ def project(replay, track, names, layouts):
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
                        for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)] for car in cars])
-        first = max(range(len(cars)), key=lambda i: cars[i]["s"])
+        first = live_leader(cars)
         if previous is not None:
-            if first != leader and previous[leader].get("finish") is None:
-                moments.append(dict(time=t, label=names[first] + " · 取得领先"))
+            if (first is not None and leader is not None and first != leader
+                    and previous[leader].get("finish") is None):
+                moments.append(dict(time=t, label=names[first] + " · 取得领先", seat=first))
             for i, (name, car, last) in enumerate(zip(names, cars, previous)):
                 if car.get("stops", 0) > last.get("stops", 0):
                     moments.append(dict(time=t, label=name + " · 进站换胎", seat=i))

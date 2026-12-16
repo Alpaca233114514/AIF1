@@ -34,6 +34,15 @@ class ArenaExportTests(unittest.TestCase):
         self.assertTrue(second["current"])
         self.assertEqual(len(race("grip-18")),3)
 
+    def test_penalty_exactly_on_crossing_invalidates_ending_lap(self):
+        event = dict(track="shanghai", distance="short", cars=[dict(team="A", status="OK", classified=True)])
+        replay = dict(header=dict(physics="grip-17", rules="short", dt=.1, laps=3), names=["A"],
+                      frames=[dict(cars=[dict(completed=1, lap_start=100.3, last_lap=100.3)]),
+                              dict(cars=[dict(completed=2, lap_start=201.3, last_lap=101)])],
+                      result=dict(stats=dict(penalties=[dict(seat=0, turn=1003)])))
+        race_records(replay, event, {})
+        self.assertEqual([r["lap"] for r in event["records"]], [2])
+
     def test_meow_panels_and_driverless_web_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -146,6 +155,20 @@ class ArenaExportTests(unittest.TestCase):
         self.assertIn("不处罚",race["moments"][0]["label"])
         self.assertIn("疑似主动撞击",race["moments"][1]["label"])
         self.assertEqual(race["flags"],["GREEN","GREEN"])
+
+    def test_live_leader_excludes_retired_and_disqualified(self):
+        names = ["A", "B", "C"]
+        frames = [
+            [dict(s=30), dict(s=20), dict(s=10)],
+            [dict(s=40, flag="RETIRED"), dict(s=35), dict(s=20)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=30)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=35, flag="RETIRED")],
+        ]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=names,
+                   frames=[dict(turn=i, cars=row) for i, row in enumerate(frames)])
+        moments = project(doc, "shanghai", names, {})["moments"]
+        self.assertEqual([(m["time"], m.get("seat"), m["label"]) for m in moments if "取得领先" in m["label"]],
+                         [(.1, 1, "B · 取得领先"), (.2, 2, "C · 取得领先")])
 
     def test_full_race_signals(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),

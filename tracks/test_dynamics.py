@@ -10,6 +10,19 @@ from drivers.pace import race_line, RacingLine
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_rejected_tick_does_not_change_steering_or_brake_history(self):
+        live = Live([], ["P1", "P2"], 2, 0, mode="short")
+        clean = Live([], ["P1", "P2"], 2, 0, mode="short")
+        idle = dict(gas=False, brake=False, left=False, right=False, boost=False)
+        turn = dict(idle, left=True, brake=True)
+        for pit in (-1, 5, True, 1.5):
+            with self.assertRaises(ValueError):
+                live.tick([turn, dict(idle, pit=pit)])
+            self.assertEqual(live.controls, clean.controls)
+            self.assertEqual(live.game.turn, 0)
+        retry = [dict(idle, left=True), idle]
+        self.assertEqual(live.tick(retry), clean.tick(retry))
+
     def test_slide_heat_and_wear_stay_on_the_sliding_axle(self):
         normal,front,rear = Tyres(2),Tyres(2),Tyres(2)
         for tyres,slip in ((normal,(0.,0.)),(front,(.5,0.)),(rear,(0.,.5))):

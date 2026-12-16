@@ -2036,6 +2036,26 @@
     update()
   }
 
+  function replayOrder(replay,at,get) {
+    const frame=replay.frames[at]
+    const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
+    // 实时顺序不含罚时。 Penalties only affect classified results.
+    const finish=j=>get('finish',j)??Infinity
+    function compare(j,k) {
+      const laps=get('completed',j),other=get('completed',k)
+      const status=out(j)-out(k)
+      if (status) return status
+      if (laps!=null && other!=null) {
+        if (laps!==other) return other-laps
+        // 同圈仍在跑的车已过该圈终点，收旗滑行不算里程。 Ignore cooldown distance after the flag.
+        const stopped=Number(get('finish',j)!=null)-Number(get('finish',k)!=null)
+        if (stopped) return stopped
+      }
+      return finish(j)-finish(k)||frame[k+1]-frame[j+1]||j-k
+    }
+    return replay.names.map((_,j)=>j).sort(compare)
+  }
+
   function replayHUD(replay,layout,surface,tools,box,jump) {
     const read = key => {try {return localStorage.getItem('rk_aif1_'+key)} catch {}}
     const save = (key,value) => {try {localStorage.setItem('rk_aif1_'+key,value)} catch {}}
@@ -2105,14 +2125,10 @@
       const v=mix('v',(b[i+1]-a[i+1])/(b[0]-a[0]))
       hud.guideSpeed=v
       pace.textContent=Math.max(0,Math.round(v*3.6))
-      const order=names.map((_,j)=>j)
-      const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
-      // 实时名次保留赛道顺序，罚时只进入最终成绩。 Keep penalties out of on-track positions.
-      const finish=j=>get('finish',j)??Infinity
-      order.sort((j,k)=>out(j)-out(k)||(get('completed',k)||0)-(get('completed',j)||0)||
-        finish(j)-finish(k)||frames[at][k+1]-frames[at][j+1])
-      const p=order.indexOf(i)
-      hud.tower?.update(order,get,at,i,t)
+      if (hud.tower) hud.tower.update(get,at,i,t,pos)
+      else if (at===frames.length-1 && replay.score) {
+        pos.textContent='P'+(1+replay.score.filter(score=>score>replay.score[i]).length)
+      } else pos.textContent='P'+(replayOrder(replay,at,get).indexOf(i)+1)
       const draw=get('deployment_kw'),regen=get('regen_kw'),energy=get('energy_kj')
       const state=get('overtake')?'超车释放':regen>2?'制动回收':draw>1?'电力增压':get('straight')?'直道减阻':'常规'
       const pct=energy>=800?100:Math.min(99,Math.max(0,Math.round(energy/8)))
@@ -2123,7 +2139,6 @@
         level.textContent='ERS '+pct+'%'
         flow.textContent=state
       }
-      pos.textContent='P'+(p+1)
       lap.textContent=Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈'
       const global=replay.flags?.[at]
       const local=get('race_flag')
@@ -2296,7 +2311,7 @@
       return {jump(...args){if (current) current.jump(...args);else queued=args},pause(){current?.pause()}}
     }
     const {frames,names} = replay
-    const records=moments.filter(m=>m.wr)
+    const records=moments.filter(m=>m.wr).sort((a,b)=>a.time-b.time)
     if (!layout || !Array.isArray(frames) || frames.length < 2 || !names?.length) return
     const {path,length} = layout
     const lateral=replay.poseKeys?.indexOf('left')??-1
@@ -2433,7 +2448,7 @@
     box.append(surface,tools,controls)
     const hud=replayHUD(replay,layout,surface,tools,box,jump)
     tools.append(picker)
-    hud.tower=tower?.mount(names,follow,colors)
+    hud.tower=tower?.mount(replay,follow,colors)
     const view = sceneSwitch({surface,controls,viewer,replay,trackId:replay.track || layout.id || trackId,
       signal,colors,hud,guide:layout.guide,fleet})
     fleet.then(liveries=>{
@@ -2580,7 +2595,8 @@
   }
 
   function timingTower(summary,event,cars,ctx) {
-    return {fallback(){summary.hidden=false},mount(names,follow,colors) {
+    return {fallback(){summary.hidden=false},mount(replay,follow,colors) {
+      const {names}=replay
       const panel=node('section',null,'rk-card rk-tower')
       const list=node('div')
       let live=true,lastFrame=-1,lastFocus=-1,frame
@@ -2611,7 +2627,8 @@
       const absent=rows.filter(r=>r.seat<0)
       function render() {
         if (!frame) return
-        const {order,get,focus,t}=frame
+        const {get,focus,t,hudPos,at}=frame
+        const order=live ? replayOrder(replay,at,get) : null
         const sorted=live ? [...order.map(i=>grid[i]).filter(Boolean),...absent] : rows
         sorted.forEach(({row,seat,pos,value,records,tag,result,place},index)=>{
           const flag=get('flag',seat)
@@ -2624,6 +2641,7 @@
             ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane] || '第 '+lap+' 圈')
           const text=live && seat>=0 ? status : result
           if (pos.textContent!==p) pos.textContent=p
+          if (seat===focus && hudPos.textContent!==p) hudPos.textContent=p
           if (value.textContent!==text) value.textContent=text
           if (tag) tag.hidden=live && !records.some(r=>r.time<=t)
           if (row.getAttribute('aria-pressed')!==String(seat===focus)) row.setAttribute('aria-pressed',seat===focus)
@@ -2631,9 +2649,11 @@
         })
       }
       return {
-        update(order,get,at,focus,t) {
-          frame={order,get,focus,t}
-          const changed=lastFocus!==focus || (live && at!==lastFrame)
+        update(get,at,focus,t,hudPos) {
+          // 过线时间可落在两个采样帧之间。 A seek can cross a record within one frame.
+          const changed=lastFocus!==focus || (live && (at!==lastFrame ||
+            event.records?.some(r=>(r.time<=t)!==(r.time<=frame.t))))
+          frame={get,at,focus,t,hudPos}
           lastFrame=at
           lastFocus=focus
           if (changed) render()

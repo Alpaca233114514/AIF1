@@ -138,11 +138,17 @@ class Ladder:
         with self.db:
             for track,kind in CIRCUITS.items():
                 raw = (ROOT/(track+".json")).read_text("utf-8-sig")
-                row = self.db.execute("SELECT kind,geometry FROM circuits WHERE rules=? AND track=?",
-                                      (self.rules,track)).fetchone()
+                key = self.rules,track
+                lookup = "SELECT kind,geometry FROM circuits WHERE rules=? AND track=?"
+                row = self.db.execute(lookup,key).fetchone()
                 if row is None:
-                    self.db.execute("INSERT INTO circuits VALUES(?,?,?,?)",(self.rules,track,kind,raw))
-                elif row!=(kind,raw) and (row[0]!=kind or json.loads(row[1])!=json.loads(raw)):
+                    # 并发首开时校验先提交的赛道。 Validate the winner of a concurrent first open.
+                    inserted = self.db.execute("INSERT INTO circuits VALUES(?,?,?,?) "
+                                               "ON CONFLICT(rules,track) DO NOTHING",(*key,kind,raw))
+                    if inserted.rowcount:
+                        continue
+                    row = self.db.execute(lookup,key).fetchone()
+                if row!=(kind,raw) and (row[0]!=kind or json.loads(row[1])!=json.loads(raw)):
                     raise ValueError(f"{track} 已有记录，改变赛道请用新 ID 或新规则周期")
             known = {k for k, in self.db.execute("SELECT track FROM circuits WHERE rules=?",(self.rules,))}
             if known-set(IDS):
@@ -188,15 +194,20 @@ class Ladder:
                      setups={} if changed else old["setups"].copy(),hint=hint)
         if track:
             entry["setups"][track] = d
-        if old and all(entry[k]==old[k] for k in entry):
-            return dict(team=team,version=v,revision=old["revision"],change="unchanged")
-        entry["created"] = now()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            latest = self.db.execute("SELECT MAX(id) FROM entries WHERE rules=? AND team=?",
-                                     (self.rules,team)).fetchone()[0]
+            # 预检期间两份记录都可能更新。 Recheck both revisions after preflight.
+            latest, workshop = self.db.execute("""
+                SELECT (SELECT MAX(id) FROM entries WHERE rules=? AND team=?),
+                       (SELECT MAX(revision) FROM ledger WHERE team=?)
+            """,(self.rules,team,team)).fetchone()
             if latest != (old["revision"] if old else None):
                 raise ValueError("报名版本已变化，请重试")
+            if workshop != current["revision"]:
+                raise ValueError("车队记录已更新，请重试")
+            if old and all(entry[k]==old[k] for k in entry):
+                return dict(team=team,version=v,revision=old["revision"],change="unchanged")
+            entry["created"] = now()
             rev = self.db.execute("INSERT INTO entries(rules,team,data) VALUES(?,?,?)",
                                   (self.rules,team,dump(entry))).lastrowid
         return dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
