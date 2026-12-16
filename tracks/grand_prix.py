@@ -289,6 +289,9 @@ class GrandPrix(Game):
             return self.pits[i]["phase"]=="COMMITTED"
         return self.pits[i]["request"] and c["completed"]+1<self.laps
 
+    def tyre_eligible(self,c):
+        return len(c["used"])>=2
+
     def ghost_times(self,active,moves,previous):
         times,lines = {},{}
         first = 0. if self.winner is not None else 2.
@@ -311,7 +314,7 @@ class GrandPrix(Game):
                 if c["completed"]+1>=self.laps or (self.mode=="gp" and c["lap_start"]>=7200
                                                      and c["completed"]==leader):
                     times[i] = lines[i]
-                    if len(c["used"])>=2:
+                    if self.tyre_eligible(c):
                         first = min(first,lines[i])
         times.update((i,t) for i,t in lines.items() if t>=first)
         return times
@@ -449,7 +452,7 @@ class GrandPrix(Game):
                 continue
             contender = self.can_trigger_finish(c,when,leader_laps)
             if self.winner is None and contender:
-                if len(c["used"])<2:
+                if not self.tyre_eligible(c):
                     c.update(flag="BLACK",reason="tyre_rule")
                     if not self.current_physics:
                         c.update(v=0.,s=c["completed"]*self.length)
@@ -463,7 +466,7 @@ class GrandPrix(Game):
                 if not self.current_physics:
                     c.update(v=0.,s=c["completed"]*self.length)
                 self.control.incidents.pop(i,None)
-                if len(c["used"])<2:
+                if not self.tyre_eligible(c):
                     c.update(flag="BLACK",reason="tyre_rule")
                 else:
                     if self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
@@ -484,7 +487,7 @@ class GrandPrix(Game):
 
     def classify(self):
         for c in self.cars:
-            c["classified"] = (self.winner is not None and c["flag"]!="BLACK" and len(c["used"])>=2
+            c["classified"] = (self.winner is not None and c["flag"]!="BLACK" and self.tyre_eligible(c)
                                and c["completed"]>=floor(.9*self.winner))
 
     def confirm_finish(self,deadline,crossings):

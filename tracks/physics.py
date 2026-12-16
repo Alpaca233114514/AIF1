@@ -199,6 +199,10 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         output += delivered*h
         used = (battery_draw(delivered) if updated else delivered)*h
         recovered = min(CAPACITY-c["energy_kj"],h*min(125.,braking_force*mass*(v+v1)*.00024))
+        if "recharge_left_kj" in c:
+            # 仅实际入电池的回收计入本圈限额。 Meter only energy stored in the battery.
+            recovered = min(recovered,c["recharge_left_kj"])
+            c["recharge_left_kj"] -= recovered
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
         # 只扣实际放电，制动回收只充电池。 Charge actual draw, never replenish the sporting budget.
         if "allowance_kj" in c:

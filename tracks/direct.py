@@ -6,6 +6,7 @@ from qualifying import Qualifying
 VERSION = "direct-1"
 ENERGY = "weekend-energy-1"
 ALLOWANCE = 12800.
+RECHARGE = 1000.
 
 
 class Direct:
@@ -80,7 +81,27 @@ class DirectSprint(Direct,Game):
 
 
 class DirectRace(Direct,GrandPrix):
-    pass
+    def __init__(self,*args,recharge=False,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.recharge = recharge
+        if recharge:
+            if self.mode!="short" or self.laps!=12 or self.allowance is not None or self.carry is not None:
+                raise ValueError("lap recharge requires a fresh short race without a weekend cap")
+            for c in self.cars:
+                c["recharge_left_kj"] = RECHARGE
+
+    def advance(self,i,ds):
+        c = self.cars[i]
+        before = c["completed"]
+        super().advance(i,ds)
+        if self.recharge and before<c["completed"]<self.laps:
+            c["recharge_left_kj"] = RECHARGE
+
+    def header(self):
+        h = super().header()
+        if self.recharge:
+            h["lap_recharge_kj"] = RECHARGE
+        return h
 
 
 class DirectQ(Direct,Qualifying):

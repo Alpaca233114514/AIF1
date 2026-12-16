@@ -24,7 +24,8 @@ from qualifying import COUNTBACK, FORMAT
 from direct import DirectSprint, DirectRace, VERSION as DIRECT
 import weekend
 import surface
-from direct import ENERGY
+from copy import deepcopy
+from direct import ENERGY, RECHARGE
 
 
 def dump(data):
@@ -110,10 +111,12 @@ def save_replay(folder,replay):
     return str(path)
 
 
-def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None,allowance=None):
+def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None,allowance=None,recharge=False):
     factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
     if weather is not None:
         factory = partial(surface.SurfaceRace,mode=mode,weather=weather)
+    if recharge:
+        factory = partial(factory,recharge=True)
     if allowance is not None:
         factory = partial(factory,allowance=allowance)
     game = partial(factory,designs=designs,carry=carry,track=track)
@@ -176,6 +179,8 @@ class Ladder:
         self.legacy_timing = False
         self.legacy_dry = False
         self.energy = False
+        self.recharge = False
+        self.legacy_surface = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
         self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
@@ -262,7 +267,9 @@ class Ladder:
         if self.shared:
             timing = "-"+COUNTBACK if self.direct and not self.legacy_timing else ""
             if timing and not self.legacy_dry:
-                timing += "-"+surface.VERSION
+                timing += "-"+(surface.LEGACY if self.legacy_surface else surface.VERSION)
+                if self.recharge:
+                    timing += "-recharge-1"
                 if self.energy:
                     timing += "-"+ENERGY
             return self.rules if series else LADDER_VERSION+"-"+self.weekend_version+timing
@@ -293,6 +300,8 @@ class Ladder:
         conditions = surface.draw(prior) if self.direct and mode=="short" else {}
         k = plan["track"]
         teams = plan["teams"]
+        # 一次封存，按车队重排。 Keep the same setup through qualifying and grid drops.
+        locked = {t:deepcopy(equipment(roster[t],k)) for t in teams}
         q,commands,entries = {},{},{}
         with tempfile.TemporaryDirectory() as tmp:
             for i,t in enumerate(teams):
@@ -301,7 +310,7 @@ class Ladder:
                 commands[t]=cmd
             if self.shared:
                 report = weekend.qualify(k,mode,[commands[t] for t in teams],teams,
-                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder),direct=self.direct,energy=energy)
+                    [locked[t] for t in teams],prior,partial(save_replay,self.folder),direct=self.direct,energy=energy)
                 grid = [teams[i] for i in report["grid"]]
                 if energy:
                     allowance = [report["entries"][i]["allowance_kj"] for i in report["grid"]]
@@ -314,21 +323,24 @@ class Ladder:
                 if not self.shared:
                     q[t],hit = self.qualifying(t,e,k,commands[t])
                 entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
-                    car=equipment(e,k)["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
+                    car=locked[t]["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
                     cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
             if not self.shared:
                 grid = qualifying_grid(q,IDS.index(k))
                 if not grid:
                     raise ValueError("全员未通过排位，没有有效比赛")
-            results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
+            results,replay = measured(k,[commands[t] for t in grid],grid,[locked[t] for t in grid],
                                       None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct,
-                                      weather=conditions.get("weather"),allowance=allowance)
+                                      weather=conditions.get("weather"),allowance=allowance,
+                                      recharge=self.recharge and mode=="short")
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
                 entries[t].update(result,grid=slot,status=status)
         event = dict(track=k,kind=CIRCUITS[k],mode=plan["mode"],distance=mode,time=now(),cars=points(list(entries.values()),mode),
                      file=replay)
+        if self.recharge and mode=="short":
+            event["lap_recharge_kj"] = RECHARGE
         if energy:
             event["energy_rule"] = ENERGY
         if conditions:
@@ -503,6 +515,8 @@ def audit(events):
         nonlocal count,ticks
         with gzip.open(path,"rt",encoding="utf-8") as f:
             replay = json.load(f)
+        if "nomination" in replay["header"]:
+            raise ValueError("天梯不接受实验干胎配方")
         if "tread" in replay["header"]:
             raise ValueError("天梯不接受实验排水规则")
         if "aero_model" in replay["header"]:
@@ -515,9 +529,13 @@ def audit(events):
         mode = race["header"].get("mode","sprint")
         if ("energy_rule" in event)!=("energy_rule" in race["header"]) or ("energy_rule" in event and "qualifying" not in event):
             raise ValueError("missing energy weekend")
+        if event.get("lap_recharge_kj")!=race["header"].get("lap_recharge_kj"):
+            raise ValueError("recharge rule mismatch")
         if "surface" in event or "surface" in race["header"]:
             seed = event.get("qualifying",{}).get("seed")
-            if (type(seed)!=int or event.get("surface")!=surface.draw(seed)
+            version = race["header"].get("surface",{}).get("version")
+            if (type(seed)!=int or version not in (surface.LEGACY,surface.VERSION)
+                    or event.get("surface")!=surface.draw(seed,version)
                     or event["surface"]!=race["header"].get("surface")):
                 raise ValueError("weather draw mismatch")
         if event.get("distance","sprint")!=mode:
@@ -600,11 +618,13 @@ def main():
         sub.add_argument("--db",type=Path,default=DB)
         versions = sub.add_mutually_exclusive_group()
         if name not in ("cup","register"):
+            versions.add_argument("--recharge",action="store_true",help="独立逐圈回收天梯")
             versions.add_argument("--energy",action="store_true",help="独立的排位与正赛共享放电额度天梯")
         versions.add_argument("--legacy-guided",action="store_true",help="使用旧目标速度和横移协议")
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
+            sub.add_argument("--legacy-surface",action="store_true",help="读取旧双配方天气天梯")
             versions.add_argument("--legacy-dry",action="store_true",help="只读天气上线前的直接驾驶天梯")
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
             versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
@@ -629,8 +649,12 @@ def main():
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
     with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
         league.energy = getattr(a,"energy",False)
-        if league.energy and getattr(a,"name",""):
-            p.error("--energy only supports short races")
+        league.recharge = getattr(a,"recharge",False)
+        league.legacy_surface = getattr(a,"legacy_surface",False)
+        if league.legacy_surface and (not shared or league.recharge or getattr(a,"legacy_dry",False)):
+            p.error("--legacy-surface requires the original direct weather ladder")
+        if (league.energy or league.recharge or league.legacy_surface) and getattr(a,"name",""):
+            p.error("weather options only support short races")
         league.legacy_dry = getattr(a,"legacy_dry",False)
         league.legacy_timing = getattr(a,"legacy_timing",False)
         if a.action=="register":

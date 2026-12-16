@@ -19,7 +19,7 @@ class Driver:
         self.geom = obs.get("car",{}).get("pit",{}).get("geometry",{})
         self.pace = pace
         if obs.get("surface",{}).get("raining") and plan is None:
-            plan = (6,(7,5))
+            plan = (6,(6,6))
             self.pace *= .91
         self.plan = plan or (2,(round(.41*obs.get("total_laps",12)),3))
         self.adaptive = adaptive

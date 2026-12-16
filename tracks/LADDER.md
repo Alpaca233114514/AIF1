@@ -1,10 +1,12 @@
 # AIF1 · 本地资格天梯和大奖赛
 
+[赛制更新](SPORT-FORMAT.md) 雨战实际使用雨胎后免除两种配方要求。旧版天气榜通过 board、history 或 audit 加 --legacy-surface 读取，可与 --energy 组合。逐圈回收实验加 --recharge 访问独立短赛榜，与 --energy 互斥。
+
 [共享放电额度天梯](ENERGY.md) 沿用直接驾驶报名和天气抽签。用 `run --energy`、`next --energy`、`watch --energy`、`board --energy`、`history --energy`、`audit --energy` 访问独立赛程与积分。普通天梯和杯赛不变。
 
 > 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享引导天梯记录用 `--legacy-shared` 读取。直接驾驶短赛 Q 改为同毫秒比较次快有效圈，再同按抽签。保留原报名，新积分表独立。旧直接驾驶积分和回放用 `board --legacy-timing`、`history --legacy-timing`、`audit --legacy-timing` 读取。大奖赛不变。
 
-默认直接驾驶 12 圈正赛启用[随机天气与雨胎](PROTOCOL.md#直接驾驶天梯天气-surface-1)。每场有一半概率全程降雨，另一半全程干地。沿用报名，积分按 `-surface-1` 分榜。用 `board`、`history` 或 `audit` 加 `--legacy-dry` 读取天气上线前采用次快圈计时的榜单。更早的计时规则仍用 `--legacy-timing`。
+默认直接驾驶 12 圈正赛启用[随机天气与雨胎](PROTOCOL.md#直接驾驶天梯天气-surface-2)。每场有一半概率全程降雨，另一半全程干地。沿用报名，积分按 `-surface-2` 分榜。用 `board`、`history` 或 `audit` 加 `--legacy-dry` 读取天气上线前采用次快圈计时的榜单。更早的计时规则仍用 `--legacy-timing`。
 
 **同场排位试验**见 [weekend-1](WEEKEND.md)。以下命令中的 `ladder` 子命令后都加 `--shared` 即可使用独立报名和榜单。天梯每站只有一场全员 Q。新杯赛最多 22 车，创建时锁定整季车手、硬件与最多三套调校。下文描述默认旧制。
 

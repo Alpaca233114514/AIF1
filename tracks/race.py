@@ -236,6 +236,8 @@ def main():
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
     parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
+    parser.add_argument("--soft-range",action="store_true",help="experimental softer dry short race range")
+    parser.add_argument("--recharge",action="store_true",help="short race lap recovery limit")
     parser.add_argument("--energy",action="store_true",help="share a deployment allowance between Q and race")
     parser.add_argument("--tread",action="store_true",help="fixed wet short race with groove wear")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
@@ -278,6 +280,10 @@ def main():
     direct = not (args.live or args.humans or args.legacy_guided)
     if direct:
         from direct import DirectSprint, DirectRace
+    if args.soft_range and (not direct or args.mode!="short" or args.weekend or args.tread):
+        parser.error("--soft-range requires a dry direct short race without legacy qualifying")
+    if args.recharge and (not direct or args.mode!="short" or args.weekend or args.energy):
+        parser.error("--recharge requires a fresh direct short race without --energy")
     if args.energy and (not direct or args.mode!="short" or not args.shared):
         parser.error("--energy requires a shared direct short race")
     if args.tread and (not direct or args.mode!="short" or args.weekend):
@@ -345,6 +351,11 @@ def main():
         if args.tread:
             from surface_lab import TreadRace
             race = partial(TreadRace,mode="short",weather="lasting")
+        if args.soft_range:
+            from nomination import NominationRace
+            race = partial(NominationRace,mode="short",weather="dry")
+        if args.recharge:
+            race = partial(race,recharge=True)
         if args.energy:
             race = partial(race,allowance=[grid["entries"][i]["allowance_kj"] for i in order])
         if args.shared and args.aero_trial:

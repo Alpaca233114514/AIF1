@@ -93,10 +93,18 @@ def _verify(doc, expand):
             if not direct or not isinstance(h["surface"],dict):
                 raise ValueError("invalid weather replay")
             variant = SurfaceRace
+            if "nomination" in h:
+                from nomination import NominationRace
+                variant = NominationRace
             if "tread" in h:
                 from surface_lab import TreadRace
                 variant = TreadRace
-            factory = partial(variant,weather=h["surface"].get("weather"))
+            factory = partial(variant,weather=h["surface"].get("weather"),
+                              surface_version=h["surface"].get("version"))
+        if "lap_recharge_kj" in h:
+            if not direct:
+                raise ValueError("invalid lap recharge")
+            energy["recharge"] = True
         g = factory(*args,**energy,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       aero_model=h.get("aero_model"),
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),

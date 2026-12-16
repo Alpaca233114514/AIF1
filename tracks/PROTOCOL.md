@@ -1,5 +1,7 @@
 # AIF1 选手协议
 
+[赛制对照](SPORT-FORMAT.md) 的 --recharge 限制正赛每圈实际回收 1000 kJ，观测 car.recharge_left_kj 为本圈剩余回收量，不能和 --energy 叠加。--soft-range 只用于本地直接驾驶干地短赛，回放标识 nomination=half-step-1。Q 与正赛沿用同一套赛车调校。
+
 本地直接驾驶短赛可选 [--energy](ENERGY.md)。一次共享 Q 与正赛共用每车 12,800 kJ 放电额度。观测 `car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电扣减，回收只增加物理电量。发车按车手身份带入 Q 余额，正赛电池充满，进站不补额度。未启用时无该字段。直接驾驶命令、天气轮胎、预算和 GP 规则不变。
 
 本地直接驾驶短赛可用 [--tread](TREAD.md) 试跑全程满湿的胎纹排水机制。5 是 INTER，6 是 WET，各两套，4 取消。复用原天气观测，回放另标 tread=grooves-1。不改变天梯抽签、计分和预算，不接受试验回放计入天梯。
@@ -13,13 +15,13 @@
 
 ## 共享排位试验 weekend-1
 
-### 直接驾驶天梯天气 surface-1
+### 直接驾驶天梯天气 surface-2
 
 默认 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。使用已结算的同榜场次数（从 0 起，即 `qualifying.seed`），独立执行 Python `Random(f"weather:{seed}").random() < .5`。命中为持续雨战，否则全干。同场、重试及相同种子共用结果，不依赖阵容、排位或进站次数。排位、杯赛、单独的 race.py 和旧引导模式沿用原规则。此为本地规则，计时预算不变。
 
-正赛首步起每车观测和每个回放帧均有 `surface`。雨战始终为 `{"raining":true,"water":1.0}`，干地始终为 `{"raining":false,"water":0.0}`。账本事件和回放头的 `surface` 含 `version="surface-1"` 和 `weather="lasting"|"dry"`。旧回放缺少此字段时按原规则复算。
+正赛首步起每车观测和每个回放帧均有 `surface`。雨战始终为 `{"raining":true,"water":1.0}`，干地始终为 `{"raining":false,"water":0.0}`。账本事件和回放头的 `surface` 含 `version="surface-2"` 和 `weather="lasting"|"dry"`。旧回放缺少此字段时按原规则复算。
 
-`D pedal steer boost pit` 的最后一列保留 0–4，新增 5 半雨胎和 6 全雨胎。首步可直接选用，省略选择（0 或 4）仍装中性胎，后续按原规则预约，4 取消。每车干湿场均另有 `car.available_sets.INTER` 和 `WET` 各两套。正赛仍须实际使用两种不同配方，雨战可用 WET 换 INTER。回放库存数组按编号减一索引，编号 4 占位为 0。
+`D pedal steer boost pit` 的最后一列保留 0–4，新增 5 半雨胎和 6 全雨胎。首步可直接选用，省略选择（0 或 4）仍装中性胎，后续按原规则预约，4 取消。每车干湿场均另有 `car.available_sets.INTER` 和 `WET` 各两套。干地仍须实际使用两种不同配方。持续雨战实际使用 INTER 或 WET 后豁免，允许 WET 换 WET，或在寿命足够时不停车。surface-1 旧回放仍要求两种配方。回放库存数组按编号减一索引，编号 4 占位为 0。
 
 | 配方 | 干地峰值 | 湿地峰值 | 等效寿命 km | 最佳温度 °C | 升温时间 s |
 | --- | --- | --- | --- | --- | --- |
@@ -84,7 +86,7 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 新版天梯为 short 12 圈，规则标识为 constructor-gp-9-short12 或 spec-gp-9-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，以下“造车与调校”起的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
 
 - 首帧 turn=0 仍然发车。输出 `速度 左偏 增压 轮胎`。第四列只接受整数 0、1、2、3、4，分别为保持、软、中、硬、取消。前两或前三列的老格式继续有效。首帧 1/2/3 选起步胎，其余默认中性。例 `96 0 1 1` 软胎起步，之后 `80 0 0 2` 预约下一次可用入口换中性胎。排位和 sprint 禁止第四列。
-- 预约持续生效，承诺线前可改或取消，库存不足保留原预约。驶过入口后再预约要等下一圈，计划末圈只能执行既有强制罚单。维修区由裁判控制，仍须回复合法动作，出站后方可重新预约。必须实际使用两种配方，否则正常冲线时黑旗。没有第四列的旧车手须更新才能满足多圈换胎要求。
+- 预约持续生效，承诺线前可改或取消，库存不足保留原预约。驶过入口后再预约要等下一圈，计划末圈只能执行既有强制罚单。维修区由裁判控制，仍须回复合法动作，出站后方可重新预约。除上述 surface-2 雨战豁免外，必须实际使用两种配方，否则正常冲线时黑旗。没有第四列的旧车手须更新才能满足多圈换胎要求。
 - `mode, total_laps, lap, wear_scale, brake` 为模式、计划圈数、当前圈（从 1 开始）、胎耗倍率、当前最大制动减速度 m/s²。正赛仅继承排位动力温度和电量，轮胎重新分配。car.wear 表示四胎中最大的磨损占比，limits 已应用抓地力。car.traffic_speed 是基于同线前车的建议跟车上限，可自行选择走线和速度。
 - `car.s` 为累计米数，`completed` 为已完成圈数。gates、nextCheckpoint.s 为单圈坐标，nextCheckpoint.distance 是到门距离。passed 和 splits 每圈重置，splits 仍用比赛累计秒数，last_lap / best_lap 为单圈秒数。正赛进程独立启动。
 - `car.tyres` 含 compound、distance（米）和按左前、右前、左后、右后排列的 life（剩余比例）、temperature / core（胎面和胎体 °C）、damage（永久热衰退）、grip（抓地倍率）。available_sets 为库存，used 为已生效配方。car.pit 的 state 依次为 TRACK、IN、SERVICE、OUT。requested 为预约编号，wait 为剩余停车步数，entry_distance 为到本圈入口的有符号米数，box 为相对计时线米数，speed_limit 为全程通道限速，transit 为当前模式通道推进速度上限，单位 m/s。维修区内 car.left 置 0，实际偏移见 car.lane_offset。
