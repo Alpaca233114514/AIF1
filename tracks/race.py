@@ -13,6 +13,7 @@ from arena import core, recording
 from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
 from constructor import load_grid
 from grand_prix import race_class
+from race_formats import FORMATS
 from dynamics import brake_limit, clamp
 from functools import partial
 
@@ -225,7 +226,7 @@ def qualify(commands, names, seed, designs):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--track", choices=PLAY_TRACKS, default=PLAY_TRACKS[0])
-    parser.add_argument("--mode",choices=["sprint","short","gp"],default="sprint")
+    parser.add_argument("--mode",choices=tuple(FORMATS),default="sprint")
     entries = parser.add_mutually_exclusive_group()
     entries.add_argument("--car", type=Path, action="append", help="one design per seat, humans first")
     entries.add_argument("--team", action="append", help="frozen team entry per seat")

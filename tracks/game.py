@@ -7,6 +7,7 @@ from physics import PhysicsEngine
 import re
 from pathlib import Path
 from arena import budget, recording
+from race_formats import FORMATS
 from constructor import Machine
 from race_control import RaceControl, running, adjusted_time, SPRINT, CONSTRUCTOR
 from sporting import SportingControl
@@ -55,6 +56,7 @@ class Game:
 
     legacy_circuits = FIRST_SEASON
     multi = False
+    replay_stride = FORMATS["sprint"].replay_stride
     finish_review = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,

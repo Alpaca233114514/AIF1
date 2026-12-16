@@ -5,6 +5,7 @@ from unittest.mock import patch
 from arena import budget, core
 from grand_prix import GrandPrix, race_class
 from race import Live
+from race_formats import FORMATS
 from verify import verify
 
 
@@ -31,6 +32,22 @@ class ScriptedDriver:
 
 
 class RecordingTests(unittest.TestCase):
+    def test_formats_have_explicit_limits_and_sampling(self):
+        expected = {"sprint": (1, 1, 10000, 35000), "short": (12, 1, 13000, 120000),
+                    "gp": (54, 10, 80000, 600000)}
+        self.assertEqual(set(FORMATS), set(expected))
+        for mode, values in expected.items():
+            with self.subTest(mode=mode):
+                game = race_class(mode)(1, 0, track="shanghai")
+                limits = budget.policy(mode=mode)
+                self.assertEqual((game.header()["laps"], game.replay_stride,
+                                  limits["match_ms"], limits["match_wall_ms"]), values)
+                self.assertIsNone(budget.policy(mode=mode, live=True)["match_wall_ms"])
+        with self.assertRaises(ValueError):
+            budget.policy(mode="typo")
+        with self.assertRaises(ValueError):
+            race_class("typo")
+
     def test_missing_seat_rejected_before_launch(self):
         with patch.object(core, "Bot") as start:
             with self.assertRaises(ValueError):

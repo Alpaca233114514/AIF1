@@ -77,7 +77,7 @@ def project(replay, track, names, layouts):
     if (header["format"] != "AIF1/1" or header["track"] != track or names != replay["names"]
             or track not in read(ROOT / "circuits.json")):
         raise ValueError("赛道或发车名单与回放不符，轨迹仅支持天梯目录内的赛道")
-    if replay.get("stride") in (0, 10):
+    if replay.get("stride", 1) != 1:
         from verify import verify
         verify(replay, expand=True)
     if track not in layouts:

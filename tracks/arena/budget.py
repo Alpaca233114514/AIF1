@@ -14,10 +14,16 @@ MATCH_WALL_MS = 35_000
 MAX_LINE = 1000
 MAX_STDOUT = 8 * 1024 * 1024
 MAX_STDERR = 16_384
+MULTI_LIMITS = {"short": (13000, 120000), "gp": (80000, 600000)}
 
 
 def policy(live=False, mode=None):
-    cpu, wall = {"short": (13000, 120000), "gp": (80000, 600000)}.get(mode,(MATCH_MS,MATCH_WALL_MS))
+    if mode in (None, "sprint"):
+        cpu, wall = MATCH_MS, MATCH_WALL_MS
+    elif mode in MULTI_LIMITS:
+        cpu, wall = MULTI_LIMITS[mode]
+    else:
+        raise ValueError(f"unknown race mode: {mode}")
     return dict(first_ms=FIRST_MS, step_ms=STEP_MS, match_ms=cpu,
                 max_timeouts=MAX_TIMEOUTS, first_wall_ms=FIRST_WALL_MS,
                 step_wall_ms=STEP_WALL_MS, match_wall_ms=None if live else wall,

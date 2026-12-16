@@ -3,7 +3,8 @@ from math import floor
 import legacy_physics
 import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
-from arena import budget, recording
+from arena import budget
+from race_formats import FORMATS, race_format
 from game import Game, DT, MARGIN, PHYSICS, PIT_VERSIONS
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
@@ -11,7 +12,7 @@ from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
 VERSION = "constructor-gp-9"
-LADDER_LAPS = 12
+LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
 LANES = {"baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
@@ -22,7 +23,7 @@ LANES = {"baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "mon
 
 def race_class(mode):
     from functools import partial
-    return Game if mode=="sprint" else partial(GrandPrix,mode=mode)
+    return partial(GrandPrix,mode=mode) if race_format(mode).multi else Game
 
 
 class GrandPrix(Game):
@@ -31,12 +32,13 @@ class GrandPrix(Game):
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False):
+        ruleset = race_format(mode)
+        if not ruleset.multi:
+            raise ValueError("GrandPrix requires a multi-lap mode")
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
                          penalties=penalties,recovery=recovery,physics=physics)
-        if mode not in ("short","gp"):
-            raise ValueError("unknown race mode")
         self.mode = mode
-        self.replay_stride = recording.COMPACT if mode=="gp" else recording.FULL
+        self.replay_stride = ruleset.replay_stride
         self.finish_review = self.physics == "grip-17" and not legacy_finish_review
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
@@ -57,7 +59,7 @@ class GrandPrix(Game):
         self.control.circuit = self.length
         key = self.track["id"]
         full = int((260000 if key=="monaco" else 290000)//self.length)+1
-        self.laps = full if mode=="gp" else (6 if legacy_six else LADDER_LAPS)
+        self.laps = full if ruleset.laps is None else (6 if legacy_six else ruleset.laps)
         if mode=="short" and not legacy_six:
             self.rules += f"-short{LADDER_LAPS}"
         self.scale = full/self.laps

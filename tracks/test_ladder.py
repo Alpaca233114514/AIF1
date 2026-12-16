@@ -99,6 +99,25 @@ class RatingTests(unittest.TestCase):
         self.assertEqual([r["points"] for r in cars],[7.5,7.5,6,0])
         self.assertEqual([r["rank"] for r in championship([dict(cars=cars)])],[1,1,3,4])
 
+    def test_score_cutoff_never_creates_negative_points(self):
+        for mode, cutoff, total in (("sprint",8,36), ("short",8,36), ("gp",10,101)):
+            with self.subTest(mode=mode):
+                cars = []
+                for seat in range(22):
+                    t = 90 + (cutoff-1 if seat == cutoff else seat)
+                    car = dict(finish=t, status="OK")
+                    if mode != "sprint":
+                        car.update(classified=True, completed=12, lap_start=t)
+                    cars.append(car)
+                ranked = points(cars,mode)
+                self.assertEqual(sum(c["points"] for c in ranked), total)
+                self.assertEqual([c["points"] for c in ranked[cutoff-1:cutoff+1]], [.5,.5])
+                self.assertTrue(all(c["points"]==0 for c in ranked[cutoff+1:]))
+
+    def test_unknown_scoring_format_cannot_fall_back_to_short(self):
+        with self.assertRaises(ValueError):
+            points([], "typo")
+
     def test_catalog(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
