@@ -68,7 +68,12 @@ def _verify(doc, expand):
         raise ValueError("invalid human seats")
     recovery = physics in ("grip-2","grip-3",*SPORTING_VERSIONS)
     legacy_limits = "race_limits" not in h
-    if "mode" in h:
+    if "qualifying" in h:
+        from qualifying import Qualifying
+        q = h["qualifying"]
+        g = Qualifying(*args,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
+                       legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
+    elif "mode" in h:
         g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_finish_review="finish_review" not in h,
@@ -115,7 +120,7 @@ def _verify(doc, expand):
                 g.retire(i)
             if a and i in retired and retired[i] <= tick:
                 raise ValueError(f"action after retirement at {turn}")
-            if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal"}:
+            if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal","q"}:
                 raise ValueError(f"invalid action at {turn}")
             if a:
                 if any(type(value) not in (int, float) for value in a.values()):
@@ -123,6 +128,10 @@ def _verify(doc, expand):
                 if "v" not in a or "left" not in a:
                     raise ValueError(f"incomplete action at {turn}")
                 extra = f' {a["pit"]}' if "pit" in a else ""
+                if "q" in a:
+                    if "qualifying" not in h or "pit" not in a:
+                        raise ValueError(f"unexpected qualifying intent at {turn}")
+                    extra += f' {a["q"]}'
                 orders[i] = g.decode(i, f'{a["v"]} {a["left"]} {a.get("boost", 0)}'+extra)
                 if i<humans or "pedal" in a:
                     pedal = a.get("pedal")

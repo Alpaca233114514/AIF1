@@ -20,6 +20,8 @@ from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
+from qualifying import FORMAT
+import weekend
 
 
 def dump(data):
@@ -96,6 +98,13 @@ def peak_kmh(replay,seat,mode):
     return round(3.6*speed,3)
 
 
+def save_replay(folder,replay):
+    path = folder/(uuid.uuid4().hex+".json.gz")
+    with gzip.open(path,"xt",encoding="utf-8",compresslevel=2) as f:
+        json.dump(replay,f,ensure_ascii=False,separators=(",",":"))
+    return str(path)
+
+
 def measured(track,commands,names,designs,carry,folder,mode="sprint"):
     game = partial(race_class(mode),designs=designs,carry=carry,track=track)
     for _ in range(2):
@@ -104,9 +113,7 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint"):
             break
     else:
         raise RuntimeError("两次触发全场墙钟时限，本场不计分")
-    path = folder/(uuid.uuid4().hex+".json.gz")
-    with gzip.open(path,"xt",encoding="utf-8",compresslevel=2) as f:
-        json.dump(replay,f,ensure_ascii=False,separators=(",",":"))
+    path = save_replay(folder,replay)
     records = {}
     for i,(name,c,b) in enumerate(zip(names,result["stats"]["cars"],result["bots"])):
         records[name] = dict(finish=None if b["dead"] else c["finish"],splits=c["splits"],
@@ -123,8 +130,22 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint"):
     return records,str(path)
 
 
+def season_entry(team,entry,calendar,sealed=None):
+    setups = {}
+    for track in calendar:
+        d = equipment(entry,track) if sealed is None else sealed.get(track)
+        if not d or quote(Machine(d),entry["design"])["parts"]:
+            raise ValueError(f"{team} 需要使用相同硬件并提交 {track} 调校")
+        setups[track] = d
+    frozen = dict(entry,setups=setups)
+    packages = {ticket(frozen,k) for k in calendar}
+    if len(packages)>3:
+        raise ValueError(f"{team} 全季最多三套调校，当前 {len(packages)} 套")
+    return dict(revision=entry["revision"],setups=setups,packages=len(packages))
+
+
 class Ladder:
-    def __init__(self,path,*,classic=False):
+    def __init__(self,path,*,classic=False,shared=False):
         self.path = Path(path).resolve()
         self.path.parent.mkdir(exist_ok=True,parents=True)
         self.folder = self.path.with_name(self.path.name+".races")
@@ -140,7 +161,8 @@ class Ladder:
         CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
         CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
         """)
-        self.rules = CONSTRUCTOR if classic else VERSION
+        self.shared = shared
+        self.rules = VERSION+"-"+FORMAT if shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
         with self.db:
             for track,kind in CIRCUITS.items():
@@ -222,6 +244,8 @@ class Ladder:
     def race_rules(self,series="",six=False):
         if six:
             return OLD_VERSION
+        if self.shared:
+            return self.rules if series else LADDER_VERSION+"-"+FORMAT
         return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
 
     def events(self,series="",*,six=False):
@@ -252,15 +276,27 @@ class Ladder:
                 e = roster[t]
                 cmd = command(e["files"],Path(tmp)/str(i),self.folder/"build")
                 commands[t]=cmd
-                q[t],hit = self.qualifying(t,e,k,cmd)
+            if self.shared:
+                report = weekend.qualify(k,mode,[commands[t] for t in teams],teams,
+                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder))
+                grid = [teams[i] for i in report["grid"]]
+                for row in report["entries"]:
+                    q[row["driver"]] = dict(finish=None if row["best_ms"] is None else row["best_ms"]/1000,
+                                            file=row["file"],faults=row["q_faults"])
+            for t in teams:
+                e = roster[t]
+                hit = False
+                if not self.shared:
+                    q[t],hit = self.qualifying(t,e,k,commands[t])
                 entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
                     car=equipment(e,k)["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
                     cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
-            grid = qualifying_grid(q,IDS.index(k))
-            if not grid:
-                raise ValueError("全员未通过排位，没有有效比赛")
+            if not self.shared:
+                grid = qualifying_grid(q,IDS.index(k))
+                if not grid:
+                    raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
-                                      [q[t]["carry"] for t in grid],self.folder,mode)
+                                      None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode)
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
@@ -269,13 +305,16 @@ class Ladder:
                      file=replay)
         if mode=="short":
             event["laps"] = LADDER_LAPS
+        if self.shared:
+            event["qualifying"] = report
         # 结算时再核对快照，避免两个调度进程重复记分。 Reject stale concurrent race commits.
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             count = self.db.execute("SELECT COUNT(*) FROM races WHERE rules=? AND series=?",
                                     (self.race_rules(series),series)).fetchone()[0]
             active = self.roster()
-            if count!=prior or any(active[t]["revision"]!=roster[t]["revision"] for t in teams):
+            frozen = self.shared and series
+            if count!=prior or (not frozen and any(active[t]["revision"]!=roster[t]["revision"] for t in teams)):
                 raise ValueError("报名或赛程在比赛期间发生变化，本场未计分")
             num = self.db.execute("INSERT INTO races(rules,series,data) VALUES(?,?,?)",
                                   (self.race_rules(series),series,dump(event))).lastrowid
@@ -308,7 +347,20 @@ class Ladder:
         elif not count:
             raise ValueError("找不到赛季")
         else:
-            config = admission(self.events(),self.roster(),CIRCUITS)
+            roster = self.roster()
+            if self.shared:
+                if len(roster)<2:
+                    raise ValueError("至少需要两支车队")
+                seeds = sorted(roster)
+                if len(seeds)>22:
+                    seeds = [r["team"] for r in self.standings()["standings"] if not r["provisional"]][:22]
+                    if len(seeds)<22:
+                        raise ValueError("不足 22 支转正车队，请继续天梯匹配")
+                frozen = {t:season_entry(t,roster[t],IDS,
+                          request(t,db=self.path)["state"]["locked"] if sealed else None) for t in seeds}
+                config = dict(seeds=seeds,deciders=[],frozen=frozen)
+            else:
+                config = admission(self.events(),roster,CIRCUITS)
             config.update(calendar=list(IDS),sealed=sealed)
             with self.db:
                 self.db.execute("INSERT INTO championships VALUES(?,?,?)",(self.rules,name,dump(config)))
@@ -323,7 +375,7 @@ class Ladder:
                 mode,track,teams = "playoff",deciders[len(playoff)],entrants[4:12]
                 finalists = None
             else:
-                finalists = entrants[:GRID]
+                finalists = entrants if self.shared else entrants[:GRID]
                 if deciders:
                     order = {r["team"]:(-r["points"],*[-x for x in r["places"]]) for r in championship(playoff)}
                     finalists = entrants[:4]+sorted(entrants[4:12],key=order.get)[:4]
@@ -332,8 +384,16 @@ class Ladder:
                 mode,track,teams = "grand_prix",config["calendar"][len(rounds)],finalists
             if len(events)-previous>=count:
                 break
-            roster = self.roster()
-            if config["sealed"] and mode=="grand_prix":
+            if self.shared:
+                roster = {}
+                for t,snapshot in config["frozen"].items():
+                    rev = snapshot["revision"]
+                    row = self.db.execute("SELECT data FROM entries WHERE id=? AND team=? AND rules=?",
+                                          (rev,t,self.rules)).fetchone()
+                    roster[t] = dict(json.loads(row[0]),revision=rev,setups=snapshot["setups"])
+            else:
+                roster = self.roster()
+            if not self.shared and config["sealed"] and mode=="grand_prix":
                 for t in teams:
                     design = request(t,db=self.path)["state"]["locked"].get(track)
                     if not design or quote(Machine(design),roster[t]["design"])["parts"]:
@@ -341,6 +401,8 @@ class Ladder:
                     roster[t]["setups"][track] = design
             plan = dict(mode=mode,track=track,teams=teams)
             events.append(self.weekend(plan,roster,name,len(events)))
+        if self.shared:
+            config["packages"] = {t:s["packages"] for t,s in config.pop("frozen").items()}
         return dict(name=name,**config,finalists=finalists,played=len(rounds),
                     complete=len(rounds)==len(config["calendar"]),standings=championship(rounds),
                     playoff=championship(playoff),events=events,**extra_tables(rounds))
@@ -373,6 +435,32 @@ def admission(events,roster,catalog):
     return dict(seeds=seeds,deciders=deciders)
 
 
+def audit_grid(event,race,read):
+    report = event["qualifying"]
+    names = [row["driver"] for row in report["entries"]]
+    if len(set(names))!=len(names) or sorted(names)!=sorted(race["names"]) or race["header"].get("carry") is not None:
+        raise ValueError("共享排位阵容或重置状态不符")
+    cars = dict(zip(race["names"],race["header"]["designs"]))
+    sessions = iter(report["sessions"])
+
+    def run(stage,entrants,fallback):
+        session = next(sessions,None)
+        if not session:
+            raise ValueError("排位阶段缺失")
+        return read(session["file"]),session["file"]
+
+    expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run)
+    if report!=expected or [names[i] for i in expected["grid"]]!=race["names"]:
+        raise ValueError("共享排位发车顺序不符")
+    by_team = {c["team"]:c for c in event["cars"]}
+    for row in expected["entries"]:
+        c = by_team[row["driver"]]
+        seconds = None if row["best_ms"] is None else row["best_ms"]/1000
+        if (c["qualifying"]!=seconds or c["q_faults"]!=row["q_faults"] or c["q_file"]!=row["file"]
+                or c["cached"] or not c["grid"]):
+            raise ValueError("共享排位成绩不符")
+
+
 def audit(events):
     from verify import verify
     count = ticks = 0
@@ -401,49 +489,55 @@ def audit(events):
             raise ValueError("正赛阵容或赛道不符")
         if event["kind"]!=CIRCUITS[event["track"]]:
             raise ValueError("赛道类别不符")
-        qualifying = {}
-        for c in event["cars"]:
-            q = read(c["q_file"])
-            if q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]:
-                raise ValueError("排位身份或赛道不符")
-            if q["header"].get("mode") or q["header"].get("carry") is not None:
-                raise ValueError("排位必须使用冷车单圈")
-            car = q["result"]["stats"]["cars"][0]
-            driver = q["result"]["bots"][0]
-            if driver["name"]!=c["team"] or c["q_faults"]!=len(driver["faults"]):
-                raise ValueError("排位车手或故障记录不符")
-            finish = None if driver["dead"] else car["finish"]
-            qualifying[c["team"]] = dict(finish=finish,splits=car["splits"])
-            if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
-                raise ValueError("排位成绩不符")
-            if not c["grid"] and (c["status"]!="DNS" or c.get("classified") or c["finish"] is not None):
-                raise ValueError("未发车选手不能计分")
-            if c["grid"]:
-                i = c["grid"]-1
-                if (q["header"]["designs"][0]!=race["header"]["designs"][i]
-                        or carry_over(car)!=race["header"]["carry"][i]):
-                    raise ValueError("正赛设计或继承状态不符")
-                final = race["result"]["stats"]["cars"][i]
-                bot = race["result"]["bots"][i]
-                if (bot["name"] != c["team"] or c["retired"] != bot["dead"]
-                        or c["status"] != status_of(final, bot["dead"])
-                        or c["faults"] != len(bot["faults"]) or c["slides"] != final["slides"]
-                        or c["splits"] != final["splits"] or c["peak_kmh"]!=peak_kmh(race,i,mode)):
-                    raise ValueError("正赛车手、状态或分段记录不符")
-                if mode!="sprint":
-                    if (any(final[k]!=c[k] for k in ("completed","classified","lap_start","stops","best_lap","used"))
-                            or c["stints"]!=race["result"]["stats"]["stints"][i]):
-                        raise ValueError("正赛圈数或轮胎记录不符")
-                time_s = final["finish"]
-                if any(final.get(k)!=c.get(k) for k in ("penalty_s","finish_adjustment_s","adjusted_time")):
-                    raise ValueError("正赛罚时或罚后时间不符")
-                if "flag" in final and (any(final[k] != c.get(k) for k in ("flag","strikes","reason"))
-                                        or (c["status"]=="DSQ") != (final["flag"]=="BLACK")):
-                    raise ValueError("正赛旗语不符")
-                if (None if race["result"]["bots"][i]["dead"] else time_s)!=c["finish"]:
-                    raise ValueError("正赛成绩不符")
-        if len(qualifying)!=len(event["cars"]) or qualifying_grid(qualifying,IDS.index(event["track"]))!=race["names"]:
-            raise ValueError("排位发车顺序不符")
+        shared = "qualifying" in event
+        if shared:
+            audit_grid(event,race,read)
+        else:
+            qualifying = {}
+            for c in event["cars"]:
+                q = read(c["q_file"])
+                if q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]:
+                    raise ValueError("排位身份或赛道不符")
+                if q["header"].get("mode") or q["header"].get("carry") is not None:
+                    raise ValueError("排位必须使用冷车单圈")
+                car = q["result"]["stats"]["cars"][0]
+                driver = q["result"]["bots"][0]
+                if driver["name"]!=c["team"] or c["q_faults"]!=len(driver["faults"]):
+                    raise ValueError("排位车手或故障记录不符")
+                finish = None if driver["dead"] else car["finish"]
+                qualifying[c["team"]] = dict(finish=finish,splits=car["splits"])
+                if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
+                    raise ValueError("排位成绩不符")
+                if not c["grid"] and (c["status"]!="DNS" or c.get("classified") or c["finish"] is not None):
+                    raise ValueError("未发车选手不能计分")
+                if c["grid"]:
+                    i = c["grid"]-1
+                    if (q["header"]["designs"][0]!=race["header"]["designs"][i]
+                            or carry_over(car)!=race["header"]["carry"][i]):
+                        raise ValueError("正赛设计或继承状态不符")
+            if len(qualifying)!=len(event["cars"]) or qualifying_grid(qualifying,IDS.index(event["track"]))!=race["names"]:
+                raise ValueError("排位发车顺序不符")
+        for c in grid:
+            i = c["grid"]-1
+            final = race["result"]["stats"]["cars"][i]
+            bot = race["result"]["bots"][i]
+            if (bot["name"] != c["team"] or c["retired"] != bot["dead"]
+                    or c["status"] != status_of(final, bot["dead"])
+                    or c["faults"] != len(bot["faults"]) or c["slides"] != final["slides"]
+                    or c["splits"] != final["splits"] or c["peak_kmh"]!=peak_kmh(race,i,mode)):
+                raise ValueError("正赛车手、状态或分段记录不符")
+            if mode!="sprint":
+                if (any(final[k]!=c[k] for k in ("completed","classified","lap_start","stops","best_lap","used"))
+                        or c["stints"]!=race["result"]["stats"]["stints"][i]):
+                    raise ValueError("正赛圈数或轮胎记录不符")
+            time_s = final["finish"]
+            if any(final.get(k)!=c.get(k) for k in ("penalty_s","finish_adjustment_s","adjusted_time")):
+                raise ValueError("正赛罚时或罚后时间不符")
+            if "flag" in final and (any(final[k] != c.get(k) for k in ("flag","strikes","reason"))
+                                    or (c["status"]=="DSQ") != (final["flag"]=="BLACK")):
+                raise ValueError("正赛旗语不符")
+            if (None if race["result"]["bots"][i]["dead"] else time_s)!=c["finish"]:
+                raise ValueError("正赛成绩不符")
         if points([c.copy() for c in event["cars"]],mode)!=event["cars"]:
             raise ValueError("积分不符")
     return dict(events=len(events),replays=count,ticks=ticks)
@@ -462,6 +556,7 @@ def main():
         sub.add_argument("--db",type=Path,default=DB)
         versions = sub.add_mutually_exclusive_group()
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
+        versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
             versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
         if name=="register":
@@ -481,7 +576,7 @@ def main():
         p.error("--six 仅用于六圈天梯，不适用于杯赛")
     if hasattr(a,"count") and a.count<int(a.action!="cup"):
         p.error("invalid count")
-    with closing(Ladder(a.db,classic=a.classic)) as league:
+    with closing(Ladder(a.db,classic=a.classic,shared=a.shared)) as league:
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
