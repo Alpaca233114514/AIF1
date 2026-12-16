@@ -1,5 +1,6 @@
 """Multi-lap races on the same track samples and constructor powertrain as Game."""
 from math import floor
+import json
 import legacy_physics
 import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
@@ -129,6 +130,7 @@ class GrandPrix(Game):
             if self.control.penalties is not None:
                 fields += ("penalty_s",)
             self.cached = dict(cars=[{k:c[k] for k in fields} for c in self.cars],control=self.control.state())
+            self.encoded_cars = None
             if self.stewards:
                 for i,(car,p) in enumerate(zip(self.cached["cars"],self.pits)):
                     if p["phase"] in PROTECTED:
@@ -173,6 +175,15 @@ class GrandPrix(Game):
         if self.stewards:
             self.stewards.observe(i,state)
         return obs
+
+    def encode(self,i):
+        # 每步共享车阵只编码一次，保持字段顺序。 Encode the shared grid once per tick in wire order.
+        obs = self.observe(i)
+        if self.encoded_cars is None:
+            self.encoded_cars = json.dumps(obs["cars"],separators=(",",":"))
+        obs["cars"] = None
+        wire = json.dumps(obs,separators=(",",":"))
+        return wire.replace('"cars":null','"cars":'+self.encoded_cars,1)+"\n"
 
     def speed_limit(self,i,span):
         l,r = self.rubber[i].corner
