@@ -5,10 +5,35 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview, project, website
+from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_record_cycles_and_penalties(self):
+        leaders = {}
+        def race(physics="grip-17", laps=2, penalty=5):
+            cars = [dict(team=n,status="OK",classified=True,finish=t,lap_start=t,completed=2,
+                         penalty_s=penalty if n=="A" else 0) for n,t in zip("AB",[199,200])]
+            event = dict(track="shanghai",distance="short",cars=cars)
+            frames = [dict(cars=[dict(completed=i,last_lap=t,lap_start=end,limits_count=count)
+                                 for t,end,count in row]) for i,row in enumerate([
+                                     [(100,100,0),(100.000001,100.000001,0)],
+                                     [(99,199,1),(99.999999,200,0)]],1)]
+            replay = dict(header=dict(physics=physics,rules="short",dt=.1,laps=laps),names=list("AB"),
+                          frames=frames,result=dict(stats={}))
+            race_records(replay,event,leaders)
+            return event.get("records",[])
+        first, second, total = race()
+        self.assertFalse(first["current"])
+        self.assertEqual((second["gain"],second["seat"]),(.000001,1))
+        self.assertEqual((total["kind"],total["seat"],total["elapsed"]),("race",1,200))
+        self.assertEqual(race(),[])
+        self.assertEqual(race(laps=3),[])
+        self.assertEqual(race(penalty=0)[0]["elapsed"],199)
+        self.assertFalse(total["current"])
+        self.assertTrue(second["current"])
+        self.assertEqual(len(race("grip-18")),3)
+
     def test_meow_panels_and_driverless_web_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -80,10 +105,11 @@ class ArenaExportTests(unittest.TestCase):
         design = json.loads(Path(__file__).with_name("designs").joinpath("apex.json").read_text("utf8"))
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11",
                                designs=[dict(design, secret="private", cooling=dict(design["cooling"], secret="private"))],
-                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, secret="private")),
+                               pit_lane=dict(entry=-10, exit=25, boxes=[-5], side=1, limit=20, secret="private")),
                    names=[self.name],
                    frames=[dict(turn=i, cars=[dict(s=i*6, stops=i, left=1.2, steer=.02, v=60,
-                                                  ghost=bool(i), lane="IN", secret="private")]) for i in range(2)],
+                                                  ghost=bool(i), lane="IN", pit=dict(wait=23, serving=5, request=2,
+                                                  denial=None, secret="private"), secret="private")]) for i in range(2)],
                    result=dict(self.result, bots=[dict(avg_ms=.2, p99_ms=.5, max_ms=2,
                                                       faults=["private"], stderr="private")]))
         with tempfile.TemporaryDirectory() as folder:
@@ -98,9 +124,11 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual(race["designs"], [design])
             self.assertEqual(data["layouts"]["shanghai"]["id"], "shanghai")
             self.assertEqual(race["pitLane"]["boxes"], [-5])
+            self.assertEqual(race["pitLane"]["limit"], 20)
             self.assertEqual(race["track"], "shanghai")
             self.assertEqual(dict(zip(race["poseKeys"], race["poses"][1][0])),
-                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1))
+                             dict(left=1.2, steer=.02, v=60, ghost=True, lane="IN", stops=1,
+                                  pit_wait=23, pit_serving=5, pit_request=2, pit_denial=None))
 
     def test_late_ghost_and_single_contact_verdict(self):
         names=["A","B"]

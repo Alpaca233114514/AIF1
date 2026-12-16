@@ -45,18 +45,24 @@ class RatingTests(unittest.TestCase):
 
     def test_groups_and_modes(self):
         catalog = dict(CIRCUITS,other="speed")
-        roster = entries(14,catalog)
+        roster = entries(28,catalog)
         events,seen=[],set()
         for i in range(20):
             p = schedule(events,roster,catalog)
             self.assertEqual(p["mode"],MODES[i%10])
-            self.assertEqual(len(set(p["teams"])),8)
+            self.assertEqual(len(set(p["teams"])),22)
             key=(p["track"],tuple(sorted(p["teams"])))
             self.assertNotIn(key,seen)
             seen.add(key)
             events.append(event(p["teams"],p["track"],p["kind"]))
         self.assertEqual({e["track"] for e in events},set(catalog))
         self.assertTrue(all(r["races"]>0 for r in board(events,roster,catalog)))
+
+    def test_grid_sizes(self):
+        for n in (2, 8, 14, 22, 23):
+            roster = entries(n)
+            self.assertEqual(len(schedule([],roster,CIRCUITS)["teams"]),min(n,22))
+            self.assertEqual(len(schedule([],roster,CIRCUITS,classic=True)["teams"]),min(n,8))
 
     def test_dedup_and_new_track(self):
         roster = entries(8)
