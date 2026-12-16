@@ -236,6 +236,7 @@ def main():
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
     parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
+    parser.add_argument("--tread",action="store_true",help="fixed wet short race with groove wear")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
     parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
@@ -276,6 +277,8 @@ def main():
     direct = not (args.live or args.humans or args.legacy_guided)
     if direct:
         from direct import DirectSprint, DirectRace
+    if args.tread and (not direct or args.mode!="short" or args.weekend):
+        parser.error("--tread requires direct short without legacy weekend")
     drivers = args.players
     if not drivers and direct:
         drivers = [ROOT/"drivers"/"free.py"]*2
@@ -336,6 +339,9 @@ def main():
         race = sprint if args.mode == "sprint" else race_class(args.mode)
         if direct and args.mode!="sprint":
             race = partial(DirectRace,mode=args.mode)
+        if args.tread:
+            from surface_lab import TreadRace
+            race = partial(TreadRace,mode="short",weather="lasting")
         if args.shared and args.aero_trial:
             race = partial(race, aero_model=AERO_TRIAL)
         result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)

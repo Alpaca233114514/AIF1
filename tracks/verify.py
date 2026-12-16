@@ -86,7 +86,11 @@ def _verify(doc, expand):
             from functools import partial
             if not direct or not isinstance(h["surface"],dict):
                 raise ValueError("invalid weather replay")
-            factory = partial(SurfaceRace,weather=h["surface"].get("weather"))
+            variant = SurfaceRace
+            if "tread" in h:
+                from surface_lab import TreadRace
+                variant = TreadRace
+            factory = partial(variant,weather=h["surface"].get("weather"))
         g = factory(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       aero_model=h.get("aero_model"),
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),

@@ -487,6 +487,8 @@ def audit(events):
         nonlocal count,ticks
         with gzip.open(path,"rt",encoding="utf-8") as f:
             replay = json.load(f)
+        if "tread" in replay["header"]:
+            raise ValueError("天梯不接受实验排水规则")
         if "aero_model" in replay["header"]:
             raise ValueError("天梯不接受试验气动规则回放")
         ticks += verify(replay)

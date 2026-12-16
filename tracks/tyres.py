@@ -11,6 +11,7 @@ class Tyres:
         self.kind = compound
         self.name = name or NAMES[compound-1]
         self.peak, self.km, self.opt, self.tau = spec or SPECS[compound-1]
+        self.slick_peak = None
         self.distance = 0.
         self.life = [1.]*4
         self.skin = [75.]*4
@@ -24,7 +25,9 @@ class Tyres:
             delta = .62*self.skin[i]+.38*self.core[i]-self.opt
             heat = min(.19, .00013*delta**2)
             loss = .045*(1-life)+.45*max(0., .36-life)**1.65+.82*max(0., .15-life)
-            self.grip[i] = self.peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
+            # 残余沟深决定排水能力。 Worn grooves approach slick contact on the same wet road.
+            peak = self.peak if self.slick_peak is None else self.slick_peak+(self.peak-self.slick_peak)*life
+            self.grip[i] = peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
         self.brake = min(1.04, .33*sum(self.grip[:2])+.17*sum(self.grip[2:]))
         self.drive = min(1.04, sum(self.grip[2:])*.5)
         # 弯中外侧承重更多。 Outside tyres carry more load in corners.

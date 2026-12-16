@@ -1,5 +1,7 @@
 # AIF1 选手协议
 
+本地直接驾驶短赛可用 [--tread](TREAD.md) 试跑全程满湿的胎纹排水机制。5 是 INTER，6 是 WET，各两套，4 取消。复用原天气观测，回放另标 tread=grooves-1。不改变天梯抽签、计分和预算，不接受试验回放计入天梯。
+
 > 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享天梯记录用 `--legacy-shared` 读取。
 
 [赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-17 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，AIF1 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
