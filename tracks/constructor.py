@@ -6,6 +6,9 @@ from steering import FRONT, Geometry, WHEELBASE
 from suspension import CG
 from dynamics import battery_draw
 
+BUILD_BUDGET = 100_000_000
+AERO_TRIAL = "wing-inlet-1"
+
 # 名称、单位、下限、上限、步长、基准、免费调校。 Label, unit, range, step, default, setup.
 FIELDS = {
     "front_wing": {
@@ -76,7 +79,7 @@ def wing(w):
 
 
 class Machine:
-    def __init__(self, raw, legacy=False, *, adjustable=True):
+    def __init__(self, raw, legacy=False, *, adjustable=True, aero_model=None):
         self.legacy = legacy
         d = self.design = normalize(raw)
         front, fl, fd = wing(d["front_wing"])
@@ -105,6 +108,15 @@ class Machine:
         self.width = max(1.881, d["front_wing"]["width"])
         self.length = 5.394
         self.drag = .76+fd+rd+.135*duct+.04*core+.055*depth*ramp*loading**2
+        if aero_model is not None:
+            if aero_model != AERO_TRIAL or not self.adjustable:
+                raise ValueError("unsupported constructor aero model")
+            # 进气口与底板共用截面，按设计步长向下取整。 Round down to a legal inlet step.
+            depth_mm = round(floor["channel_depth"]*1000)
+            max_inlet = (560-3*depth_mm)//2
+            if round(c["intake_area"]*1000) > max_inlet:
+                raise ValueError(f'{d["car_name"]} 底板深 {depth_mm} mm 时 cooling.intake_area 上限为 {max_inlet/1000:.3f} m²')
+            self.drag += .54*(front+rear-1.05)
         self.cool = .019*duct**.85*core**.55
         # 前后轴负载不均会限制可用抓地。 Axle imbalance limits usable aero grip.
         self.aero_bias = fl-.51*(fl+rl)
@@ -123,6 +135,8 @@ class Machine:
                           cooling=2+3*duct*core)
         self.costs = {k: round(v*1_000_000) for k,v in self.costs.items()}
         self.cost = 15_000_000 + sum(self.costs.values())
+        if aero_model is not None and self.cost > BUILD_BUDGET:
+            raise ValueError(f'{d["car_name"]} 造价 {self.cost} 超出预算 {BUILD_BUDGET}')
 
     def aero(self, bump, v=200/3.6):
         movement = bump*(6-2*self.spring-1.5*self.damper)

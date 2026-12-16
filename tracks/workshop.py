@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from constructor import Machine, FIELDS, normalize
+from constructor import BUILD_BUDGET, Machine, FIELDS, normalize
 from game import Game, IDS, ROOT, DT, carry_over, CIRCUITS, DESIGN_RULES, FIRST_SEASON
 
 DB = ROOT / "runs" / "constructors.sqlite3"
@@ -43,7 +43,7 @@ def quote(m, registered):
 
 
 def initial():
-    return dict(revision=0, phase=0, calendar=list(IDS), budget=100_000_000, upgrades=3, tests=100,
+    return dict(revision=0, phase=0, calendar=list(IDS), budget=BUILD_BUDGET, upgrades=3, tests=100,
                 registered=None, locked={}, last=None)
 
 
@@ -160,7 +160,7 @@ def schema():
                                        default=base,setup=tune)
     return dict(rules=DESIGN_RULES,fields=fields,tracks=IDS,circuits=CIRCUITS,presets=["astra","swift","apex"],
                 scores=["speed","launch","slow_corner","fast_corner","tyres","cooling"],
-                limits=dict(budget=100_000_000,preseason=100,per_track=20,upgrades=3,energy_kj=800))
+                limits=dict(budget=BUILD_BUDGET,preseason=100,per_track=20,upgrades=3,energy_kj=800))
 
 
 if __name__ == "__main__":

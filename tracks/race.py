@@ -11,7 +11,7 @@ from pathlib import Path
 
 from arena import core, recording
 from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
-from constructor import load_grid
+from constructor import AERO_TRIAL, Machine, load_grid
 from grand_prix import race_class
 from race_formats import FORMATS
 from dynamics import brake_limit, clamp
@@ -209,10 +209,10 @@ def serve(live, port, html, auto_open):
             pass
 
 
-def qualify(commands, names, seed, designs):
+def qualify(commands, names, seed, designs, *, sprint=Game):
     results = []
     for i, design in enumerate(designs):
-        result, replay = core.run_match(partial(Game, designs=[design],track=PLAY_TRACKS[seed]), [commands[i]], [names[i]], seed)
+        result, replay = core.run_match(partial(sprint, designs=[design],track=PLAY_TRACKS[seed]), [commands[i]], [names[i]], seed)
         path = save(replay)
         car = result["stats"]["cars"][0]
         bot = result["bots"][0]
@@ -233,6 +233,7 @@ def main():
     parser.add_argument("--db", type=Path, help="constructor ledger for --team")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--weekend", action="store_true", help="solo qualifying then hot-start sprint")
+    parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
@@ -266,6 +267,8 @@ def main():
     args = parser.parse_args()
     if args.db and not args.team:
         parser.error("--db requires --team")
+    if args.aero_trial and (args.mode != "sprint" or args.live or args.humans or not (args.car or args.team)):
+        parser.error("--aero-trial requires AI sprint drivers and --car or --team without --live")
     drivers = args.players
     if not drivers and args.humans < 2:
         drivers = [ROOT/"drivers"/"vector.py"]
@@ -275,11 +278,17 @@ def main():
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):
         parser.error("driver file missing")
+    sprint = Game
     try:
         designs = load_grid(args.car, len(drivers)+args.humans)
         if args.team:
             from workshop import frozen_grid
             designs = frozen_grid(args.team, len(drivers)+args.humans, args.track, args.db)
+        if args.aero_trial:
+            # 先验完整阵容，避免部分车手已跑完排位。 Validate all entries before qualifying.
+            for design in designs:
+                Machine(design, aero_model=AERO_TRIAL)
+            sprint = partial(Game, aero_model=AERO_TRIAL)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.weekend and (args.live or args.humans or not designs):
@@ -298,13 +307,14 @@ def main():
     else:
         grid, carry = None, None
         if args.weekend:
-            grid = qualify(commands, names, seed, designs)
+            grid = qualify(commands, names, seed, designs, sprint=sprint)
             order = [r["entry"] for r in grid]
             commands = [commands[i] for i in order]
             names = [names[i] for i in order]
             designs = [designs[i] for i in order]
             carry = [r["carry"] for r in grid]
-        result, replay = core.run_match(partial(race_class(args.mode), designs=designs, carry=carry,track=args.track), commands, names, seed)
+        race = sprint if args.mode == "sprint" else race_class(args.mode)
+        result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)
         if grid:
             result["qualifying"] = grid
         result["replay"] = str(save(replay))
