@@ -13,7 +13,7 @@ python -X utf8 rank_cli.py --local test tracks/drivers/nova.cpp --team Nova --de
 python -X utf8 tracks/verify.py nova.json.gz
 ```
 
-试跑使用 12 圈短赛，直接起跑，不继承排位热量。默认对手是 Vector，重复传入 `--opp` 可选择最多七名不同陪练。默认双方使用 Astra，`--design` 只替换自己的赛车。没有提供设计文件时，可加 `--db` 和 `--team` 读取该车队在指定分站的现役调校。可用 `--track` 指定八站中的一站。省略时按种子从 1 起依次选站，默认上海。`--swap` 交换前两名发车位。结果按座位列出车手、圈数、进站次数、调整时间及进程故障。回放是原生 AIF1 动作记录，可以复算或交给仓库里的 `tracks/arena_export.py` 生成观赛页面。
+本地 `games` 和 `spec` 的 `seats_per_match` 表示日常天梯每场最多 22 队。试跑使用 12 圈短赛，直接起跑，不继承排位热量。默认对手是 Vector，重复传入 `--opp` 可选择最多七名不同陪练。默认双方使用 Astra，`--design` 只替换自己的赛车。没有提供设计文件时，可加 `--db` 和 `--team` 读取该车队在指定分站的现役调校。可用 `--track` 指定八站中的一站。省略时按种子从 1 起依次选站，默认上海。`--swap` 交换前两名发车位。结果按座位列出车手、圈数、进站次数、调整时间及进程故障。回放是原生 AIF1 动作记录，可以复算或交给仓库里的 `tracks/arena_export.py` 生成观赛页面。
 
 ## 本地报名与比赛
 
