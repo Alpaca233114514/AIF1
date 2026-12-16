@@ -55,18 +55,24 @@ def read(path):
         return json.load(stream)
 
 
-def record_laps(replay, event, leaders):
+def race_records(replay, event, leaders):
     header = replay["header"]
     if event.get("distance") not in ("short", "gp") or not header.get("physics") or not header.get("rules"):
         return
     key = (event["track"], header["physics"], header["rules"], event["distance"])
     cars = {c["team"]: c for c in event["cars"]}
     penalties = replay["result"]["stats"].get("penalties", [])
-    candidates = []
+    candidates, finishes = [], []
+    laps = header.get("laps")
     for seat, name in enumerate(replay["names"]):
         car = cars[name]
         if car.get("status") != "OK" or not car.get("classified"):
             continue
+        if laps and car.get("completed") == laps and car.get("finish") is not None:
+            from race_control import adjusted_time
+            elapsed = adjusted_time(car)
+            if elapsed and elapsed > 0:
+                finishes.append((elapsed, car["lap_start"], seat))
         penalties_at = [p["turn"] * header["dt"] for p in penalties if p["seat"] == seat]
         lap, start, limits = 0, 0, 0
         for frame in replay["frames"]:
@@ -83,16 +89,23 @@ def record_laps(replay, event, leaders):
             if end is None:
                 break
             lap, start, limits = c["completed"], end, count
-    for end, elapsed, seat, lap, start in sorted(candidates):
-        prior = leaders.get(key)
+    def offer(kind, end, elapsed, seat, lap, start):
+        category = (*key, kind, laps if kind == "race" else None)
+        prior = leaders.get(category)
         if prior and elapsed >= prior["elapsed"]:
-            continue
-        record = dict(seat=seat, lap=lap, start=start, time=end, elapsed=elapsed, current=True)
+            return
+        record = dict(kind=kind, seat=seat, lap=lap, start=start, time=end, elapsed=elapsed, current=True)
         if prior:
             prior["current"] = False
             record["gain"] = round(prior["elapsed"] - elapsed, 6)
         event.setdefault("records", []).append(record)
-        leaders[key] = record
+        leaders[category] = record
+
+    for candidate in sorted(candidates):
+        offer("lap", *candidate)
+    if finishes:
+        elapsed, end, seat = min(finishes)
+        offer("race", end, elapsed, seat, laps, 0)
 
 
 def playback(folder, event, layouts, race=None, leaders=None):
@@ -106,7 +119,7 @@ def playback(folder, event, layouts, race=None, leaders=None):
     names = [c["team"] for c in sorted(event["cars"], key=lambda c: c["grid"] or 999) if c["grid"]]
     output = project(replay, event["track"], names, layouts)
     if leaders is not None:
-        record_laps(replay, race, leaders)
+        race_records(replay, race, leaders)
     return output
 
 

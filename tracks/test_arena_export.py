@@ -5,10 +5,35 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview, project, website
+from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_record_cycles_and_penalties(self):
+        leaders = {}
+        def race(physics="grip-17", laps=2, penalty=5):
+            cars = [dict(team=n,status="OK",classified=True,finish=t,lap_start=t,completed=2,
+                         penalty_s=penalty if n=="A" else 0) for n,t in zip("AB",[199,200])]
+            event = dict(track="shanghai",distance="short",cars=cars)
+            frames = [dict(cars=[dict(completed=i,last_lap=t,lap_start=end,limits_count=count)
+                                 for t,end,count in row]) for i,row in enumerate([
+                                     [(100,100,0),(100.000001,100.000001,0)],
+                                     [(99,199,1),(99.999999,200,0)]],1)]
+            replay = dict(header=dict(physics=physics,rules="short",dt=.1,laps=laps),names=list("AB"),
+                          frames=frames,result=dict(stats={}))
+            race_records(replay,event,leaders)
+            return event.get("records",[])
+        first, second, total = race()
+        self.assertFalse(first["current"])
+        self.assertEqual((second["gain"],second["seat"]),(.000001,1))
+        self.assertEqual((total["kind"],total["seat"],total["elapsed"]),("race",1,200))
+        self.assertEqual(race(),[])
+        self.assertEqual(race(laps=3),[])
+        self.assertEqual(race(penalty=0)[0]["elapsed"],199)
+        self.assertFalse(total["current"])
+        self.assertTrue(second["current"])
+        self.assertEqual(len(race("grip-18")),3)
+
     def test_meow_panels_and_driverless_web_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -21,7 +21,11 @@ try {
       poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
     events:[
       {id:'old',track:'shanghai',cars:[{...start[0],version:1},start[1]]},
-      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+      {id:'race/1',track:'shanghai',cars:start,records:[
+        {kind:'lap',seat:1,start:0,time:1,lap:1,elapsed:1,current:false},
+        {kind:'lap',seat:0,start:1,time:1.9,lap:2,elapsed:.9,current:true,gain:.1},
+        {kind:'race',seat:2,start:0,time:3,lap:3,elapsed:3,current:true}
+      ],playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
@@ -58,6 +62,7 @@ try {
   assert.equal(await pick('#rank').isVisible(),false)
   await visit('排位总榜')
   await pick('#rows tbody').waitFor()
+  assert.equal(await pick('#rows .wr').count(),2)
   assert.equal(await pick('a[href^="javascript:"]').count(),0)
   assert.equal(await pick('#episode').isVisible(),false)
   await pick('.matrix summary').click()
@@ -68,6 +73,7 @@ try {
   assert.equal(await pick('#rows tbody tr').count(),1)
   await pick('#rows .name').click()
   await pick('#rank h1').filter({hasText:teams[0]}).waitFor()
+  assert.match(await pick('.wr-link').innerText(),/单圈/)
   assert.equal(await pick('.rk-garage').count(),0)
   assert.equal(await pick('[role=status]').innerText(),'')
   assert.equal(await pick('.rk-sheet .rk-cell').count(),1)
@@ -81,6 +87,14 @@ try {
   await pick('.rk-sheet .rk-cell').first().click()
   await pick('.stage').waitFor()
   const slider = pick('.stage input')
+  assert.equal(await pick('.wr-pin').count(),3)
+  await pick('.wr-pin').last().click()
+  assert.equal(await pick('.legend button').nth(2).getAttribute('aria-pressed'),'true')
+  await pick('.wr-pin').nth(1).click()
+  await slider.fill('2')
+  assert.match(await pick('.wr-flash').innerText(),/单圈/)
+  await slider.fill('0')
+  assert.equal(await pick('.wr-flash').isVisible(),false)
   const lineColor=()=>pick('.stage svg g[aria-label] path').evaluateAll(parts=>parts.filter(p=>p.getAttribute('d')).map(p=>p.getAttribute('stroke')))
   assert.deepEqual(await lineColor(),['#36ff9b'])
   await pick('.stage .controls [aria-label="播放"]').click()

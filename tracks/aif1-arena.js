@@ -430,6 +430,15 @@
       .rk-tl input::-moz-range-track{background:var(--line);height:5px}
       .rk-tl input::-moz-range-progress{background:var(--accent);height:5px}
       .rk-tl i{position:absolute;bottom:0;width:2px;height:6px;background:var(--accent);pointer-events:none}
+      .wr{display:inline-block;border-radius:5px;padding:2px 6px;margin-inline:5px;background:#7026c6;color:white;
+        font:800 11px/1.45 var(--mono);white-space:nowrap;vertical-align:middle}
+      .wr.past{background:#e8ddff;color:#562591}
+      .wr-link{display:block;text-align:left;margin:6px 0;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+      .stage .controls .rk-tl .wr-pin{position:absolute;bottom:-7px;transform:translateX(-50%);padding:0;
+        min-width:16px;min-height:16px;line-height:16px;color:#ac68ff;background:none;border:0;text-shadow:0 0 2px #310d5c;z-index:2}
+      .wr-flash{position:absolute;z-index:12;top:18%;left:50%;transform:translateX(-50%);pointer-events:none;
+        background:linear-gradient(110deg,#421186,#852fea);color:white;border-left:4px solid #e1b6ff;border-radius:5px;
+        padding:9px 15px;max-width:90%;width:max-content;overflow-wrap:anywhere;font:700 14px/1.5 var(--mono)}
       .rk-tlab{font:12px var(--mono);min-width:62px;text-align:center}
       .stage .legend{gap:4px 8px;margin:4px 0 14px}
       .stage .legend button{color:var(--ink);background:var(--paper);border:1px solid var(--line);font:600 13px var(--mw-font,system-ui,sans-serif);padding:4px 10px 4px 5px}
@@ -1314,6 +1323,28 @@
     return list
   }
 
+  function wrBadge(current,count=1) {
+    const tag=node('span',(current?'WR':'曾创 WR')+(count>1?' × '+count:''),current?'wr':'wr past')
+    tag.title=current?'当前世界纪录':'历史世界纪录'
+    return tag
+  }
+  function wrLabel(replay,r) {
+    const gain=r.gain ? '  −'+r.gain.toFixed(r.gain<.001?6:3)+'s' : ''
+    const type=r.kind==='race' ? r.lap+' 圈总用时' : '单圈 · 第 '+r.lap+' 圈'
+    return replay.names[r.seat]+' · '+type+' · '+clock(r.elapsed)+gain
+  }
+  const wrSeek = r => Math.max(0,r.kind==='race' ? r.time-10 : r.start-3)
+  function wrLink(go,id,event,r) {
+    const link=go('match',id,wrLabel(event.playback,r)+(r.kind==='race'?'  ▶ 看冲线':'  ▶ 观看纪录圈'),'wr-link',event.records.indexOf(r))
+    link.prepend(wrBadge(r.current))
+    return link
+  }
+  function driverRecords(event,car) {
+    return (event.records || []).filter(r=>event.playback?.names?.[r.seat]===car.team)
+  }
+  function markDriver(el,records) {
+    if (records.length) el.append(wrBadge(records.some(r=>r.current)))
+  }
   function model(data) {
     const board = data.board ?? data
     const entries = board.standings ?? board.entries ?? []
@@ -1339,6 +1370,7 @@
         const team = teams.get(carId(car))
         if (team) {
           team.history.push({id,event,car})
+          for (const r of driverRecords(event,car)) (team.records ??= []).push({id,event,car,r})
           const replay = event.playback
           const seat = replay?.names?.indexOf(car.team)
           const timing = replay?.timings?.[seat]
@@ -1520,6 +1552,7 @@
     const link=go('match',id,'','rk-latest')
     const title=[trackName(event.track)+'站',event.laps && event.laps+' 圈',event.cars.length+' 车'].filter(Boolean).join(' · ')
     link.append(map,wrap('span','',node('small','最近回放   #'+id),node('strong',title)),node('b','▶'))
+    if (event.records?.length) link.querySelector('small').append(wrBadge(event.records.some(r=>r.current)))
     return link
   }
 
@@ -1593,6 +1626,12 @@
         const who = wrap('span','',node('b',name))
         if (id === mine) who.firstChild.append(badge('我',true))
         else if (e.is_official) who.firstChild.append(badge('官方 AI'))
+        const held=t.records?.filter(item=>item.r.current)
+        if (held?.length) {
+          const tag=wrBadge(true,held.length)
+          tag.title=held.map(({event,r})=>trackName(event.track)+' · '+wrLabel(event.playback,r)).join('\n')
+          who.firstChild.append(tag)
+        }
         title.append(avatar(name),who)
         const info = [author(e),version(e) != null && 'v'+version(e),e.provisional && '定位中'].filter(Boolean).join(' · ')
         if (info) who.append(node('small',info))
@@ -1758,6 +1797,17 @@
     const score = wrap('div','rk-bot-score',node('b',e.rating.toFixed(2)),
       node('small',['实力分',e.bootstrap_95?.join(' – ') || (Number.isFinite(e.se) && '± '+(1.96*e.se).toFixed(1))].filter(Boolean).join(' · ')))
     section.append(wrap('section','rk-bot-head',avatar(name),wrap('div','',node('h1',name),meta),score))
+    if (team.records?.length) {
+      const records=card('世界纪录')
+      const body=node('div',null,'rk-card-b')
+      for (const {event,id,car,r} of [...team.records].reverse()) {
+        const link=wrLink(go,id,event,r)
+        link.prepend(trackName(event.track)+' · #'+id+(car.version!=null?' · v'+car.version:''))
+        body.append(link)
+      }
+      records.append(body)
+      section.append(records)
+    }
     const garage = node('section',null,'rk-card rk-garage')
     if (mine) section.append(garage)
     const versions = new Map((e.versions || []).map(v => [v.version_no,v]))
@@ -1921,7 +1971,12 @@
     table(body,'全部场次',[['车辆'],['比赛'],['冠军'],['用时','detail']],
       [...ctx.races].reverse().map(([id,event]) => {
         const winners = event.cars.filter(c => c.place === 1)
-        return [event.cars.length,go('match',id,raceTitle(id,event)),
+        const race=wrap('div','',go('match',id,raceTitle(id,event)))
+        for (const kind of ['lap','race']) {
+          const r=event.records?.findLast(item=>item.kind===kind)
+          if (r) race.append(wrLink(go,id,event,r))
+        }
+        return [event.cars.length,race,
           winners.map(c => c.team).join(' / ') || '—',winners.length ? finishLabel(winners[0]) : null]
       }))
   }
@@ -2208,6 +2263,7 @@
       return {jump(...args){if (current) current.jump(...args);else queued=args},pause(){current?.pause()}}
     }
     const {frames,names} = replay
+    const records=moments.filter(m=>m.wr)
     if (!layout || !Array.isArray(frames) || frames.length < 2 || !names?.length) return
     const {path,length} = layout
     const lateral=replay.poseKeys?.indexOf('left')??-1
@@ -2289,6 +2345,7 @@
       const number = node('b',i+1)
       number.style.color = color
       label.prepend(number)
+      markDriver(label,records.filter(r=>r.seat===i))
       legend.append(label)
       return dot
     })
@@ -2330,7 +2387,8 @@
     }
     track.append(slider)
     for (const m of moments) {
-      const marker = node('i')
+      const marker = m.wr ? button('◆',()=>jump(wrSeek(m),m.seat),'wr-pin') : node('i')
+      if (m.wr) marker.title = m.label
       marker.style.left = (100*m.time/duration)+'%'
       if (m.kind) marker.dataset.kind=m.kind
       track.append(marker)
@@ -2338,6 +2396,9 @@
     controls.append(play,prev,next,track,step,speed)
     const surface = wrap('div','rk-stage',map,node('span',title,'rk-stage-tag'),time)
     surface.append(sectorKey)
+    const flash=node('div',null,'wr-flash')
+    flash.hidden=true
+    surface.append(flash)
     map.append(dots[0])
     const tools=node('div',null,'rk-watch')
     box.append(surface,tools,controls)
@@ -2400,6 +2461,11 @@
       else raf = requestAnimationFrame(tick)
     }
     function seek(t) {
+      if (records.length) {
+        const r=records.findLast(m=>m.time<=t && t<m.time+5)
+        flash.hidden=!r
+        if (r && flash.textContent!==r.label) flash.textContent=r.label
+      }
       now = t
       step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
       slider.value = t
@@ -2486,7 +2552,7 @@
     dialog.showModal()
   }
 
-  function showMatch(section,ctx,go,id,signal,state) {
+  function showMatch(section,ctx,go,id,signal,state,recordIndex) {
     const event = ctx.races.get(id)
     if (!event) throw Error('当前赛历中没有这场比赛。')
     const cars = [...event.cars].sort((a,b) => (a.place || Infinity)-(b.place || Infinity))
@@ -2501,11 +2567,25 @@
       {...event.playback,focus:own.team} : event.playback
     const layout = ctx.data.layouts?.[event.track]
     const moments = [{time:0,label:'发车'},...(replay?.moments || [])]
+    for (const r of event.records || []) moments.push({...r,wr:true,label:'世界纪录 · '+wrLabel(replay,r)})
     const duration = replay?.duration || replay?.frames?.at(-1)?.[0] || 0
     for (const c of cars) if (c.place === 1 && hasTime(c.finish)) {
       moments.push({time:Math.min(duration,c.finish),label:c.team+' · 冠军冲线'})
     }
     const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,ctx.viewer,event.track,ctx.fleet(event))
+    if (player && event.records?.length) {
+      const selected=event.records[recordIndex]
+      if (selected) player.jump(wrSeek(selected),selected.seat)
+      const records=card('世界纪录',node('small','点击回看'))
+      const body=node('div',null,'rk-card-b')
+      for (const r of event.records) {
+        const btn=button(wrLabel(replay,r)+'  ▶',()=>player.jump(wrSeek(r),r.seat),'plain wr-link')
+        btn.prepend(wrBadge(r.current))
+        body.append(btn)
+      }
+      records.append(body)
+      left.append(records)
+    }
     if (!player) {
       left.append(node('div','此场暂未提供轨迹回放。','rk-card empty'))
     }
@@ -2514,6 +2594,7 @@
     for (const c of cars) {
       const team = ctx.teams.get(carId(c))
       const driver = team ? go('bot',team.id,team.name) : node('span',c.team)
+      markDriver(driver,driverRecords(event,c))
       const lost=(cars[0]?.completed??0)-c.completed
       list.append(wrap('li','',node('b',c.place?'P'+c.place:'—','place'),driver,
         node('span',lost>0&&c.classified?'+'+lost+' 圈':finishLabel(c),'sp')))
@@ -2561,6 +2642,7 @@
     table(body,'正赛成绩',headers,cars.map(car => {
       const team = ctx.teams.get(carId(car))
       const name = team ? go('bot',team.id,team.name) : node('span',car.team)
+      markDriver(name,driverRecords(event,car))
       if (car.version != null) name.append(node('small','v'+car.version))
       const row = [car.place,name,car.grid,hasTime(car.qualifying) ? clock(car.qualifying) : null]
       if (multi) row.push(car.completed,car.stops,hasTime(car.best_lap) ? clock(car.best_lap) : null,
@@ -2643,13 +2725,14 @@
       const router = this.getAttribute('router')
       const hash = location.hash.slice(1)
       if (router && hash.startsWith(router+'/')) {
-        const [,target,key] = hash.split('/')
-        if (['rank','episode','bot','match','races','featured','studio','guide'].includes(target)) return [target,decodeURIComponent(key || '')]
+        const [,target,key,wr] = hash.split('/')
+        if (['rank','episode','bot','match','races','featured','studio','guide'].includes(target)) return [target,decodeURIComponent(key || ''),wr]
       }
-      const item = this.getAttribute('item') ?? (!router && ['bot','match'].includes(view) ? decodeURIComponent(hash) : '')
-      return [view,item]
+      const parts=view==='match' ? hash.split(/\/wr-(?=\d+$)/) : [hash]
+      const item = this.getAttribute('item') ?? (!router && ['bot','match'].includes(view) ? decodeURIComponent(parts[0]) : '')
+      return [view,item,parts[1]]
     }
-    #go = (view,id,text,cls = 'name') => {
+    #go = (view,id,text,cls = 'name',wr) => {
       const links = this.#data.links || {}
       const router = this.getAttribute('router')
       let url = address(links[view])
@@ -2659,11 +2742,11 @@
       if (!url && router) url = '#'+router+'/'+view+(id ? '/'+encodeURIComponent(id) : '')
       if (url) {
         const a = node('a',text,cls)
-        a.href = url
+        a.href = wr==null ? url : url+(router && url.startsWith('#'+router+'/')?'/':'/wr-')+wr
         return a
       }
       return button(text,() => {
-        this.#local = [view,id]
+        this.#local = [view,id,wr]
         this.#render()
         this.scrollIntoView({block:'start'})
       },cls === 'name' ? 'plain' : cls)
@@ -2681,7 +2764,7 @@
         const data = this.#data
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('请提供赛事 JSON 对象。')
         const links = data.links || {}
-        const [view,key] = this.#route()
+        const [view,key,wr] = this.#route()
         const hostHeader = rankBase || document.querySelector('#rk-hdr,.mw-header')
         const localHeader = !hostHeader && this.getAttribute('shell') === 'meow'
         if (localHeader) $('article').before(rankHeader(view,key,data,this.#go,this.#screen.signal))
@@ -2772,7 +2855,7 @@
             showStudio(panel,ctx,this.#state,this.#go,this.#screen.signal,this.services || {})
           }
           else if (view === 'guide') showGuide(panel,data,this.#go)
-          else if (view === 'match') showMatch(panel,ctx,this.#go,key,this.#screen.signal,this.#state)
+          else if (view === 'match') showMatch(panel,ctx,this.#go,key,this.#screen.signal,this.#state,wr)
           else throw Error('未知的赛事页面。')
         }
       } catch (e) {
