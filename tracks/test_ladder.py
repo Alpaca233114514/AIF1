@@ -130,6 +130,32 @@ class LocalTests(unittest.TestCase):
         self.assertFalse(self.ladder.roster()["A"]["setups"])
         self.assertEqual(self.ladder.register("A",ROOT/"drivers"/"reserve.py")["version"],3)
 
+    def test_workshop_changed_during_preflight(self):
+        before = self.ladder.roster()["A"]
+        car = deepcopy(before["design"])
+        car["rear_wing"]["angle"] = 20
+        driver = ROOT/"drivers"/"reserve.py"
+        with patch("ladder.preflight", side_effect=lambda *_: request("A","tune",car,db=self.db)):
+            with self.assertRaisesRegex(ValueError,"车队记录"):
+                self.ladder.register("A",driver)
+        self.assertEqual(self.ladder.roster()["A"],before)
+        self.ladder.register("A",driver)
+        self.assertEqual(self.ladder.roster()["A"]["design"],car)
+
+    def test_concurrent_change_during_unchanged_registration(self):
+        other = Ladder(self.db,classic=True)
+        self.addCleanup(other.close)
+
+        def read_then_replace():
+            snapshot = other.roster()
+            other.register("A",ROOT/"drivers"/"reserve.py")
+            return snapshot
+
+        with patch.object(self.ladder,"roster",side_effect=read_then_replace):
+            with self.assertRaisesRegex(ValueError,"报名版本"):
+                self.ladder.register("A")
+        self.assertEqual(self.ladder.roster()["A"]["version"],2)
+
     def test_weekend(self):
         race=self.ladder.run(1)["events"][0]
         self.assertEqual(audit([race])["replays"],3)

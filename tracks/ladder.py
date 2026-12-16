@@ -188,15 +188,20 @@ class Ladder:
                      setups={} if changed else old["setups"].copy(),hint=hint)
         if track:
             entry["setups"][track] = d
-        if old and all(entry[k]==old[k] for k in entry):
-            return dict(team=team,version=v,revision=old["revision"],change="unchanged")
-        entry["created"] = now()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            latest = self.db.execute("SELECT MAX(id) FROM entries WHERE rules=? AND team=?",
-                                     (self.rules,team)).fetchone()[0]
+            # 预检期间两份记录都可能更新。 Recheck both revisions after preflight.
+            latest, workshop = self.db.execute("""
+                SELECT (SELECT MAX(id) FROM entries WHERE rules=? AND team=?),
+                       (SELECT MAX(revision) FROM ledger WHERE team=?)
+            """,(self.rules,team,team)).fetchone()
             if latest != (old["revision"] if old else None):
                 raise ValueError("报名版本已变化，请重试")
+            if workshop != current["revision"]:
+                raise ValueError("车队记录已更新，请重试")
+            if old and all(entry[k]==old[k] for k in entry):
+                return dict(team=team,version=v,revision=old["revision"],change="unchanged")
+            entry["created"] = now()
             rev = self.db.execute("INSERT INTO entries(rules,team,data) VALUES(?,?,?)",
                                   (self.rules,team,dump(entry))).lastrowid
         return dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
