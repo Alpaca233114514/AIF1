@@ -20,7 +20,7 @@ from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
-from qualifying import FORMAT
+from qualifying import COUNTBACK, FORMAT
 from direct import DirectSprint, DirectRace, VERSION as DIRECT
 import weekend
 
@@ -167,6 +167,7 @@ class Ladder:
         """)
         self.shared = shared or legacy_shared
         self.direct = shared
+        self.legacy_timing = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
         self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
@@ -251,7 +252,8 @@ class Ladder:
         if six:
             return OLD_VERSION
         if self.shared:
-            return self.rules if series else LADDER_VERSION+"-"+self.weekend_version
+            timing = "-"+COUNTBACK if self.direct and not self.legacy_timing else ""
+            return self.rules if series else LADDER_VERSION+"-"+self.weekend_version+timing
         return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
 
     def events(self,series="",*,six=False):
@@ -566,6 +568,7 @@ def main():
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
+            versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
             versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
             versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
         if name=="register":
@@ -587,6 +590,7 @@ def main():
         p.error("invalid count")
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
     with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
+        league.legacy_timing = getattr(a,"legacy_timing",False)
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":

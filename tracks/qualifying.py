@@ -16,7 +16,16 @@ def stage_plan(n, mode):
     return (["Q1"] if n > 16 else []) + (["Q2"] if n > 10 else []) + ["Q3"]
 
 
-def rank_laps(laps, fallback):
+COUNTBACK = "second-lap-1"
+
+
+def rank_laps(laps, fallback, *, countback=False):
+    if countback:
+        # 同毫秒比次快有效圈，再按抽签。 Never use queue time to break short Q ties.
+        inf = float("inf")
+        times = [sorted(a["ms"] for a in attempts if not a["deleted"]) for attempts in laps]
+        keys = [(row+[inf,inf])[:2] for row in times]
+        return sorted(fallback,key=keys.__getitem__), [row[0] if row else None for row in times]
     best = [None] * len(laps)
     for i, attempts in enumerate(laps):
         best[i] = min(((a["ms"], a["end_us"]) for a in attempts if not a["deleted"]), default=None)
@@ -27,13 +36,14 @@ def rank_laps(laps, fallback):
 
 class Qualifying(GrandPrix):
     def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=PHYSICS,
-                 legacy_limits=False, legacy_finish_review=False, aero_model=None):
+                 legacy_limits=False, legacy_finish_review=False, aero_model=None, legacy_timing=False):
         if stage not in STAGES or (stage != "Q" and stage != stage_plan(n, "gp")[0]):
             raise ValueError("人数与排位阶段不符")
         seconds, self.cut = STAGES[stage]
         super().__init__(n, seed, designs, track=track, mode="short" if stage=="Q" else "gp", physics=physics,
                          legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review,
                          aero_model=aero_model)
+        self.countback = stage=="Q" and getattr(self,"direct",False) and not legacy_timing
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):
@@ -46,7 +56,7 @@ class Qualifying(GrandPrix):
         self.next_release = 0
         self.lap_log = [[] for _ in self.cars]
         self.intent = [1]*n
-        self.order, self.best = rank_laps(self.lap_log, self.fallback)
+        self.order, self.best = rank_laps(self.lap_log, self.fallback, countback=self.countback)
         self.shadow = []
         self.close_pairs = {}
         for c in self.cars:
@@ -55,7 +65,8 @@ class Qualifying(GrandPrix):
 
     def header(self):
         return dict(super().header(), qualifying=dict(format=FORMAT, stage=self.stage,
-                    seconds=self.deadline//10, attempts=self.attempts, fallback=self.fallback))
+                    seconds=self.deadline//10, attempts=self.attempts, fallback=self.fallback,
+                    **({"tie_break":COUNTBACK} if self.countback else {})))
 
     def public_frame(self):
         fresh = self.cached is None
@@ -125,7 +136,7 @@ class Qualifying(GrandPrix):
             self.lap_log[i].append(dict(start_us=start, end_us=end_us,
                 ms=(end_us-start+500)//1000, deleted=c["invalid"]))
             c.update(flying_us=None, invalid=None)
-            self.order, self.best = rank_laps(self.lap_log, self.fallback)
+            self.order, self.best = rank_laps(self.lap_log, self.fallback, countback=self.countback)
         if c["lane"]!="TRACK":
             c["lap_type"] = "OUT"
         elif end_us < self.deadline*100000 and self.intent[i]==1 and c["attempts_left"]:

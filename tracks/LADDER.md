@@ -1,6 +1,6 @@
 # AIF1 · 本地资格天梯和大奖赛
 
-> 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享天梯记录用 `--legacy-shared` 读取。
+> 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享引导天梯记录用 `--legacy-shared` 读取。直接驾驶短赛 Q 改为同毫秒比较次快有效圈，再同按抽签。保留原报名，新积分表独立。旧直接驾驶积分和回放用 `board --legacy-timing`、`history --legacy-timing`、`audit --legacy-timing` 读取。大奖赛不变。
 
 **同场排位试验**见 [weekend-1](WEEKEND.md)。以下命令中的 `ladder` 子命令后都加 `--shared` 即可使用独立报名和榜单。天梯每站只有一场全员 Q。新杯赛最多 22 车，创建时锁定整季车手、硬件与最多三套调校。下文描述默认旧制。
 

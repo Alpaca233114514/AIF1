@@ -9,6 +9,8 @@
 
 ## 共享排位试验 weekend-1
 
+直接驾驶的短赛仍只跑一次 Q。最快有效圈同毫秒时，比较次快有效圈毫秒数，有次快圈优先。两圈都相同或双方都没有次快圈时沿用抽签顺序。无成绩者排在有成绩者之后。排位回放头以 `qualifying.tie_break=second-lap-1` 标识。车手实时排名使用同一规则。旧回放、旧引导模式和大奖赛 Q1–Q3 保留原排序。短赛天梯新旧积分分开，报名沿用。用 `ladder board`、`history` 或 `audit` 的 `--legacy-timing` 查看旧直接驾驶天梯。
+
 本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-16 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、墙钟 120 秒，gp 每段 80 秒、600 秒。车库也要逐步应答。
 
 - 仅排位有 `qualifying`。读取 `stage`、`remaining_ms`、个人 `rank`（从 1 起）、`best_ms`（无成绩为 null）、总机会 `attempts`、申请队列 `queue`（阶段席号）和下次可放车的 `next_release_ms`。只有 Q1/Q2 含 `advance` 和 `cut_ms`。车阵 `cars[]` 给出 `lap_type`、`attempts_left`、`rank`、`best_ms`。自己的 `car` 另有 `flying_us`、`invalid`、`release_turn`。过线时刻为阶段起点以来的微秒。排位只认 `best_ms`，原多圈字段 `best_lap` 含出场圈等非计时圈。

@@ -77,7 +77,7 @@ def _verify(doc, expand):
         from qualifying import Qualifying
         q = h["qualifying"]
         g = (DirectQ if direct else Qualifying)(*args,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
-                       aero_model=h.get("aero_model"),
+                       aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
     elif "mode" in h:
         g = (DirectRace if direct else GrandPrix)(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,

@@ -19,9 +19,9 @@ PLANS = {"early": (2, (4,3)), "base": (2,(5,3)), "late": (2,(6,3)),
 STYLES = {"centre":0., "inside":.55, "outside":-.55}
 
 
-def create(track, designs, q):
+def create(track, designs, q, *, legacy_timing=False):
     kw = dict(track=track,designs=designs,aero_model=AERO_TRIAL)
-    return (DirectQ(len(designs),0,stage="Q",**kw) if q else
+    return (DirectQ(len(designs),0,stage="Q",legacy_timing=legacy_timing,**kw) if q else
             DirectRace(len(designs),0,mode="short",**kw))
 
 

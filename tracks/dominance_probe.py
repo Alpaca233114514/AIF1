@@ -76,7 +76,7 @@ def session(job):
 
 def shared(job):
     t,seat,delay,spread = job
-    g = create(t,[PRESETS[0]]*22,True)
+    g = create(t,[PRESETS[0]]*22,True,legacy_timing=True)
     g.sample_stride = 0
     bots = [Trial(g.observe(i),delay=delay if i==seat else i*spread) for i in range(22)]
     release = {}
