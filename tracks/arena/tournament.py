@@ -26,6 +26,7 @@ import argparse
 import gzip
 import importlib.util
 import json
+import math
 import os
 import secrets
 import sys
@@ -117,18 +118,52 @@ def play(game_path, commands, g, replay_dir):
             "stats": result.get("stats")}
 
 
+def read_results(path, games):
+    # 续跑与计分共用同一份赛程校验。 Resume and rating must agree on completed games.
+    scheduled = {game["id"]: game for game in games}
+    if len(scheduled) != len(games):
+        raise SystemExit(f"{path.parent} 赛程中存在重复局号")
+    seen = set()
+    with path.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            where = f"{path} 第 {number} 行"
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"{where} 结果不完整或格式错误") from exc
+            key = row.get("id") if isinstance(row, dict) else None
+            game = scheduled.get(key) if isinstance(key, str) else None
+            if not game or any(row.get(k) != game[k] for k in ("size", "map_seed", "seats")):
+                raise SystemExit(f"{where} 与冻结赛程不符")
+            if key in seen:
+                raise SystemExit(f"{where} 重复记录比赛 {key}")
+            scores = row.get("score")
+            if (not isinstance(scores, list) or len(scores) != game["size"] or
+                    not all(type(s) is int or (type(s) is float and math.isfinite(s)) for s in scores)):
+                raise SystemExit(f"{where} 分数无效")
+            seen.add(key)
+            yield row
+
+
 def run(out, workers):
     out = Path(out)
     doc = json.loads((out / "赛程.json").read_text(encoding="utf-8"))
     done_file = out / "结果.jsonl"
     done = set()
+    prefix = ""
     if done_file.exists():
-        for line in done_file.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                row = json.loads(line)
-                if row.get("limits") != core.budget.policy():
-                    raise SystemExit("已有比赛采用不同计时规则，请用新目录排赛。")
-                done.add(row["id"])
+        for row in read_results(done_file, doc["games"]):
+            if row.get("limits") != core.budget.policy():
+                raise SystemExit("已有比赛采用不同计时规则，请用新目录排赛。")
+            done.add(row["id"])
+        # 最后一条完整记录可能缺少换行。 Keep an unterminated final record separate on resume.
+        with done_file.open("rb") as stream:
+            if stream.seek(0, os.SEEK_END):
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) not in (b"\r", b"\n"):
+                    prefix = "\n"
     todo = [g for g in doc["games"] if g["id"] not in done]
     if doc.get("limits", core.budget.policy()) != core.budget.policy():
         raise SystemExit("赛程时限与当前裁判不同，请用新目录排赛。")
@@ -148,7 +183,8 @@ def run(out, workers):
         futures = [pool.submit(play, doc["game"], commands, g, replay_dir) for g in todo]
         for i, fut in enumerate(as_completed(futures), 1):
             row = fut.result()
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.write(prefix + json.dumps(row, ensure_ascii=False) + "\n")
+            prefix = ""
             f.flush()
             if i % 25 == 0 or i == len(todo):
                 rate_ = i / (time.time() - start)
@@ -156,12 +192,14 @@ def run(out, workers):
 
 
 def rate(outs):
-    outs = [Path(o) for o in outs]
+    outs = [Path(o).resolve() for o in outs]
+    if len(set(outs)) != len(outs):
+        raise SystemExit("不能重复计入同一赛事目录")
     out = outs[0]
     rows, names, anchor = [], set(), None
     for o in outs:
         doc = json.loads((o / "赛程.json").read_text(encoding="utf-8"))
-        part = [json.loads(x) for x in (o / "结果.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+        part = list(read_results(o / "结果.jsonl", doc["games"]))
         if len(part) < len(doc["games"]):
             print(f"注意：{o.name} 只完成了 {len(part)}/{len(doc['games'])} 局，以下为中途成绩。")
         if anchor not in (None, doc["anchor"]):

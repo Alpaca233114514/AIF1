@@ -21,7 +21,8 @@ def groups_for_map(players, k, appear, meet, rng):
     groups = []
     while remaining:
         group = []
-        pool = sorted(remaining, key=lambda p: (appear[p], rng.random()))
+        # 按固定顺序分配随机数，避免集合迭代顺序影响赛程。 Draw tie-breakers in roster order.
+        pool = sorted((p for p in players if p in remaining), key=lambda p: (appear[p], rng.random()))
         while len(group) < k:
             if not pool:  # 最后一组不满时，从已分组的程序里补
                 pool = sorted((p for p in players if p not in group),
