@@ -286,7 +286,7 @@ class SportingControl(RaceControl):
         if g.separate_reviews:
             self.zones=self.new
             self.blocked_ticks=self.blocked_ticks+1 if self.blocked() else 0
-            deploy=self.blocked_ticks>=20
+            deploy=self.blocked_ticks>=20 or getattr(self,"course_hold",False)
         else:
             for key,z in list(self.zones.items()):
                 z["ticks"]-=1
