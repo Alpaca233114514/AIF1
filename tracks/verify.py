@@ -73,10 +73,16 @@ def _verify(doc, expand):
         from direct import DirectQ, DirectRace, DirectSprint
         if humans:
             raise ValueError("direct control requires bots")
+    energy = {}
+    if "energy_rule" in h:
+        rule = h["energy_rule"]
+        if not direct or h.get("mode")!="short" or not isinstance(rule,dict) or not isinstance(rule.get("start_kj"),list):
+            raise ValueError("invalid energy rule")
+        energy = dict(allowance=rule["start_kj"])
     if "qualifying" in h:
         from qualifying import Qualifying
         q = h["qualifying"]
-        g = (DirectQ if direct else Qualifying)(*args,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
+        g = (DirectQ if direct else Qualifying)(*args,**energy,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
                        aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
     elif "mode" in h:
@@ -91,7 +97,7 @@ def _verify(doc, expand):
                 from surface_lab import TreadRace
                 variant = TreadRace
             factory = partial(variant,weather=h["surface"].get("weather"))
-        g = factory(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
+        g = factory(*args,**energy,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       aero_model=h.get("aero_model"),
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_finish_review="finish_review" not in h,

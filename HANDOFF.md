@@ -1,5 +1,7 @@
 # AIF1 赛制实验交接
 
+最新为 [单次 Q 和 12 圈正赛共享放电额度](tracks/ENERGY.md)，从 codex/wet-tread 的 02fcf78 继续。使用 --energy 进入独立本地天梯，也支持本地 race.py --shared --mode short --energy。排位余额按发车表重排，不能按原席位直接传递。比赛数据按 grid 匹配。
+
 最新实验见 [满湿排水对照](tracks/TREAD.md)。以天气分支 faa995e 为基线，独立分支 codex/wet-tread。保持整场满湿，未采用旧阵雨实验。仅通过本地 --tread 开启。
 
 2026-12-16 · 分支 `codex/review-30-31` · 赛制实验基线 `4d16992`

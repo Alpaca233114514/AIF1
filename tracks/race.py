@@ -236,6 +236,7 @@ def main():
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
     parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
+    parser.add_argument("--energy",action="store_true",help="share a deployment allowance between Q and race")
     parser.add_argument("--tread",action="store_true",help="fixed wet short race with groove wear")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
     parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
@@ -277,6 +278,8 @@ def main():
     direct = not (args.live or args.humans or args.legacy_guided)
     if direct:
         from direct import DirectSprint, DirectRace
+    if args.energy and (not direct or args.mode!="short" or not args.shared):
+        parser.error("--energy requires a shared direct short race")
     if args.tread and (not direct or args.mode!="short" or args.weekend):
         parser.error("--tread requires direct short without legacy weekend")
     drivers = args.players
@@ -322,7 +325,7 @@ def main():
         grid, carry = None, None
         if args.shared:
             from weekend import qualify as shared_qualify
-            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,energy=args.energy,
                                   aero_model=AERO_TRIAL if args.aero_trial else None)
             order = grid["grid"]
             commands = [commands[i] for i in order]
@@ -342,6 +345,8 @@ def main():
         if args.tread:
             from surface_lab import TreadRace
             race = partial(TreadRace,mode="short",weather="lasting")
+        if args.energy:
+            race = partial(race,allowance=[grid["entries"][i]["allowance_kj"] for i in order])
         if args.shared and args.aero_trial:
             race = partial(race, aero_model=AERO_TRIAL)
         result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)

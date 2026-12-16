@@ -24,6 +24,7 @@ from qualifying import COUNTBACK, FORMAT
 from direct import DirectSprint, DirectRace, VERSION as DIRECT
 import weekend
 import surface
+from direct import ENERGY
 
 
 def dump(data):
@@ -109,10 +110,12 @@ def save_replay(folder,replay):
     return str(path)
 
 
-def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None):
+def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None,allowance=None):
     factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
     if weather is not None:
         factory = partial(surface.SurfaceRace,mode=mode,weather=weather)
+    if allowance is not None:
+        factory = partial(factory,allowance=allowance)
     game = partial(factory,designs=designs,carry=carry,track=track)
     for _ in range(2):
         result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
@@ -172,6 +175,7 @@ class Ladder:
         self.direct = shared
         self.legacy_timing = False
         self.legacy_dry = False
+        self.energy = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
         self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
@@ -259,6 +263,8 @@ class Ladder:
             timing = "-"+COUNTBACK if self.direct and not self.legacy_timing else ""
             if timing and not self.legacy_dry:
                 timing += "-"+surface.VERSION
+                if self.energy:
+                    timing += "-"+ENERGY
             return self.rules if series else LADDER_VERSION+"-"+self.weekend_version+timing
         return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
 
@@ -282,6 +288,8 @@ class Ladder:
 
     def weekend(self,plan,roster,series,prior):
         mode = "sprint" if self.rules==CONSTRUCTOR else ("gp" if series else "short")
+        energy = self.energy and self.direct and mode=="short"
+        allowance = None
         conditions = surface.draw(prior) if self.direct and mode=="short" else {}
         k = plan["track"]
         teams = plan["teams"]
@@ -293,8 +301,10 @@ class Ladder:
                 commands[t]=cmd
             if self.shared:
                 report = weekend.qualify(k,mode,[commands[t] for t in teams],teams,
-                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder),direct=self.direct)
+                    [equipment(roster[t],k) for t in teams],prior,partial(save_replay,self.folder),direct=self.direct,energy=energy)
                 grid = [teams[i] for i in report["grid"]]
+                if energy:
+                    allowance = [report["entries"][i]["allowance_kj"] for i in report["grid"]]
                 for row in report["entries"]:
                     q[row["driver"]] = dict(finish=None if row["best_ms"] is None else row["best_ms"]/1000,
                                             file=row["file"],faults=row["q_faults"])
@@ -312,13 +322,15 @@ class Ladder:
                     raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
                                       None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct,
-                                      weather=conditions.get("weather"))
+                                      weather=conditions.get("weather"),allowance=allowance)
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
                 entries[t].update(result,grid=slot,status=status)
         event = dict(track=k,kind=CIRCUITS[k],mode=plan["mode"],distance=mode,time=now(),cars=points(list(entries.values()),mode),
                      file=replay)
+        if energy:
+            event["energy_rule"] = ENERGY
         if conditions:
             event["surface"] = conditions
         if mode=="short":
@@ -468,7 +480,11 @@ def audit_grid(event,race,read):
         return read(session["file"]),session["file"]
 
     expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run,
-                                direct=race["header"].get("driving")==DIRECT)
+                                direct=race["header"].get("driving")==DIRECT,energy="energy_rule" in event)
+    if "energy_rule" in event:
+        start = [expected["entries"][i]["allowance_kj"] for i in expected["grid"]]
+        if event["energy_rule"]!=ENERGY or race["header"].get("energy_rule")!=dict(version=ENERGY,start_kj=start):
+            raise ValueError("race energy does not match qualifying")
     if report!=expected or [names[i] for i in expected["grid"]]!=race["names"]:
         raise ValueError("共享排位发车顺序不符")
     by_team = {c["team"]:c for c in event["cars"]}
@@ -497,6 +513,8 @@ def audit(events):
     for event in events:
         race = read(event["file"])
         mode = race["header"].get("mode","sprint")
+        if ("energy_rule" in event)!=("energy_rule" in race["header"]) or ("energy_rule" in event and "qualifying" not in event):
+            raise ValueError("missing energy weekend")
         if "surface" in event or "surface" in race["header"]:
             seed = event.get("qualifying",{}).get("seed")
             if (type(seed)!=int or event.get("surface")!=surface.draw(seed)
@@ -581,6 +599,8 @@ def main():
         sub = actions.add_parser(name,allow_abbrev=False)
         sub.add_argument("--db",type=Path,default=DB)
         versions = sub.add_mutually_exclusive_group()
+        if name not in ("cup","register"):
+            versions.add_argument("--energy",action="store_true",help="独立的排位与正赛共享放电额度天梯")
         versions.add_argument("--legacy-guided",action="store_true",help="使用旧目标速度和横移协议")
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
@@ -608,6 +628,9 @@ def main():
         p.error("invalid count")
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
     with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
+        league.energy = getattr(a,"energy",False)
+        if league.energy and getattr(a,"name",""):
+            p.error("--energy only supports short races")
         league.legacy_dry = getattr(a,"legacy_dry",False)
         league.legacy_timing = getattr(a,"legacy_timing",False)
         if a.action=="register":

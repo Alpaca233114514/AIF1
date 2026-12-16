@@ -4,19 +4,35 @@ from game import Game, PHYSICS
 from qualifying import Qualifying
 
 VERSION = "direct-1"
+ENERGY = "weekend-energy-1"
+ALLOWANCE = 12800.
 
 
 class Direct:
     direct = True
     pit_codes = ("0","1","2","3","4")
 
-    def __init__(self,*args,**kwargs):
+    def __init__(self,*args,allowance=None,**kwargs):
         super().__init__(*args,**kwargs)
         if self.physics != PHYSICS or (self.multi and not self.current_pits):
             raise ValueError("direct driving requires current physics and pit rules")
 
+        self.allowance = None
+        if allowance is not None:
+            if (getattr(self,"mode",None)!="short" or self.laps!=12 or self.carry is not None
+                    or len(allowance)!=len(self.cars)
+                    or any(type(x) not in (int,float) or not 0<=x<=ALLOWANCE for x in allowance)
+                    or (hasattr(self,"stage") and any(x!=ALLOWANCE for x in allowance))):
+                raise ValueError("invalid weekend energy allocation")
+            self.allowance = list(allowance)
+            for c,x in zip(self.cars,self.allowance):
+                c["allowance_kj"] = x
+
     def header(self):
-        return dict(super().header(),driving=VERSION)
+        h = dict(super().header(),driving=VERSION)
+        if self.allowance is not None:
+            h["energy_rule"] = dict(version=ENERGY,start_kj=self.allowance[:])
+        return h
 
     def _observe(self,i,*,include_preview):
         obs = super()._observe(i,include_preview=include_preview)

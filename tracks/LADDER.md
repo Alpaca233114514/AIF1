@@ -1,5 +1,7 @@
 # AIF1 · 本地资格天梯和大奖赛
 
+[共享放电额度天梯](ENERGY.md) 沿用直接驾驶报名和天气抽签。用 `run --energy`、`next --energy`、`watch --energy`、`board --energy`、`history --energy`、`audit --energy` 访问独立赛程与积分。普通天梯和杯赛不变。
+
 > 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享引导天梯记录用 `--legacy-shared` 读取。直接驾驶短赛 Q 改为同毫秒比较次快有效圈，再同按抽签。保留原报名，新积分表独立。旧直接驾驶积分和回放用 `board --legacy-timing`、`history --legacy-timing`、`audit --legacy-timing` 读取。大奖赛不变。
 
 默认直接驾驶 12 圈正赛启用[随机天气与雨胎](PROTOCOL.md#直接驾驶天梯天气-surface-1)。每场有一半概率全程降雨，另一半全程干地。沿用报名，积分按 `-surface-1` 分榜。用 `board`、`history` 或 `audit` 加 `--legacy-dry` 读取天气上线前采用次快圈计时的榜单。更早的计时规则仍用 `--legacy-timing`。

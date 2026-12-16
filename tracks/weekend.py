@@ -5,7 +5,7 @@ from random import Random
 
 from arena import core
 from game import PLAY_TRACKS, PHYSICS
-from direct import DirectQ, VERSION as DIRECT
+from direct import ALLOWANCE, ENERGY, DirectQ, VERSION as DIRECT
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
 
@@ -34,7 +34,9 @@ def collision_drops(stats,entrants,stage,previous):
     return penalties
 
 
-def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False):
+def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False, energy=False):
+    if energy and (mode!="short" or not direct):
+        raise ValueError("shared energy requires a direct short weekend")
     n = len(names)
     draw = list(range(n))
     Random(draw_seed).shuffle(draw)
@@ -53,6 +55,9 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
                     or h["qualifying"]["stage"]!=stage or h["qualifying"]["fallback"]!=fallback
                     or h.get("designs")!=expected or replay["names"]!=[names[i] for i in entrants]):
                 raise ValueError("排位阵容、赛道或阶段不符")
+            expected_energy = dict(version=ENERGY,start_kj=[ALLOWANCE]*n) if energy else None
+            if h.get("energy_rule")!=expected_energy:
+                raise ValueError("qualifying energy mismatch")
             q = result["stats"]["qualifying"]
             failed = result["match_wall_exceeded"] or not any(q["best_ms"])
             sessions.append(dict(stage=stage, entries=entrants, file=path, void=failed,
@@ -68,6 +73,8 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
         eliminated = order[cut:] + eliminated
         for seat, entry in enumerate(entrants):
             rows[entry].update(stage=stage, best_ms=q["best_ms"][seat], file=path)
+            if energy:
+                rows[entry]["allowance_kj"] = result["stats"]["cars"][seat]["allowance_kj"]
             rows[entry]["q_faults"] += len(result["bots"][seat]["faults"])
         penalties = collision_drops(result["stats"],entrants,stage,penalties)
     raw = prior + eliminated
@@ -76,14 +83,15 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
                 raw=raw, fastest=raw[0], penalties=penalties, grid=grid, pole=grid[0])
 
 
-def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None, direct=True):
+def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None, direct=True, energy=False):
     seed = PLAY_TRACKS.index(track)
 
     def run(stage, entrants, fallback):
         game = partial(DirectQ if direct else Qualifying, track=track, aero_model=aero_model, stage=stage, fallback=fallback,
+                       **({"allowance":[ALLOWANCE]*len(entrants)} if energy else {}),
                        designs=[designs[i] for i in entrants] if designs else None)
         _, replay = core.run_match(game, [commands[i] for i in entrants],
                                    [names[i] for i in entrants], seed, record="actions")
         return replay, str(save(replay))
 
-    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model, direct=direct)
+    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model, direct=direct, energy=energy)

@@ -110,6 +110,8 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         deployment = 0.
         if boost and requested>0:
             budget = c["energy_kj"]/h
+            if "allowance_kj" in c:
+                budget = min(budget,c["allowance_kj"]/h)
             deployment = min(motor,motor_limit(budget) if updated else budget)
         engine_kw = base_kw
         if has_gears:
@@ -198,6 +200,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         used = (battery_draw(delivered) if updated else delivered)*h
         recovered = min(CAPACITY-c["energy_kj"],h*min(125.,braking_force*mass*(v+v1)*.00024))
         c["energy_kj"] = clamp(c["energy_kj"]-used+recovered,0.,CAPACITY)
+        # 只扣实际放电，制动回收只充电池。 Charge actual draw, never replenish the sporting budget.
+        if "allowance_kj" in c:
+            c["allowance_kj"] = max(0.,c["allowance_kj"]-used)
         work += kw*throttle*h
         electric += used
         recovery += recovered
