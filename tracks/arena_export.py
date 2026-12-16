@@ -55,7 +55,47 @@ def read(path):
         return json.load(stream)
 
 
-def playback(folder, event, layouts):
+def record_laps(replay, event, leaders):
+    header = replay["header"]
+    if event.get("distance") not in ("short", "gp") or not header.get("physics") or not header.get("rules"):
+        return
+    key = (event["track"], header["physics"], header["rules"], event["distance"])
+    cars = {c["team"]: c for c in event["cars"]}
+    penalties = replay["result"]["stats"].get("penalties", [])
+    candidates = []
+    for seat, name in enumerate(replay["names"]):
+        car = cars[name]
+        if car.get("status") != "OK" or not car.get("classified"):
+            continue
+        penalties_at = [p["turn"] * header["dt"] for p in penalties if p["seat"] == seat]
+        lap, start, limits = 0, 0, 0
+        for frame in replay["frames"]:
+            c = frame["cars"][seat]
+            if c.get("completed", 0) <= lap:
+                continue
+            # 使用裁判原始过线时间，避免轨迹舍入。 Keep microseconds before pose compression.
+            end, elapsed = c.get("lap_start"), c.get("last_lap")
+            count = c.get("limits_count", 0)
+            if (c["completed"] == lap + 1 and elapsed and elapsed > 0 and end is not None
+                    and round(end - start, 6) == elapsed and count == limits
+                    and not any(start < t <= end for t in penalties_at)):
+                candidates.append((end, elapsed, seat, lap + 1, start))
+            if end is None:
+                break
+            lap, start, limits = c["completed"], end, count
+    for end, elapsed, seat, lap, start in sorted(candidates):
+        prior = leaders.get(key)
+        if prior and elapsed >= prior["elapsed"]:
+            continue
+        record = dict(seat=seat, lap=lap, start=start, time=end, elapsed=elapsed, current=True)
+        if prior:
+            prior["current"] = False
+            record["gain"] = round(prior["elapsed"] - elapsed, 6)
+        event.setdefault("records", []).append(record)
+        leaders[key] = record
+
+
+def playback(folder, event, layouts, race=None, leaders=None):
     # 只读指定目录内的比赛文件。 Never follow ledger paths outside the supplied directory.
     filename = str(event["file"]).replace("\\", "/").split("/")[-1]
     path = (folder / filename).resolve()
@@ -64,7 +104,10 @@ def playback(folder, event, layouts):
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         replay = json.load(stream)
     names = [c["team"] for c in sorted(event["cars"], key=lambda c: c["grid"] or 999) if c["grid"]]
-    return project(replay, event["track"], names, layouts)
+    output = project(replay, event["track"], names, layouts)
+    if leaders is not None:
+        record_laps(replay, race, leaders)
+    return output
 
 
 def project(replay, track, names, layouts):
@@ -196,11 +239,12 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
     if "reliability" in board:
         public["reliability"] = [select(row, ["team", "rate"]) for row in board["reliability"]]
     data = dict(board=public, events=[])
+    leaders = {} if board.get("races") == len(history["events"]) else None
     for event in history["events"]:
         race = select(event, ["id", "track", "laps", "distance", "time"])
         race["cars"] = [select(c, CAR) for c in event["cars"]]
         if replays:
-            race["playback"] = playback(replays, event, data.setdefault("layouts", {}))
+            race["playback"] = playback(replays, event, data.setdefault("layouts", {}), race, leaders)
             if packed:
                 race["playback"] = pack_playback(race["playback"])
         data["events"].append(race)
