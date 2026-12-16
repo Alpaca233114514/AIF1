@@ -57,7 +57,7 @@ class Game:
     multi = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
-                 classic=False, penalties=True, recovery=True, physics=PHYSICS):
+                 classic=False, penalties=True, recovery=True, physics=PHYSICS, aero_model=None):
         key = IDS[seed % len(IDS)] if track is None else track
         if key not in PLAY_TRACKS:
             raise ValueError("unknown circuit")
@@ -92,11 +92,15 @@ class Game:
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
+        self.aero_model = aero_model
+        if aero_model is not None and (designs is None or physics != "grip-17" or not self.axles or self.multi):
+            raise ValueError("aero trial requires a grip-17 constructor sprint")
         if designs is not None:
             if not isinstance(designs, list) or len(designs) != n:
                 raise ValueError("one design per seat required")
             self.rules = "constructor-1" if legacy else DESIGN_RULES
-            self.machines = [Machine(d, legacy, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
+            self.machines = [Machine(d, legacy, adjustable=self.axles and physics in AERO_VERSIONS,
+                                     aero_model=aero_model) for d in designs]
             # 用约 12 米内的坡度变化近似起伏。 Grade variation is a roughness proxy.
             bumps = [min(1., abs(r[5]-self.rows[j-6][5])*85) for j,r in enumerate(self.rows)]
             self.bumps = bumps
@@ -159,6 +163,7 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics=self.physics) if self.recovery else {}),
+                    **(dict(aero_model=self.aero_model) if self.aero_model else {}),
                     **(dict(stewarding="contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
@@ -212,6 +217,7 @@ class Game:
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
         brake_grip = self.rubber[i].brake if self.engine and not self.multi else 1.
         return dict(**(dict(physics=self.physics) if self.engine else {}),turn=self.turn, seat=i, track=self.track["id"], length=self.length,
+                    **(dict(aero_model=self.aero_model) if self.aero_model else {}),
                     **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
                     **({} if self.classic else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
@@ -361,6 +367,8 @@ class Game:
     def result(self):
         score = [self._score(c) for c in self.cars]
         stats = dict(track=self.track["id"], cars=self.frame()["cars"])
+        if self.aero_model:
+            stats["aero_model"] = self.aero_model
         for i,record in self.finish_records.items():
             stats["cars"][i] = dict(record)
         if self.control and self.separate_reviews:

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import unittest
 
-from constructor import Machine, FIELDS, normalize
+from constructor import AERO_TRIAL, BUILD_BUDGET, Machine, FIELDS, normalize
 from game import Game, ROOT, IDS
 from race import Live
 from verify import verify
@@ -59,6 +59,62 @@ class Rules(unittest.TestCase):
         live=Live([],["P1","P2"],2,0,PRESETS[1:])
         self.assertNotEqual(live.game.by_seat[0],live.game.by_seat[1])
         self.assertEqual(live.reset(1)["header"]["designs"],PRESETS[1:])
+
+
+class AeroTrial(unittest.TestCase):
+    def test_wing_drag(self):
+        d = deepcopy(PRESETS[0])
+        d["front_wing"].update(width=2, chord=.30)
+        for chord in (.34, .45, .48):
+            d["rear_wing"].update(width=1, chord=chord)
+            base = Machine(d)
+            trial = Machine(d, aero_model=AERO_TRIAL)
+            self.assertAlmostEqual(trial.drag-base.drag, .54*(chord-.45))
+            self.assertEqual((trial.design, trial.cost, trial.forces(60)[1]),
+                             (base.design, base.cost, base.forces(60)[1]))
+
+    def test_inlet_steps_and_budget(self):
+        d = deepcopy(PRESETS[0])
+        for depth, limit in ((.100, .130), (.115, .107), (.120, .100)):
+            d["floor"]["channel_depth"] = depth
+            d["cooling"]["intake_area"] = limit
+            Machine(d, aero_model=AERO_TRIAL)
+            d["cooling"]["intake_area"] += .001
+            Machine(d)
+            with self.assertRaisesRegex(ValueError, "cooling.intake_area"):
+                Machine(d, aero_model=AERO_TRIAL)
+        for part, fields in FIELDS.items():
+            for key, spec in fields.items():
+                d[part][key] = spec[3]
+        d["cooling"]["intake_area"] = .100
+        self.assertGreater(Machine(d).cost, BUILD_BUDGET)
+        with self.assertRaisesRegex(ValueError, "预算"):
+            Machine(d, aero_model=AERO_TRIAL)
+
+    def test_scope(self):
+        for opts in (dict(), dict(designs=PRESETS[:1], physics="grip-16"), dict(designs=PRESETS[:1], legacy=True)):
+            with self.assertRaises(ValueError):
+                Game(1, 0, aero_model=AERO_TRIAL, **opts)
+        base = Game(1, 0, PRESETS[:1])
+        for obj in (base.header(), base.observe(0), base.result()["stats"]):
+            self.assertNotIn("aero_model", obj)
+
+    def test_replay(self):
+        g = Game(1, 0, PRESETS[:1], aero_model=AERO_TRIAL)
+        self.assertEqual(g.observe(0)["aero_model"], AERO_TRIAL)
+        self.assertEqual(g.machines[0].drag, Machine(PRESETS[0], aero_model=AERO_TRIAL).drag)
+        doc = dict(header=g.header(), names=["x"], frames=[g.frame()])
+        while not g.done:
+            doc["frames"].append(g.step({0:g.decode(0,"96 0 1")}))
+        doc["result"] = g.result()
+        self.assertEqual(doc["result"]["stats"]["aero_model"], AERO_TRIAL)
+        self.assertEqual(verify(doc), g.turn)
+        doc["header"]["aero_model"] = "unknown"
+        with self.assertRaises(ValueError):
+            verify(doc)
+        del doc["header"]["aero_model"]
+        with self.assertRaises(ValueError):
+            verify(doc)
 
 
 class Ledger(unittest.TestCase):
