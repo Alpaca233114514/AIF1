@@ -16,6 +16,8 @@ import {existsSync} from 'node:fs'
   assert.deepEqual(mapState({lane:'TRACK'},true,false,true),['VSC','warn'])
   assert.deepEqual(mapState({lane:'SERVICE',pit:{serving:8}},true),['停罚','warn'])
   assert.deepEqual(mapState({flag:'RETIRED'},true,true),['退赛','out'])
+  assert.deepEqual(mapState({flag:'RETIRED',reason:'race_time_limit'},true,true),['时间到','out'])
+  assert.deepEqual(mapState({flag:'BLACK_WHITE',reason:'slow_driving'},true),['慢驶警告','warn'])
   assert.deepEqual(mapState({finish:90,classified:true},true,true),['完赛','done'])
   assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
   assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
@@ -63,6 +65,11 @@ assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
   sportingFlags(frame,frame,0,String,signal,penalty)
   assert.equal(signal.hidden,true)
   assert.equal(penalty.hidden,true)
+  for(const [flag,reason,text] of [['BLACK_WHITE','slow_driving','黑白旗 · 持续慢驶'],
+    ['BLACK','slow_driving','黑旗 · 持续慢驶'],['RETIRED','race_time_limit','比赛时间到 · 未完赛']]){
+    sportingFlags({...frame,cars:[{...car,flag,reason},car]},frame,0,String,signal,penalty)
+    assert.equal(penalty.textContent,'0　'+text)
+  }
 }
 {
   const old={lane:'TRACK',s:32469.376,v:95.005/3.6,strikes:0,penalty_s:0,race_flag:'GREEN'}

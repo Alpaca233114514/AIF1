@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s finish_adjustment_s "
        "completed classified lap_start stops best_lap peak_kmh flag retired strikes reason").split()
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
-POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
+POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish reason "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
 RULINGS = dict(no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
@@ -191,7 +191,12 @@ def project(replay, track, names, layouts):
                 if car.get("penalty_s", 0) < last.get("penalty_s", 0):
                     moments.append(dict(time=t, label=name + " · 已执行罚时", seat=i, kind="control"))
                 if car.get("flag") in ("BLACK", "RETIRED") and car.get("flag") != last.get("flag"):
-                    moments.append(dict(time=t, label=name + (" · 黑旗" if car["flag"] == "BLACK" else " · 退赛"),
+                    if car.get("reason") == "slow_driving":
+                        continue
+                    label = "黑旗" if car["flag"] == "BLACK" else "退赛"
+                    if car.get("reason") == "race_time_limit":
+                        label = "比赛时间到 · 未完赛"
+                    moments.append(dict(time=t, label=name + " · " + label,
                                         seat=i, kind="control"))
         previous, leader = cars, first
     result = replay.get("result", {})
@@ -209,6 +214,8 @@ def project(replay, track, names, layouts):
             r["reason"], "比赛接触 · 不处罚")
         verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
                    "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
+        if r["reason"] == "slow_driving":
+            verdict = "持续慢驶 · " + ("黑旗" if r["decision"]=="disqualified" else "黑白旗警告")
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
                             seat=seat, kind="review"))
     for event in stats.get("pit_events",[]):

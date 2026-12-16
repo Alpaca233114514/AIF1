@@ -102,6 +102,8 @@ export function startingGrid(cars){
 
 export function mapState(c,gp,atEnd,vsc){
   if(c.flag==='BLACK')return ['黑旗','out']
+  if(c.flag==='RETIRED'&&c.reason==='race_time_limit')return ['时间到','out']
+  if(c.flag==='BLACK_WHITE'&&c.reason==='slow_driving')return ['慢驶警告','warn']
   if(c.flag==='RETIRED')return ['退赛','out']
   if(gp&&atEnd&&!c.classified)return ['未分类','out']
   if(c.finish)return ['完赛','done']

@@ -2149,6 +2149,8 @@
       const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
         local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
         ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
+      if(get('reason')==='slow_driving')status.push('持续慢驶')
+      if(get('reason')==='race_time_limit')status.push('比赛时间到')
       for(const order of replay.giveBack?.[at]||[]){
         status.push(names[order.seat]+' → '+names[order.other]+' 还位 '+(order.ticks_left/10).toFixed(1)+' s')
       }

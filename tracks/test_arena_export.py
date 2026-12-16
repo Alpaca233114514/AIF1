@@ -9,6 +9,19 @@ from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_slow_driving_not_reported_as_contact(self):
+        names = ["A", "B"]
+        rows = [[dict(s=0),dict(s=0)], [dict(s=10,flag="BLACK_WHITE",reason="slow_driving"),dict(s=11)],
+                [dict(s=20,flag="BLACK",reason="slow_driving"),dict(s=23,flag="RETIRED",reason="race_time_limit")]]
+        reviews = [dict(turn=i,seat=0,reason="slow_driving",decision=d)
+                   for i,d in enumerate(("warning","disqualified"),1)]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=names,
+                   frames=[dict(turn=i, cars=row) for i,row in enumerate(rows)], result=dict(stats=dict(reviews=reviews)))
+        labels = [m["label"] for m in project(doc,"shanghai",names,{})["moments"]]
+        self.assertEqual([s for s in labels if "持续慢驶" in s],["A · 持续慢驶 · 黑白旗警告","A · 持续慢驶 · 黑旗"])
+        self.assertIn("B · 比赛时间到 · 未完赛",labels)
+        self.assertFalse(any("撞击" in s for s in labels))
+
     def test_record_cycles_and_penalties(self):
         leaders = {}
         def race(physics="grip-17", laps=2, penalty=5):
