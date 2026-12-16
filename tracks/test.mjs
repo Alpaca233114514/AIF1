@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {showGuide,pitGuide,pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
+import {showGuide,pitGuide,pitGhost,prepareGhostCars,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
@@ -148,7 +148,19 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   car.stripes=stripe.material
   car.add(body,stripe,shadow)
   const other=car.clone(),original=body.material
+  const compiled=[]
+  const renderer={compile(root){compiled.push([root.ghost.active,body.material,body.children.length])}}
+  prepareGhostCars(renderer,null,null,[car])
+  const tint=car.ghost.materials.get(original)
+  assert.deepEqual(compiled,[[true,tint,1],[false,original,0]])
+  assert.equal(body.material,original)
   pitGhost(car,'grip-9',undefined,true)
+  assert.equal(body.material,tint)
+  prepareGhostCars(renderer,null,null,[car])
+  assert.equal(body.material,tint)
+  assert.equal(body.children.length,1)
+  assert.throws(()=>prepareGhostCars({compile(){throw Error('compile failed')}},null,null,[car]),/compile failed/)
+  assert.equal(car.ghost.active,true)
   assert.equal(body.material.opacity,.45)
   pitGhost(car,'grip-9','TRACK',false)
   assert.equal(body.material,original)
@@ -228,6 +240,32 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   assert.equal(draws,3)
   delete globalThis.window
   console.log('Shadow preload, idle skip, reuse and disposal OK')
+}
+{
+  const t=JSON.parse(await readFile('tracks/abudhabi.json','utf8'))
+  const {portal,open}=t.pitUnderpass
+  const pit={entry:-160,exit:542,side:-1,boxes:[-82],geometry:{bend:80}}
+  const {makeModel:hd}=await import('../circuit-hd/model.mjs')
+  function checkPassage(batches){
+    // 地面封板不可穿过隧道任一侧。 Check both covered shoulders for vertical terrain skirts.
+    const land=batches.get('NightGround')??batches.get('Urban')
+    const xyz=land.xyz
+    const walls=new Set()
+    const key=(x,z)=>Math.round(x*100)+','+Math.round(z*100)
+    for(let i=0;i<xyz.length;i+=12){
+      if(xyz[i+1]-xyz[i+10]>4)walls.add(key(xyz[i],xyz[i+2]))
+    }
+    assert.ok(walls.size>100)
+    for(const [s,x,,z,tx,,tz,w] of t.samples){
+      if(s<portal||s>=open)continue
+      for(const side of [-1,1]){
+        const offset=side*(w+7.74)/Math.hypot(tx,tz)
+        assert.ok(!walls.has(key(x+tz*offset,z-tx*offset)), 'Yas tunnel intrusion at '+s)
+      }
+    }
+  }
+  makeModel(t,pit,true,checkPassage)
+  hd(t,pit,true,true,checkPassage)
 }
 for(const [id,len] of Object.entries(lengths)){
   const t=JSON.parse(await readFile('tracks/'+id+'.json')), rows=t.samples

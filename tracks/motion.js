@@ -47,6 +47,21 @@ export function pitGhost(car,physics,lane,ghost=false){
   }
 }
 
+// 使用实际灯光和雾预编译两套材质。 Warm both states under the active lights and fog.
+export function prepareGhostCars(web,scene,cam,cars){
+  for(const car of cars){
+    const active=!!car.ghost?.active
+    try{
+      pitGhost(car,null,null,true)
+      web.compile(car,cam,scene)
+      pitGhost(car,null,null,false)
+      web.compile(car,cam,scene)
+    }finally{
+      pitGhost(car,null,null,active)
+    }
+  }
+}
+
 export function releaseCar(car){
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()

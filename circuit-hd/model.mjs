@@ -309,7 +309,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       }
       edge('White',limit,limit+.24,layer)
       edge('Steel',limit+.24,limit+.24,layer,-.38)
-      if(bridge)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
+      // 下穿段仅封桥面边缘，竖向封板不能伸入隧道。 End the deck fascia above the tunnel.
+      if(bridge||crossing&&along>=tunnel.portal&&along<tunnel.open)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
       else quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
         b.pos(sign*(b.w+wall(b,limit+.24)),ground-b.p.y),a.pos(sign*(w+wall(a,limit+.24)),ground-a.p.y))
       if(baku&&a.s>2540&&a.s<2930){

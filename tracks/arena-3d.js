@@ -13,7 +13,7 @@ import {shadowAtlas} from './shadows.js'
 import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
-import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
+import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
@@ -243,6 +243,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       quality=canvas.dataset.quality=level
       sky.visible=track.id==='abudhabi'||level!=='standard'&&!film
       night.select(track,uhd&&!high)
+      prepareGhostCars(web,scene,cam,cars)
       canvas.dataset.batches=next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.

@@ -2,7 +2,7 @@ import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,sta
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver,carIndex} from 'motion'
+import {rig,motion,place,pitGhost,prepareGhostCars,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver,carIndex} from 'motion'
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
@@ -487,6 +487,13 @@ function view(key){
       selectShot(shot)
     }
     ctrl.update()
+  }
+  if(!top&&vehicles.length){
+    const variant=scene.fog?.type??'clear'
+    if(vehicles[0].ghostVariant!==variant){
+      prepareGhostCars(web,scene,cam,vehicles)
+      for(const car of vehicles)car.ghostVariant=variant
+    }
   }
   document.body.dataset.mode=key;dirty=true
 }
