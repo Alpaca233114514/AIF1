@@ -59,6 +59,19 @@ def pedals(keys, previous):
     return dict(keys,left=max(0.,target),right=max(0.,-target),brake=pressure), (raw,pressure,last)
 
 
+def validate_inputs(inputs, humans, multi):
+    if not isinstance(inputs, list) or len(inputs) != humans:
+        raise ValueError("bad controls")
+    for keys in inputs:
+        if (not isinstance(keys, dict) or type(keys.get("boost")) is not bool or
+                not all(isinstance(keys.get(a), (float, int)) and 0 <= keys[a] <= 1
+                        for a in ("gas", "brake", "left", "right"))):
+            raise ValueError("bad controls")
+        pit = keys.get("pit", 0)
+        if multi and (type(pit) is not int or not 0 <= pit <= 4):
+            raise ValueError("bad tyre request")
+
+
 def save(replay):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     RUNS.mkdir(exist_ok=True)
@@ -96,19 +109,14 @@ class Live:
         g = self.game
         if g.done:
             raise ValueError("finished")
-        if len(inputs) != self.humans or not all(isinstance(k, dict) and type(k.get("boost")) is bool and
-                all(isinstance(k.get(a), (float, int)) and 0 <= k[a] <= 1
-                    for a in ("gas", "brake", "left", "right")) for k in inputs):
-            raise ValueError("bad controls")
+        # 全部座位通过校验后再更新操控历史。 Validate every seat before advancing input filters.
+        validate_inputs(inputs, self.humans, g.multi)
         orders = {}
         for i, keys in enumerate(inputs):
             smooth, self.controls[i] = pedals(keys,self.controls[i])
             orders[i] = keyboard(g.cars[i],smooth)
-        if g.multi:
-            for i,k in enumerate(inputs):
-                if type(k.get("pit",0))!=int or not 0<=k.get("pit",0)<=4:
-                    raise ValueError("bad tyre request")
-                orders[i]["pit"] = k.get("pit",0)
+            if g.multi:
+                orders[i]["pit"] = keys.get("pit",0)
                 if g.cars[i]["lane"]!="TRACK":
                     orders[i]["left"] = 0.
         # 等玩家发车再启动 AI。 Keep the pre-race pause outside the startup deadline.
@@ -163,6 +171,8 @@ def serve(live, port, html, auto_open):
                 if not 0 < size <= 2048:
                     raise ValueError()
                 data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    raise ValueError("expected request object")
                 if self.path in ("/session", "/replay"):
                     out = live.replay.copy()
                     if live.mode=="gp" and live.game.turn%10 and not live.game.done:
