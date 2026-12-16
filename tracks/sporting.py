@@ -11,7 +11,7 @@ class SportingControl(RaceControl):
         self.game=game
         self.zones={}
         self.contacts=set()
-        self.duels=DuelReview(self) if game.physics=="grip-17" and penalties else None
+        self.duels=DuelReview(self) if game.physics in ("grip-17","grip-18") and penalties else None
         self.reviews=[]
         self.tick_reviews=[]
         self.last_rear_end={}
@@ -24,7 +24,15 @@ class SportingControl(RaceControl):
         self.ending=0
         self.delta={}
         self.vsc_penalised=set()
+        self.pass_at_crossing=game.physics in ("grip-17","grip-18") and penalties
         self.yellow_entries={}
+        self.limit_ticks={}
+        self.slow_debt=[0]*len(game.cars)
+        self.ties=set()
+        self.entry_at={}
+        self.vsc_charged={}
+        self.pressure={}
+        self.investigated=set()
         self.off_track=set()
         self.stationary=[0]*len(game.cars)
         self.sector=game.length/round(game.length/200)
@@ -47,10 +55,11 @@ class SportingControl(RaceControl):
             state["give_back"]=self.duels.orders()
         return state
 
-    def warn(self,i,c,reason):
+    def warn(self,i,c,reason,seconds=None):
         if self.penalties is None:
             return
-        seconds=10 if reason in ("rear_end","yellow_pass","vsc_pass") else 5
+        if seconds is None:
+            seconds=10 if reason in ("rear_end","yellow_pass","vsc_pass") else 5
         if getattr(self.game,"stewards",None):
             return self.game.stewards.issue(i,reason,seconds)
         c.update(strikes=c["strikes"]+1,reason=reason,penalty_s=c["penalty_s"]+seconds)
@@ -60,9 +69,11 @@ class SportingControl(RaceControl):
         self.previous=previous
         self.active=active
         self.touching=set()
+        self.entry_at.clear()
         if self.duels:
             self.duels.begin(previous)
         self.candidates=[]
+        self.pushes={}
         self.new={}
         self.tick_reviews=[]
 
@@ -80,17 +91,25 @@ class SportingControl(RaceControl):
 
     def contact(self,i,j,s,reason,normal=0.):
         pair=(i,None) if j is None else (min(i,j),max(i,j))
+        if (self.game.balanced and self.duels and j is not None and pair in self.contacts
+                and pair not in self.touching and pair not in self.investigated):
+            if self.duels.open(i,j,reason):
+                self.investigated.add(pair)
         if pair not in self.contacts and pair not in self.touching:
             if self.game.separate_reviews:
                 if j is None:
                     self.record(i,s,reason,"no_action")
                 else:
                     if self.duels and self.duels.open(i,j,reason):
+                        if self.game.balanced:
+                            self.investigated.add(pair)
                         self.touching.add(pair)
                         return
                     fault=reason=="rear_end"
                     suspected=False
                     if fault:
+                        if self.game.balanced:
+                            self.investigated.add(pair)
                         last=self.last_rear_end.get((i,j))
                         suspected=last is not None and self.turn-last<=300 and self.accelerating[i]>=3
                         self.last_rear_end[i,j]=self.turn
@@ -150,6 +169,14 @@ class SportingControl(RaceControl):
     def squeeze_pair(self,left,right,width,moves):
         # 只看解算前的轨迹，避免给被挤动车辆判责。 Ignore motion induced by the contact solver.
         a,b=moves[left],moves[right]
+        if self.game.balanced and a.left-b.left<width-EPS and min(
+                self.previous[left]["v"],self.previous[right]["v"])>5:
+            dl=self.previous[left]["left"]-a.left
+            dr=b.left-self.previous[right]["left"]
+            if dl>.01 and abs(dr)<.01:
+                self.pushes[left,right]=dl
+            if dr>.01 and abs(dl)<.01:
+                self.pushes[right,left]=dr
         if (self.legacy_contact_flags or a.left-b.left>=width-EPS or a.slide or b.slide
                 or min(self.previous[left]["v"],self.previous[right]["v"])<=2):
             return None
@@ -171,12 +198,75 @@ class SportingControl(RaceControl):
                 matches.append(z)
         return max(matches,key=lambda z:z["double"],default=None)
 
+    def flag_passes(self,i,z):
+        """Yield passes in time order, using the same linear progress as the timing line."""
+        g=self.game
+        old,c=self.previous[i],g.cars[i]
+        for j in self.active:
+            other=g.cars[j]
+            if (j==i or self.previous[j]["v"]<2 or (g.separate_reviews and j in self.zones)
+                    or (other.get("lane","TRACK")!="TRACK" and j not in self.entry_at)):
+                continue
+            before=self.gap(self.previous[j],old)
+            after=self.gap(other,c)
+            if g.balanced:
+                was_behind = 0<before<13 or (before==0 and (i,j) in self.ties)
+                self.ties.discard((i,j))
+                if was_behind and after==0:
+                    self.ties.add((i,j))
+                if not was_behind or after>=0 or min(self.previous[j]["v"],other["v"])<5:
+                    continue
+            elif not 0<before<13 or after>0:
+                continue
+            if not self.pass_at_crossing:
+                if running(other):
+                    yield 0,"VSC" if self.vsc else z["seat"],j
+                continue
+            # 同步冲线只按计时顺序，冲线后的位移不再产生超车。
+            if not running(other) and (other["finish"] is None or c["finish"] is None
+                                       or c["finish"]>=other["finish"]):
+                continue
+            fraction=before/(before-after)
+            # A pass before pit takeover still occurred on the road.
+            if fraction>=min(self.entry_at.get(i,2.),self.entry_at.get(j,2.)):
+                continue
+            s=old["s"]+fraction*(c["s"]-old["s"])
+            if c["finish"] is not None and s>c.get("completed",1)*g.length:
+                continue
+            if self.vsc:
+                yield fraction,"VSC",j
+            elif zone:=self.zone(s):
+                yield fraction,zone["seat"],j
+
+    def review_passes(self,i,c,z,stewards):
+        if not (z or self.vsc or (self.pass_at_crossing and self.zones)):
+            return
+        for _,zone,j in sorted(self.flag_passes(i,z)):
+            if stewards:
+                stewards.pass_zone(i,zone,[j])
+            else:
+                self.warn(i,c,"vsc_pass" if self.vsc else "yellow_pass")
+
     def reference(self,s):
         return .70*min(80.,self.game.limits[self.game.index(s)])
 
     def check_delta(self,i,old,c,ending):
         # 入区后按 200 米分段累计参考用时差。 Integrate actual minus reference time across marshal sectors.
         d=c["s"]-old["s"]
+        if self.game.balanced:
+            # Keep the debt through pit visits. Never bill the same deficit twice.
+            delta = self.delta.get(i,0.)
+            if d>=0:
+                delta += .1-d/self.reference(old["s"]+.5*d)
+            self.delta[i]=delta
+            gate = floor(c["s"]/self.sector)!=floor(old["s"]/self.sector)
+            if gate or ending or c.get("lane","TRACK")!="TRACK" or not running(c):
+                due = 5*(1+floor((-delta-.1)/4)) if delta<-.1 else 0
+                paid = self.vsc_charged.get(i,0)
+                if due>paid:
+                    self.warn(i,c,"vsc_delta",due-paid)
+                    self.vsc_charged[i]=due
+            return
         if d<0 or c.get("lane","TRACK")!="TRACK":
             self.delta.pop(i,None)
             return
@@ -187,46 +277,119 @@ class SportingControl(RaceControl):
             self.warn(i,c,"vsc_delta")
             self.vsc_penalised.add(i)
 
+    def limit(self,i,c,solo):
+        g=self.game
+        c["limits_count"]+=1
+        if solo:
+            self.warn(i,c,"track_limits")
+        elif c["limits_count"]==3:
+            c.update(flag="BLACK_WHITE",reason="track_limits")
+        elif getattr(g,"experimental_limits",False) and c["limits_count"]>=5:
+            count = c["limits_count"]
+            if count>=8:
+                c.update(flag="BLACK",reason="track_limits",finish=None,classified=False)
+            else:
+                g.stewards.issue(i,"track_limits",{5:10,6:"DRIVE_THROUGH",7:"STOP_AND_GO"}[count])
+        elif c["limits_count"]>3:
+            self.warn(i,c,"track_limits")
+
+    def check_limits(self,i,c,trace):
+        if "track_limits" not in trace["reasons"]:
+            self.limit_ticks.pop(i,None)
+            return False
+        # A solver displacement grants a single, bounded recovery window.
+        first = self.limit_ticks.get(i)
+        if first is None:
+            forced = "contact" in trace["reasons"] and not trace.get("outside_free")
+            first = self.turn+(10 if forced else 0)
+        self.limit_ticks[i] = first
+        return self.turn>=first and (self.turn-first)%20==0
+
+    def settle_yellow(self,i,c):
+        entry = self.yellow_entries.pop(i,None)
+        if not entry:
+            return
+        (_,double),start,distance,ticks = entry
+        # Allow a braking transient when the flag appears in front of a driver.
+        limit = min(40.,max(12.,.7*start)) if double else min(65.,max(15.,.95*start))
+        allowance = max(0.,start-limit)**2/36
+        if ticks>=5 and distance>limit*ticks*.1+allowance+1.:
+            self.warn(i,c,"yellow_speed")
+
+    def yellow_speed(self,i,c,old,z):
+        if not z or z["seat"]==i or self.vsc:
+            self.settle_yellow(i,c)
+            return
+        key = z["seat"],z["double"]
+        if i in self.yellow_entries and self.yellow_entries[i][0]!=key:
+            self.settle_yellow(i,c)
+        _,start,distance,ticks = self.yellow_entries.get(i,(key,old["v"],0.,0))
+        distance += max(0.,c["s"]-old["s"])
+        self.yellow_entries[i] = key,start,distance,ticks+1
+        if (self.zone(c["s"]) is not z or not running(c) or c.get("lane","TRACK")!="TRACK"
+                or self.turn>=getattr(self.game,"max_ticks",3000)):
+            self.settle_yellow(i,c)
+
     def review(self,traces):
         # 等物理引擎提交接触事件后再判责。 Wait for the engine to commit contact events.
         self.squeeze_ticks={(i,j):self.squeeze_ticks.get((i,j),0)+1 for i,j in self.candidates
                             if (min(i,j),max(i,j)) in self.touching}
         for (i,j),ticks in self.squeeze_ticks.items():
-            if ticks==10:
+            if ticks==10 and not self.game.balanced:
                 if getattr(self.game,"stewards",None) and "track_limits" in traces[j]["reasons"]:
                     self.game.stewards.event(i,"SHADOW_SQUEEZE",other=j,candidate="DRIVE_THROUGH")
                 self.warn(i,self.game.cars[i],"squeeze")
         g=self.game
+        if g.balanced:
+            for key,(last,total,billed) in list(self.pressure.items()):
+                if self.turn-last>3:
+                    del self.pressure[key]
+            for key,move in self.pushes.items():
+                i,j=key
+                if (min(i,j),max(i,j)) not in self.touching:
+                    continue
+                _,total,billed=self.pressure.get(key,(0,0.,False))
+                total+=move
+                if not billed and (self.squeeze_ticks.get(key,0)>=10 or total>=1.5):
+                    self.warn(i,g.cars[i],"squeeze")
+                    billed=True
+                self.pressure[key]=self.turn,total,billed
+        final = self.turn>=getattr(g,"max_ticks",3000)
+        solo = not g.multi and len(g.cars)==1
         for i in self.active:
             c,old=g.cars[i],self.previous[i]
             if c.get("lane","TRACK")!="TRACK":
+                if i in self.entry_at:
+                    self.review_passes(i,c,self.zone(old["s"]),getattr(g,"stewards",None))
                 if getattr(g,"stewards",None):
                     g.stewards.pass_zone(i,None,[])
-                self.delta.pop(i,None)
-                self.yellow_entries.pop(i,None)
+                if g.balanced and self.vsc:
+                    self.check_delta(i,old,c,True)
+                else:
+                    self.delta.pop(i,None)
+                if g.balanced:
+                    self.yellow_speed(i,c,old,self.zone(old["s"]))
+                else:
+                    self.yellow_entries.pop(i,None)
                 continue
             z=self.zone(old["s"])
-            passed = []
-            if z or self.vsc:
-                for j in self.active:
-                    other=g.cars[j]
-                    if (j==i or self.previous[j]["v"]<2 or (g.separate_reviews and j in self.zones) or
-                            other.get("lane","TRACK")!="TRACK" or not running(other)):
-                        continue
-                    if 0<self.gap(self.previous[j],old)<13 and self.gap(other,c)<=0:
-                        if getattr(g,"stewards",None):
-                            passed.append(j)
-                        else:
-                            self.warn(i,c,"vsc_pass" if self.vsc else "yellow_pass")
-            if getattr(g,"stewards",None):
+            stewards=getattr(g,"stewards",None)
+            if stewards:
                 zone = "VSC" if self.vsc else z["seat"] if z else None
-                g.stewards.pass_zone(i,zone,passed)
-                g.stewards.shadow(i,traces)
+                stewards.pass_zone(i,zone,[])
+            self.review_passes(i,c,z,stewards)
+            if stewards:
+                if not g.balanced:
+                    stewards.shadow(i,traces)
                 if not running(c) or (z and not self.zone(c["s"]) and not self.vsc):
-                    g.stewards.pass_zone(i,None,[])
+                    stewards.pass_zone(i,None,[])
                 if z and z["double"] and old["v"]>40 and abs(self.gap(c,g.cars[z["seat"]]))<7:
                     g.stewards.event(i,"SHADOW_DOUBLE_YELLOW",candidate="DRIVE_THROUGH")
-            if z and z["seat"]!=i:
+            if g.balanced:
+                self.yellow_speed(i,c,old,z)
+                if self.duels and not (z or self.vsc):
+                    self.duels.track_gain(i,traces)
+            elif z and z["seat"]!=i:
                 start,slow=self.yellow_entries.setdefault(i,(old["v"],old["v"]))
                 self.yellow_entries[i]=(start,min(slow,c["v"]))
                 if not self.zone(c["s"]) and start>10 and min(slow,c["v"])>start*(.7 if z["double"] else .95):
@@ -234,29 +397,24 @@ class SportingControl(RaceControl):
             else:
                 self.yellow_entries.pop(i,None)
             if self.vsc:
-                self.check_delta(i,old,c,self.ending==1)
-            if "track_limits" in traces[i]["reasons"]:
+                self.check_delta(i,old,c,self.ending==1 or (g.balanced and final))
+            if g.balanced:
+                if self.check_limits(i,c,traces[i]):
+                    self.limit(i,c,solo)
+                if solo and c["finish"] is not None and c["aero_damage"]>=.25:
+                    self.warn(i,c,"qualifying_damage",10)
+            elif "track_limits" in traces[i]["reasons"]:
                 if i not in self.off_track:
                     self.off_track.add(i)
                     if "contact" not in traces[i]["reasons"] and not (getattr(g,"stewards",None) and any(
                             seat==i for seat,_ in g.stewards.incidents)):
-                        c["limits_count"]+=1
-                        if c["limits_count"]==3:
-                            c.update(flag="BLACK_WHITE",reason="track_limits")
-                        elif getattr(g,"experimental_limits",False) and c["limits_count"]>=5:
-                            count = c["limits_count"]
-                            if count>=8:
-                                c.update(flag="BLACK",reason="track_limits",finish=None,classified=False)
-                            else:
-                                g.stewards.issue(i,"track_limits",{5:10,6:"DRIVE_THROUGH",7:"STOP_AND_GO"}[count])
-                        elif c["limits_count"]>3:
-                            self.warn(i,c,"track_limits")
+                        self.limit(i,c,False)
             else:
                 self.off_track.discard(i)
             if c["finish"] is not None:
                 c["flag"]="CHEQUERED"
                 continue
-            queued=c["v"]<2 and any(j!=i and (not g.current_physics or running(g.cars[j])) and 0<self.gap(g.cars[j],c)<9 and
+            queued=c["v"]<(3 if g.balanced else 2) and any(j!=i and (not g.current_physics or running(g.cars[j])) and 0<self.gap(g.cars[j],c)<9 and
                                     abs(g.cars[j]["left"]-c["left"])<2 for j in self.active)
             self.slow[i]=self.slow[i]+1 if c["v"]<2 and not queued else 0
             self.stationary[i]=self.stationary[i]+1 if self.slow[i] and c["v"]<.2 else 0
@@ -264,8 +422,21 @@ class SportingControl(RaceControl):
                 self.obstruction(i,c,queued)
             elif self.slow[i]>=5:
                 self.hazard(i,c["s"],"stopped",True)
+            if g.balanced:
+                if solo:
+                    continue
+                if c["v"]<3 and not queued:
+                    self.slow_debt[i]+=1
+                else:
+                    self.slow_debt[i]=max(0,self.slow_debt[i]-1)
+                if self.slow_debt[i]>=100:
+                    self.stationary[i]=100
             if self.stationary[i]>=100:
-                c.update(flag="RETIRED",reason="stopped")
+                if (g.balanced and getattr(g,"stewards",None)
+                        and any(t["type"]!="TIME" for t in g.stewards.pending(i))):
+                    c.update(flag="BLACK",reason="unserved_penalty",classified=False)
+                else:
+                    c.update(flag="RETIRED",reason="stopped")
                 if not g.current_physics:
                     c["v"] = 0.
                 else:
@@ -274,6 +445,7 @@ class SportingControl(RaceControl):
                 self.slow[i]=0
         if self.duels:
             self.duels.review(traces)
+        self.investigated.intersection_update(self.touching)
         self.contacts=self.touching
         if g.separate_reviews:
             self.zones=self.new
@@ -298,6 +470,14 @@ class SportingControl(RaceControl):
                     self.vsc=False
                     self.delta.clear()
                     self.vsc_penalised.clear()
+                    self.vsc_charged.clear()
+        if g.balanced:
+            if not self.yellow:
+                self.ties.clear()
+            if getattr(g,"stewards",None):
+                for i,(zone,_) in list(g.stewards.passes.items()):
+                    if final or not running(g.cars[i]) or (not self.vsc if zone=="VSC" else zone not in self.zones):
+                        g.stewards.pass_zone(i,None,[])
         for i,c in enumerate(g.cars):
             road=running(c) and c.get("lane","TRACK")=="TRACK"
             z=self.zone(c["s"]) if road else None

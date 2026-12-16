@@ -200,6 +200,10 @@ def drive(factor):
                 if abs(other["left"]-car["left"]) < (other["width"]+car["width"])/2:
                     gap = distance - (other["length"]+car["length"])/2
                     safe = min(safe, max(0., other["v"] + .6*(gap - 1.5 - .2*car["v"])))
+        for order in obs.get("control",{}).get("give_back",()):
+            if order["seat"]==obs["seat"]:
+                safe = min(safe,max(5.,obs["cars"][order["other"]]["v"]-6.))
+                boost = 0
         print(min(96, safe), left, boost, *pit, flush=True)
 
 

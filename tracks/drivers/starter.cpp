@@ -31,6 +31,9 @@ int main() {
             if (number(line,"turn")==0) line_offset=left;
             left=line_offset;
             target = min(target,number(line,"traffic_speed"));
+        } else {
+            double room = max(0., number(line,"halfWidth") - 1.1);
+            left = clamp(left, -room, room);
         }
         if (line.find("\"mandatory\":")!=string::npos) {
             double d=number(line,"entry_distance");
@@ -44,6 +47,13 @@ int main() {
                     left += (number(line,"target_left")-left)*u*u*u*(10-15*u+6*u*u);
                 target=min(target,sqrt(pow(number(line,"transit")-.3,2)+28*number(line,"brake_grip")*max(0.,d-6)));
             }
+        }
+        // Match only our own order in the compact give_back array.
+        auto orders = line.find("\"give_back\":[{");
+        if (orders != string::npos) {
+            string seat = "\"seat\":" + to_string(int(number(line, "seat"))) + ",";
+            if (line.find(seat, orders) < line.find(']', orders))
+                target = min(target, max(5., v - 1.));
         }
         int boost = (target > v + 15 && v < 62);
         cout << target << ' ' << left << ' ' << boost;

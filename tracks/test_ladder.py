@@ -72,7 +72,9 @@ class RatingTests(unittest.TestCase):
             r["tickets"]["new"]="base"
         self.assertEqual(schedule(events,roster,dict(CIRCUITS,new="speed"))["track"],"new")
         roster["0"]["tickets"][IDS[0]]="different"
-        self.assertEqual(schedule(events,roster,CIRCUITS)["track"],IDS[0])
+        self.assertIsNone(schedule(events,roster,CIRCUITS))
+        roster["0"]["version"]+=1
+        self.assertIsNotNone(schedule(events,roster,CIRCUITS))
 
     def test_close_cutoff(self):
         roster = entries(9)

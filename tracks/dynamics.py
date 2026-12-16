@@ -116,7 +116,8 @@ def control(game, i, previous, active, target, request, yellow, state=None):
                     draft, relief = max(draft,tow),max(relief,push)
             if gap <= 0 or gap > 100:
                 continue
-            if gap <= v and other["v"] > 20 and other["s"] > c["s"]:
+            if gap <= v and other["v"] > 20 and other["s"] > c["s"] and (
+                    not game.balanced or abs(c["left"]-other["left"])<=4.):
                 close = True
             if not wake:
                 alignment = max(0., 1-abs(c["left"]-other["left"])/2.8)
@@ -129,10 +130,10 @@ def control(game, i, previous, active, target, request, yellow, state=None):
     return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0), relief
 
 
-def settle(c, old, distance, k, dt):
+def settle(c, old, distance, k, dt, *, balanced=False):
     v = c["v"]
     delta = c["left"]-old["left"]
-    travel = hypot(distance*clamp(1-k*(c["left"]+old["left"])*.5,.8,1.2),delta)
+    travel = hypot(distance*clamp(1-k*(c["left"]+old["left"])*.5,.8,2.5 if balanced else 1.2),delta)
     c.update(travel=old["travel"]+travel,ax=(v-old["v"])/dt)
     if not v or not distance:
         c.update(lateral_v=0.,ay=0.,steer=0.)

@@ -122,9 +122,9 @@ struct Driver {
             int i = j % n;
             auto &r = track[i];
             auto &b = track[(i + 1) % n];
-            double scale = clamp(1 - r.k * r.line, .8, 1.2);
+            double scale = clamp(1 - r.k * r.line, .8, 2.5);
             double k = abs(r.k) / scale;
-            double stretch = (multi ? 1.017 : 1.037) - .021 * clamp((k - .025) * 30., 0., 1.);
+            double stretch = 1.017 - .021 * clamp((k - .025) * 30., 0., 1.);
             double cap = base * g / max(.0001, k / (stretch * stretch) - aero * g);
             if (n2) {
                 double lo = 0, hi = 9216;
@@ -210,8 +210,8 @@ struct Driver {
     double finish = 0, entry = 0, pitSpeed = 0, entrySide = 0;
     bool boxing = false, corridor = false;
     void observeGrip(Json o, Json c, double v) {
-        brakeGrip =
-            multi ? o["brake"].num() / min(46., 20. + .0045 * v * v) : pow(1 - c["wear"].num(), 2);
+        double estimate = multi ? o["brake"].num() / min(46., 20. + .0045 * v * v) : pow(1 - c["wear"].num(), 2);
+        brakeGrip = o["brake_grip"].num(estimate);
         corner[0] = corner[1] = brakeGrip;
         tyreDrive = 1;
         Json tyres = c["tyres"]["grip"];
@@ -252,7 +252,7 @@ struct Driver {
     }
     inline Cmd policy(const State &z, Bias b) const {
         int i = int(pos(z.s));
-        double d = z.v * .10 / clamp(1 - z.x * track[i].k, .8, 1.2);
+        double d = z.v * .10 / clamp(1 - z.x * track[i].k, .8, 2.5);
         double target = limit(z.s + d) + b.v;
         double line = aim(z.s + .43 * z.v) + b.x;
         if (finish - z.s < d + 3) target = 96;
@@ -274,7 +274,7 @@ struct Driver {
             int i = int(p);
             auto &r = track[i];
             double k = r.k + (p - i) * (track[i + 1].k - r.k);
-            double ratio = clamp(1 - z.x * k, .8, 1.2);
+            double ratio = clamp(1 - z.x * k, .8, 2.5);
             double vv = z.v * z.v;
             double drag = (n2 ? .14452 : .15) +
                           vv * (n2 ? .001204 : .00105) * (straight ? .78 : 1.) * (1 + .65 * damage) +
@@ -301,7 +301,7 @@ struct Driver {
                                                                (9.81 + .21 * load) * tyreDrive);
             if (n2) {
                 double electric = a.boost && desired > drag ? 60. : 0.;
-                kw = (735. + electric) * derate;
+                kw = (675. + electric) * derate;
                 thrust = min(kw * 1.20432 / max(35., z.v), (.89 + kw / 1800. + electric / 1000.) *
                                                                (9.81 + (.42 / 2.08) * load) * tyreDrive);
             }
@@ -377,7 +377,8 @@ struct Driver {
         }
         // Mutate contiguous blocks so both braking points and sustained
         // steering changes are reachable with a fixed amount of work.
-        for (int i = 0; i < 32; ++i) {
+        // Keep a fixed work budget even on the longest multi-lap courses.
+        for (int i = 0; i < (multi ? 12 : 32); ++i) {
             Plan p = best;
             unsigned r = rng();
             int begin = i % 3 == 0 ? 0 : int(r % 17);
@@ -500,6 +501,13 @@ struct Driver {
             if (bound - (pass > 0 ? leftmost : -rightmost) < 2.44) pass *= -1;
             if (bound - (pass > 0 ? leftmost : -rightmost) < 2.44) pass = 0;
         }
+        auto orders = o["control"]["give_back"];
+        array<bool, 22> yieldTo{};
+        for (int j = orders.i + 1; j < orders.end(); j = tokens[j].next) {
+            Json order{j};
+            int other = int(order["other"].num(-1));
+            if (order["seat"].num(-1) == self && other >= 0 && other < 22) yieldTo[other] = true;
+        }
         for (int j = rivals.i + 1; j < rivals.end() && id < 22; j = tokens[j].next, ++id) {
             Json other{j};
             if (id == self || !other.active()) {
@@ -507,6 +515,7 @@ struct Driver {
                 continue;
             }
             double y = other["left"].num(), ov = other["v"].num(), gap = other["s"].num() - s;
+            if (yieldTo[id]) a.v = min(a.v, max(5., ov - 6.));
             double rawDrift = (y - last[id]) * 10;
             double drift = clamp(rawDrift, -5.5, 5.5);
             last[id] = y;
@@ -532,7 +541,7 @@ struct Driver {
             }
             if ((yellow || vsc) && gap > 0 && ov >= 2) {
                 double k = track[ix(s)].k;
-                double pace = ov * clamp(1 - k * x, .8, 1.2) / clamp(1 - k * y, .8, 1.2);
+                double pace = ov * clamp(1 - k * x, .8, 1.2) / clamp(1 - k * y, .8, 2.5);
                 a.v = min(a.v, pace + .8 * (gap - 4.));
                 // Release lateral load for emergency braking beside a slower rival.
                 if (gap < 4 && v > pace && abs(dx) > width + 1) {
@@ -571,6 +580,18 @@ struct Driver {
                 a.v = min(a.v,sqrt(pow(pitSpeed-.3,2)+20*brakeGrip*max(0.,entry-s-14.)));
             }
         }
+        // Reserve lateral grip for turn-in. The search uses a simplified yaw
+        // model and can otherwise enter a tight bend sideways under braking.
+        Json speeds = o["limits"];
+        double step = o["stride"].num(), distance = 0.;
+        for (int j = speeds.i + 1; j < speeds.end(); j = tokens[j].next, distance += step) {
+            double limit = Json{j}.num();
+            if (limit < 34.) {
+                double room = max(0., distance - 11.);
+                a.v = min(a.v, sqrt(.96 * .96 * limit * limit + 60. * brakeGrip * room));
+            }
+        }
+        if (v < 8. && abs(c["yaw"].num()) > 1.) a.v = 0.;
         a.v = clamp(a.v, 0., 96.);
         double reserve = clamp((v - 48.) * 9., 0., 300.);
         if (chase) reserve *= .6;

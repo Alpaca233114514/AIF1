@@ -167,12 +167,16 @@ class Ladder:
         d = current["registered"]
         if not d:
             raise ValueError("请先通过 build 登记赛车")
+        # A previous rules cycle may have priced the same components lower.
+        machine = Machine(d)
+        if machine.cost>100_000_000:
+            raise ValueError("按现行价格整车超过一亿预算，请重新选车")
         roster = self.roster()
         old = roster.get(team)
         if not old and not driver:
             raise ValueError("首次报名需提供 --driver")
         files = source(driver) if driver else old["files"]
-        changed = not old or files!=old["files"] or quote(Machine(d),old["design"])["parts"]
+        changed = not old or files!=old["files"] or quote(machine,old["design"])["parts"]
         if track and changed:
             raise ValueError("先登记驾驶程序及硬件，再提交分站调校")
         v = (old["version"] if old else 0)+int(bool(changed))
@@ -236,13 +240,14 @@ class Ladder:
                 commands[t]=cmd
                 q[t],hit = self.qualifying(t,e,k,cmd)
                 entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
-                    car=equipment(e,k)["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
+                    car=equipment(e,k)["car_name"],q_file=q[t]["file"],
+                    qualifying=q[t].get("adjusted_time",q[t]["finish"]) if q[t]["finish"] is not None else None,
                     cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
             tie = sorted(teams)
             offset = IDS.index(k)%len(tie)
             tie = tie[offset:]+tie[:offset]
             grid = sorted((t for t in teams if q[t]["finish"] is not None),
-                          key=lambda t:(q[t]["finish"],q[t]["splits"][1],q[t]["splits"][0],tie.index(t)))
+                          key=lambda t:(entries[t]["qualifying"],q[t]["splits"][1],q[t]["splits"][0],tie.index(t)))
             if not grid:
                 raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
@@ -390,7 +395,7 @@ def audit(events):
             if q["header"].get("mode") or q["header"].get("carry") is not None:
                 raise ValueError("排位必须使用冷车单圈")
             car = q["result"]["stats"]["cars"][0]
-            finish = None if q["result"]["bots"][0]["dead"] else car["finish"]
+            finish = None if q["result"]["bots"][0]["dead"] else car.get("adjusted_time",car["finish"])
             if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
                 raise ValueError("排位成绩不符")
             if not c["grid"] and (c["status"]!="DNS" or c.get("classified") or c["finish"] is not None):

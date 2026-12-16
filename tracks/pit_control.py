@@ -74,7 +74,7 @@ class PitControl:
             self.geometry.update(deadline=g.entry,entry_depth=12.,entry_inner=.52*g.rows[g.index(g.entry)][7],
                                  exit_inner=.52*g.rows[g.index(g.exit)][7])
         if g.current_pits:
-            self.geometry.update(version="corridor-3",deadline=g.entry-self.commit)
+            self.geometry.update(version="corridor-4" if g.balanced else "corridor-3",deadline=g.entry-self.commit)
         if not (g.entry+48<=g.boxes[0]<=g.boxes[-1]<=g.exit-bend and
                 all(b-a>=6 for a,b in zip(g.boxes,g.boxes[1:])) and
                 all(edge(g,s,g.cars[0])[0]>1 for s in range(g.entry-120,self.end+1,2))):
@@ -86,6 +86,9 @@ class PitControl:
         self.serial = 0
         self.incident_id = 0
         self.passes = {}
+        self.deferred = {}
+        self.guided = [0]*len(g.cars)
+        self.guide_drift = set()
         self.returns = {}
         self.incidents = {}
         self.offences = [0]*len(g.cars)
@@ -132,8 +135,18 @@ class PitControl:
         if t["status"]!="PENDING" or t["type"]=="TIME":
             return
         seconds = 20 if t["type"]==DRIVE else 30
+        if self.g.balanced:
+            seconds = 25 if t["type"]==DRIVE else 38
         self.g.cars[t["seat"]]["finish_adjustment_s"] += seconds
         self.change(t,"CONVERTED",seconds=seconds)
+
+    def final_window(self):
+        # Sweep all earlier notices at the same boundary as new ones.
+        if not self.g.balanced:
+            return
+        for tickets in self.tickets:
+            for t in tickets:
+                self.convert(t)
 
     def issue(self,i,reason,level):
         g = self.g
@@ -152,7 +165,7 @@ class PitControl:
         self.tickets[i].append(t)
         self.change(t,"PENDING")
         c.update(strikes=c["strikes"]+1,reason=reason,penalty_s=c["penalty_s"]+seconds)
-        if g.winner is not None or max(o["completed"] for o in g.cars)>=g.laps-3:
+        if g.winner is not None or max(o["completed"] for o in g.cars)>=g.finish_laps-3:
             self.convert(t)
         g.control.penalties.append(dict(turn=g.control.turn,seat=i,reason=reason,
                                         seconds=t["seconds"],id=t["id"],type=t["type"]))
@@ -163,6 +176,12 @@ class PitControl:
         # the two gates must not erase a violation or produce a second ticket.
         first = self.line_speed[i]
         self.line_speed[i] = None
+        if self.g.balanced:
+            # Longitudinal contacts can only reduce speed in this solver.
+            if source=="CONTACT":
+                source="DRIVER"
+            if first and first[1]=="CONTACT":
+                first=first[0],"DRIVER"
         if first and first[1]=="DRIVER" and (source!="DRIVER" or first[0]>v):
             v,source = first
         self.speed(i,v,source)
@@ -187,6 +206,10 @@ class PitControl:
                 continue
             why = ("PIT" if c["lane"]!="TRACK" else "VSC" if g.control.vsc else
                    "LATE_NOTICE" if t.get("late_window")==c["completed"] else p.get("exemption"))
+            if g.balanced and why=="OCCUPIED":
+                if t.get("blocked_once"):
+                    why=None
+                t["blocked_once"]=True
             if why:
                 t["exempt_crossings"] += 1
             else:
@@ -221,6 +244,8 @@ class PitControl:
         p = self.g.pits[i]
         self.line_speed[i] = None
         if p["phase"]=="COMMITTED":
+            if self.g.balanced:
+                self.clear_entry(i,False)
             t = self.bound(i)
             if t:
                 self.change(t,"PENDING")
@@ -260,7 +285,7 @@ class PitControl:
                 p["exemption"] = "VSC_WINDOW"
             if p.get("green_window") and p.get("exemption")=="VSC_WINDOW":
                 p["exemption"] = None
-        if not t and (not p["request"] or c["lap"]>=g.laps):
+        if not t and (not p["request"] or c["lap"]>=g.finish_laps):
             self.phase(i,"RACING")
             return
         if d>120:
@@ -380,12 +405,29 @@ class PitControl:
             return None
         return next((t for t in self.tickets[i] if t["id"]==key),None)
 
+    def clear_entry(self,i,entered):
+        # A crossing is only actionable if the protected car actually enters.
+        cases = self.deferred.pop(i,[])
+        for seat,case in cases:
+            if entered:
+                self.line_ticket(seat,case)
+        if not entered and cases and not self.window_blocked[i]:
+            self.issue(i,"abandoned_entry",5)
+
+    def line_ticket(self,i,case):
+        level = case["level"]
+        ticket = self.issue(i,"unsafe_pit_crossing" if level==DRIVE else "pit_line",level)
+        if ticket:
+            ticket["incident_id"] = case["id"]
+
     def enter(self,i):
         p = self.g.pits[i]
         t = self.bound(i)
         if t:
             self.change(t,"SERVING")
         self.phase(i,"INBOUND")
+        if self.g.balanced:
+            self.clear_entry(i,True)
 
     def box(self,i):
         p = self.g.pits[i]
@@ -431,7 +473,15 @@ class PitControl:
         p = self.g.pits[i]
         t = self.bound(i)
         if t:
-            if p.pop("post_line_stop",False):
+            if self.g.balanced and p.get("missed"):
+                self.change(t,"PENDING")
+                t["counted_crossings"] += 1
+                t["crossings_remaining"] = max(0,2-t["counted_crossings"])
+                self.event(i,"MISSED_BOX",id=t["id"],count=t["counted_crossings"])
+                if t["counted_crossings"]>2:
+                    self.g.cars[i].update(flag="BLACK",reason="unserved_penalty",classified=False)
+                    self.change(t,"UNSERVED")
+            elif p.pop("post_line_stop",False):
                 self.g.cars[i]["finish_adjustment_s"] += STOP_SECONDS
                 self.change(t,"SERVED",finish_adjustment_s=STOP_SECONDS)
             else:
@@ -441,6 +491,14 @@ class PitControl:
 
     def finish(self,i):
         c,p = self.g.cars[i],self.g.pits[i]
+        if self.g.balanced:
+            self.pass_zone(i,None,[])
+            self.deferred.pop(i,None)
+            for key,case in list(self.incidents.items()):
+                if key[0]==i:
+                    if key[1]!="entry" or self.g.cars[case["protected"]]["lane"]!="TRACK":
+                        self.line_ticket(i,case)
+                    del self.incidents[key]
         for t in self.tickets[i]:
             if t["status"] in ("COMMITTED","SERVING","PENDING"):
                 if c["finish"] is None:
@@ -500,14 +558,23 @@ class PitControl:
         # 只判有明确方向的主动越线。 Require a directed crossing and driver input.
         g,r = self.g,self.g.control
         protected = [j for j in r.active if g.pits[j]["phase"] in PROTECTED and
+                     (not g.balanced or g.pits[j]["phase"]=="EXIT_LANE" or
+                      (g.pits[j]["phase"]=="COMMITTED" and g.cars[j]["v"]<=g.cap+12)) and
                      (g.legacy_guidance or g.pits[j]["phase"]=="EXIT_LANE" or
                       g.side*g.cars[j]["left"]>=self.geometry["entry_inner"])]
         for i in r.active:
             c,old = g.cars[i],previous[i]
             p = g.pits[i]
-            if p["phase"] in ("CLEARED","COMMITTED") or c["lane"]!="TRACK":
+            if (p["phase"]=="COMMITTED" or (not g.balanced and p["phase"]=="CLEARED")
+                    or c["lane"]!="TRACK"):
                 continue
             exit_car = p["phase"]=="EXIT_LANE"
+            if g.balanced:
+                following = exit_car and any(abs(c.get("line_target",0.)-self.guide(i,old["s"]+d))<.05
+                                             for d in (3,8))
+                if not exit_car:
+                    self.guide_drift.discard(i)
+                self.guided[i] = self.guided[i]+1 if following else 0
             for j in ([i] if exit_car else protected):
                 o = g.cars[j]
                 if i!=j and abs(r.gap(o,c))>18:
@@ -518,9 +585,22 @@ class PitControl:
                 if not g.legacy_guidance and g.pits[j]["phase"]!="EXIT_LANE":
                     line = self.geometry["entry_inner"]
                 start,end = (side*x["left"]-direction*line+.5*x["width"] for x in (old,c))
-                if not start<=.12<end or side*(c["line_target"]-old["left"])<=0:
+                crossed = start<=.12<end
+                if g.balanced and exit_car:
+                    # A sustained guide command can drift in a tightening bend.
+                    # Keep checking the excursion until the driver returns or turns away.
+                    crossed |= i in self.guide_drift and end>.12
+                    self.guide_drift.discard(i)
+                    if crossed and self.guided[i]>=5:
+                        self.guide_drift.add(i)
+                        continue
+                if not crossed or (not g.balanced and side*(c["line_target"]-old["left"])<=0):
                     continue
-                if "wall" in traces[i]["reasons"] or (not exit_car and any(
+                if g.balanced:
+                    free = getattr(r,"free_left",{}).get(i,c["left"])
+                    if side*free-direction*line+.5*c["width"]<=.12:
+                        continue
+                elif "wall" in traces[i]["reasons"] or (not exit_car and any(
                         i in e[:2] and j not in e[:2] for e in events if e[1] is not None)):
                     continue
                 victims = [k for k in r.active if k!=i and (exit_car or k==j) and
@@ -529,6 +609,8 @@ class PitControl:
                 if key not in self.incidents:
                     self.incident_id += 1
                     self.incidents[key] = dict(turn=r.turn,others=victims,level=5,id=self.incident_id)
+                    if g.balanced:
+                        self.incidents[key]["protected"]=j
                     self.event(i,"CROSS_LINE",incident_id=self.incident_id,corridor=key[1],wheel=[start,end],
                                others=victims,source="DRIVER",trajectory=[old["s"],old["left"],c["s"],c["left"]])
                 break
@@ -539,8 +621,12 @@ class PitControl:
                     case["level"] = DRIVE
                 elif traces[j].get("brake",0)>.8 and case["level"]==5:
                     self.event(i,"SHADOW_AVOIDANCE",other=j,candidate=10)
-            if case["level"]==DRIVE or r.turn-case["turn"]>=5 or not running(g.cars[i]) or g.cars[i]["lane"]!="TRACK":
-                ticket = self.issue(i,"unsafe_pit_crossing" if case["level"]==DRIVE else "pit_line",case["level"])
-                if ticket:
-                    ticket["incident_id"] = case["id"]
+            if (case["level"]==DRIVE or r.turn-case["turn"]>=5 or not running(g.cars[i])
+                    or g.cars[i]["lane"]!="TRACK" or (g.balanced and r.turn>=g.max_ticks)):
+                if g.balanced and key[1]=="entry" and g.cars[case["protected"]]["lane"]=="TRACK":
+                    j = case["protected"]
+                    if g.pits[j]["phase"]=="COMMITTED":
+                        self.deferred.setdefault(j,[]).append((i,case))
+                else:
+                    self.line_ticket(i,case)
                 del self.incidents[key]

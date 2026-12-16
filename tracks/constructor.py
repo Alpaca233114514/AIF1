@@ -76,7 +76,7 @@ def wing(w):
 
 
 class Machine:
-    def __init__(self, raw, legacy=False, *, adjustable=True):
+    def __init__(self, raw, legacy=False, *, adjustable=True, balanced=True):
         self.legacy = legacy
         d = self.design = normalize(raw)
         front, fl, fd = wing(d["front_wing"])
@@ -97,14 +97,21 @@ class Machine:
         duct, core = c["intake_area"]/.12, c["core_depth"]/.055
         self.power = p["power_kw"]
         self.motor = p["boost_kw"]
+        # Rated power uses a 100 kW reference motor. A smaller motor cannot buy engine output.
+        self.engine_kw = self.power-(100 if balanced and self.adjustable else self.motor)
         self.deploy = p["deploy"]/100
         normal = self.motor*self.deploy
         self.draw = battery_draw(normal) if self.adjustable else normal
+        if balanced and self.adjustable:
+            self.draw = self.motor/100*battery_draw(self.deploy*100)
         self.mass = max(800., 762 + 12*(front+rear) + 6*depth + .065*(self.power-600)
                         + .05*self.motor + 14*duct*core)
         self.width = max(1.881, d["front_wing"]["width"])
         self.length = 5.394
         self.drag = .76+fd+rd+.135*duct+.04*core+.055*depth*ramp*loading**2
+        if balanced and self.adjustable:
+            self.drag += (.35*depth*ramp*(loading**2-1)
+                          + .12*max(0.,core-1)**2)
         self.cool = .019*duct**.85*core**.55
         # 前后轴负载不均会限制可用抓地。 Axle imbalance limits usable aero grip.
         self.aero_bias = fl-.51*(fl+rl)
@@ -113,6 +120,10 @@ class Machine:
         self.floor = 1.8*depth*(.45+.55*ramp)*loading
         self.sensitivity = depth*ramp
         self.gap = s["ride_height"]*1000
+        self.bump_loss = 0.
+        if balanced and self.adjustable:
+            # A lower centre of gravity leaves less bump travel before the floor stalls.
+            self.bump_loss = 6.*(min(0,s["cg_offset_mm"])/40)**2
         self.spring = (s["stiffness"]-65)/30
         self.damper = (s["damping"]-.6)/.3
         self.scrub = 1+.28*abs(self.spring)+.22*abs(self.damper)+.6*self.balance+.15*(self.mass-800)/20
@@ -121,11 +132,14 @@ class Machine:
                           power_unit=12+12*((self.power-600)/200)**2+5*(self.motor/160)**2
                                      +10*(max(0,self.power-750)/50)**2,
                           cooling=2+3*duct*core)
+        if balanced and self.adjustable:
+            self.costs["floor"] += 26*max(0.,depth-1)**2
+            self.costs["power_unit"] += 5*(max(0.,self.power-750)/50)**2
         self.costs = {k: round(v*1_000_000) for k,v in self.costs.items()}
         self.cost = 15_000_000 + sum(self.costs.values())
 
     def aero(self, bump, v=200/3.6):
-        movement = bump*(6-2*self.spring-1.5*self.damper)
+        movement = bump*(6+self.bump_loss-2*self.spring-1.5*self.damper)
         if self.legacy:
             loss = (abs(self.gap-37)+movement)*self.sensitivity/45
         else:
@@ -179,7 +193,7 @@ class Machine:
     def drive(self, v, temp, energy, boost, draft=False):
         electric = min(self.motor*self.deploy, energy*10) if boost else 0
         derate = min(.45, max(0., (temp-108)*.018))
-        kw = (self.power-self.motor+electric)*(1-derate)
+        kw = (self.engine_kw+electric)*(1-derate)
         drag, load = self.forces(v)
         force = min(kw*1000/max(35,v), (.89+kw/1800+electric/1000)*(self.mass*9.81+.42*load))
         return (force-drag*(.86 if draft else 1)-120)/self.mass, kw, electric, derate

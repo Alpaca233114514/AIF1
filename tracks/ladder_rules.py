@@ -32,7 +32,7 @@ def points(cars,mode="sprint"):
             c.update(place=None, points=0)
         else:
             place = 1+sum(x<t for x in times)
-            c.update(place=place, points=9-place-(times.count(t)-1)/2)
+            c.update(place=place, points=sum(max(0,9-rank) for rank in range(place,place+times.count(t)))/times.count(t))
     return sorted(cars,key=lambda c:c["place"] or 99)
 
 
@@ -131,7 +131,7 @@ def board(events, roster, catalog, detail=True, samples=0):
 
 
 def signature(track, teams, roster):
-    return (track,tuple(sorted((t,roster[t]["tickets"][track]) for t in teams)))
+    return (track,tuple(sorted((t,roster[t]["version"]) for t in teams)))
 
 
 def schedule(events, roster, catalog, *, classic=False):
@@ -143,7 +143,7 @@ def schedule(events, roster, catalog, *, classic=False):
     pos = {t:i for i,t in enumerate(order)}
     last, met, seen = {},Counter(),set()
     for i,e in enumerate(events):
-        seen.add((e["track"],tuple(sorted((c["team"],c["ticket"]) for c in e["cars"]))))
+        seen.add((e["track"],tuple(sorted((c["team"],c["version"]) for c in e["cars"]))))
         group = sorted(c["team"] for c in e["cars"] if c["team"] in roster
                        and c["version"]==roster[c["team"]]["version"])
         last.update(dict.fromkeys(group,i))

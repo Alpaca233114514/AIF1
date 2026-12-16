@@ -11,6 +11,7 @@ files += ["tracks/"+name for name in (
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","gearbox.py","test_gearbox.py","duels.py","test_duels.py","dynamics.py","physics.py","pit.py","pit_control.py","pit_probe.py","pit_probe.html","pit_replay.py","test_pit_control.py","test_pit.py","bench.py","legacy_physics.py","contacts.py","test_physics.py","steering.py","suspension.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
+    "test_flag_passes.py","test_review.py","test_balance.py","arena-aero.js",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",

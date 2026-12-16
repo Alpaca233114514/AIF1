@@ -214,8 +214,9 @@ def qualify(commands, names, seed, designs):
         if result["match_wall_exceeded"] or bot["dead"] or bot["faults"] or car["finish"] is None:
             raise RuntimeError(f"排位未有效完赛，请检查 {path}")
         results.append(dict(entry=i, driver=names[i], car=design["car_name"], finish=car["finish"],
+                            adjusted_time=car.get("adjusted_time",car["finish"]),
                             carry=carry_over(car), replay=str(path)))
-    return sorted(results, key=lambda r:r["finish"])
+    return sorted(results, key=lambda r:r["adjusted_time"])
 
 
 def main():

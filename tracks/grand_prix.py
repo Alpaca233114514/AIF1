@@ -11,7 +11,7 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-9"
+VERSION = "constructor-gp-10"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -49,6 +49,8 @@ class GrandPrix(Game):
             self.rules = "constructor-gp-7"
         elif self.physics=="grip-16" and self.rules==VERSION:
             self.rules = "constructor-gp-8"
+        elif self.physics=="grip-17" and self.rules==VERSION:
+            self.rules = "constructor-gp-9"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -90,6 +92,8 @@ class GrandPrix(Game):
         self.peak = [0.]*n
         self.sample_stride = 1
         self.winner = None
+        self.time_laps = None
+        self.withdrawn = set()
         self.cached = None
         # 预计算左右弯最低弯速，在线只应用当前抓地力。 Cache each side's minimum before grip.
         self.windows = []
@@ -133,7 +137,7 @@ class GrandPrix(Game):
             self.encoded_cars = None
             if self.stewards:
                 for i,(car,p) in enumerate(zip(self.cached["cars"],self.pits)):
-                    if p["phase"] in PROTECTED:
+                    if p["phase"] in PROTECTED and not (self.balanced and p["phase"]=="CLEARED"):
                         car.update(phase=p["phase"],corridor="EXIT" if p["phase"]=="EXIT_LANE" else "ENTRY",
                                    corridor_left=self.stewards.guide(i,car["s"]),
                                    corridor_range=([p["line"]+self.exit,p["line"]+self.stewards.solid]
@@ -205,13 +209,26 @@ class GrandPrix(Game):
     def fit(self,i,kind):
         c = self.cars[i]
         self.stock[i][kind-1] -= 1
-        self.rubber[i] = Tyres(kind)
+        self.rubber[i] = Tyres(kind,balanced=self.balanced)
         c.update(compound=NAMES[kind-1],age=0,wear=0.)
         self.history[i].append(dict(compound=c["compound"],s=c["s"],turn=self.turn))
+
+    @property
+    def finish_laps(self):
+        return self.laps if self.time_laps is None else min(self.laps,self.time_laps)
 
     def prepare(self,active,previous,orders):
         self.crossings = []
         self.cached = None
+        if (self.balanced and self.mode=="gp" and self.time_laps is None
+                and self.turn*DT>=7200 and active):
+            # Freeze the field's target at the clock boundary, including cars in the pits.
+            # A crossing stamped exactly 7200.000000 already starts the extra lap.
+            leader = max(previous[i]["completed"] for i in active)
+            start = min(previous[i]["lap_start"] for i in active if previous[i]["completed"]==leader)
+            self.time_laps = leader+(1 if start>=7200 else 2)
+            if self.stewards:
+                self.stewards.final_window()
         road = []
         for i in active:
             c,p = self.cars[i],self.pits[i]
@@ -287,7 +304,7 @@ class GrandPrix(Game):
                     times[i] = f
             if c["s"]<line<=c["s"]+ds:
                 lines[i] = (line-c["s"])/ds
-                if c["completed"]+1>=self.laps or (self.mode=="gp" and c["lap_start"]>=7200
+                if c["completed"]+1>=self.finish_laps or (not self.balanced and self.mode=="gp" and c["lap_start"]>=7200
                                                      and c["completed"]==leader):
                     times[i] = lines[i]
                     if len(c["used"])>=2:
@@ -329,6 +346,8 @@ class GrandPrix(Game):
                 permitted = False
         if (permitted and (self.sporting or i not in self.control.incidents)
                 and fraction is not None):
+            if self.balanced:
+                self.control.entry_at[i]=fraction
             c["lane"] = "IN"
             if self.guided_exit:
                 c["ghost"] = True
@@ -408,19 +427,28 @@ class GrandPrix(Game):
             if c["compound"] not in c["used"]:
                 c["used"] = c["used"]+[c["compound"]]
 
+    def retire(self,i):
+        # A process withdrawal is distinct from a classified mechanical stop.
+        if self.balanced and running(self.cars[i]):
+            self.withdrawn.add(i)
+            self.cars[i]["classified"] = False
+        super().retire(i)
+
     def complete_tick(self,previous,yellow,traces=None):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]
         for i in sorted(queue,key=lambda i:self.cars[i]["s"]-self.pits[i]["line"],reverse=True):
             self.pit_step(i,not self.sporting and (yellow or self.control.yellow),traces[i] if traces else None)
         leader_laps = max((o["completed"] for o in self.cars if running(o)),default=0)
+        if self.stewards and self.crossings and leader_laps>=self.finish_laps-3:
+            self.stewards.final_window()
         for when,i in sorted(self.crossings):
             c = self.cars[i]
             if self.stewards:
                 self.stewards.crossing(i)
             if self.control.penalties is not None and c["flag"] == "BLACK":
                 continue
-            if self.winner is None and (c["completed"]>=self.laps or
-                    (self.mode=="gp" and when-c["last_lap"]>=7200 and
+            if self.winner is None and (c["completed"]>=self.finish_laps or
+                    (not self.balanced and self.mode=="gp" and when-c["last_lap"]>=7200 and
                      c["completed"]==leader_laps)):
                 if len(c["used"])<2:
                     c.update(flag="BLACK",reason="tyre_rule")
@@ -437,7 +465,7 @@ class GrandPrix(Game):
                 if len(c["used"])<2:
                     c.update(flag="BLACK",reason="tyre_rule")
                 else:
-                    if self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
+                    if not self.balanced and self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
                         self.pits[i]["finish_at"] = when
                         c.update(lap=c["completed"]+1,passed=0,splits=[])
                     else:
@@ -449,8 +477,8 @@ class GrandPrix(Game):
                 if c["lane"]=="TRACK" and "finish_at" in p and running(c):
                     c.update(finish=p.pop("finish_at"),flag="CHEQUERED")
         if self.winner is not None:
-            for c in self.cars:
-                c["classified"] = (c["flag"]!="BLACK" and len(c["used"])>=2
+            for i,c in enumerate(self.cars):
+                c["classified"] = (i not in self.withdrawn and c["flag"]!="BLACK" and len(c["used"])>=2
                                    and c["completed"]>=floor(.9*self.winner))
 
     def _score(self,c):

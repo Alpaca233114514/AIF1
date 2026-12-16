@@ -29,7 +29,8 @@ def trial(design, track, reserve=0, carry=None):
         peak = max(peak, c["v"])
         temp = max(temp, c["temperature"])
         reduced += c["derate"] > 0
-    return dict(track=track, name=design["car_name"], finish=c["finish"], splits=c["splits"],
+    gtime = game.result()["stats"]["cars"][0].get("adjusted_time",c["finish"])
+    return dict(track=track, name=design["car_name"], finish=gtime, splits=c["splits"],
                 peak=round(peak*3.6,1), temperature=round(temp,1), reduced=round(reduced*DT,1),
                 slides=c["slides"], misses=c["misses"], carry=carry_over(c))
 

@@ -29,13 +29,15 @@ def verify(doc, expand=False):
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
         g = Game(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
-                 classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
-                 penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
+                 classic=h.get("rules") not in ("constructor-4","sprint-5","sprint-6","constructor-5",CONSTRUCTOR,SPRINT),
+                 penalties=h.get("rules") in ("constructor-5","sprint-6",CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
     if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):
         g.record_telemetry = False
-    if g.sporting and g.control and "stewarding" not in h:
+    if not g.balanced and g.sporting and g.control and "stewarding" not in h:
         g.control.legacy_contact_flags=True
+    if not g.balanced and g.sporting and g.control and "flag_passes" not in h:
+        g.control.pass_at_crossing=False
     if g.header() != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")
     snapshots = iter(doc["frames"])

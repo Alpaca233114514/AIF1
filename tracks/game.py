@@ -34,8 +34,8 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-17"
-SYNC_VERSIONS = ("grip-16",PHYSICS)
+PHYSICS = "grip-18"
+SYNC_VERSIONS = ("grip-16","grip-17",PHYSICS)
 GEAR_VERSIONS = ("grip-15",*SYNC_VERSIONS)
 PIT_VERSIONS = ("grip-14",*GEAR_VERSIONS)
 AERO_VERSIONS = ("grip-13",*PIT_VERSIONS)
@@ -87,6 +87,7 @@ class Game:
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
         self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
+        self.balanced = self.axles and physics=="grip-18"
         self.suspended = self.axles and physics in SUSPENSION_VERSIONS
         self.combined = self.suspended and physics in ("grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
         self.rules = RULES
@@ -96,7 +97,7 @@ class Game:
             if not isinstance(designs, list) or len(designs) != n:
                 raise ValueError("one design per seat required")
             self.rules = "constructor-1" if legacy else DESIGN_RULES
-            self.machines = [Machine(d, legacy, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
+            self.machines = [Machine(d, legacy, balanced=self.balanced, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
             # 用约 12 米内的坡度变化近似起伏。 Grade variation is a roughness proxy.
             bumps = [min(1., abs(r[5]-self.rows[j-6][5])*85) for j,r in enumerate(self.rows)]
             self.bumps = bumps
@@ -135,7 +136,7 @@ class Game:
                     self.right_walls[j]-=4*dynamics.clamp((75-abs(r[0]-4801))/45,0.,1.)
         self.record_telemetry = self.recovery
         self.control = None
-        if n > 1 and not (legacy or ghost):
+        if (n > 1 or self.balanced) and not (legacy or ghost):
             self.rules = "constructor-3" if self.machines else "sprint-4"
             self.control = (SportingControl(self,penalties) if self.sporting else
                             RaceControl(self.cars, self.machines, penalties=penalties and not self.classic))
@@ -143,7 +144,8 @@ class Game:
         if not self.classic:
             self.rules = "constructor-4" if self.machines else "sprint-5"
             if self.control and penalties:
-                self.rules = CONSTRUCTOR if self.machines else SPRINT
+                self.rules = (CONSTRUCTOR if self.machines else SPRINT) if self.balanced else (
+                    "constructor-5" if self.machines else "sprint-6")
             dynamics.setup(self)
         self.current_physics = self.physics in ("grip-9",*PROGRESSIVE_VERSIONS)
         self.progressive_grip = self.physics in PROGRESSIVE_VERSIONS
@@ -159,9 +161,10 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics=self.physics) if self.recovery else {}),
-                    **(dict(stewarding="contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
+                    **(dict(stewarding="contact-3" if self.balanced and self.control.duels else "contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
+                    **(dict(flag_passes=3 if self.balanced else 2) if self.sporting and self.control and self.control.pass_at_crossing else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),
                     laps=1, sectors=self.track["sectors"], axes=self.track["axes"],
@@ -212,7 +215,7 @@ class Game:
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
         brake_grip = self.rubber[i].brake if self.engine and not self.multi else 1.
         return dict(**(dict(physics=self.physics) if self.engine else {}),turn=self.turn, seat=i, track=self.track["id"], length=self.length,
-                    **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", CONSTRUCTOR) else {}),
+                    **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", "constructor-5", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
                     **({} if self.classic else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
                     **(dict(brake_grip=brake_grip) if self.axles else {}),

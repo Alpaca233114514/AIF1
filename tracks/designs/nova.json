@@ -20,7 +20,7 @@
     "damping": 0.6
   },
   "power_unit": {
-    "power_kw": 795,
+    "power_kw": 775,
     "boost_kw": 60,
     "deploy": 100
   },

@@ -71,7 +71,7 @@ class CorridorTests(unittest.TestCase):
 
     def test_post_line_stop_counts_once(self):
         for track,extra in (("shanghai",0),("silverstone",10),("miami",10)):
-            g = GrandPrix(8,0,track=track,mode="short")
+            g = GrandPrix(8,0,track=track,mode="short",physics="grip-17")
             for j in range(7):
                 g.retire(j)
             g.turn = 12000
@@ -93,7 +93,7 @@ class CorridorTests(unittest.TestCase):
             self.assertEqual(adjusted_time(c),round(c["finish"]+extra,6))
 
     def test_classified_non_finishers_settle_only_outstanding_tickets(self):
-        g = race(3)
+        g = race(3,physics="grip-17")
         rc = g.stewards
         tickets = [rc.issue(0,"earlier",kind) for kind in (DRIVE,STOP,5)]
         rc.issue(1,"earlier",STOP)
@@ -212,7 +212,7 @@ class CorridorTests(unittest.TestCase):
         self.assertEqual([t["status"] for t in rc.tickets[0]],["SERVED"]*3)
 
     def test_late_fee_and_deadline(self):
-        g = race(2)
+        g = race(2,physics="grip-17")
         rc = g.stewards
         g.cars[1]["completed"] = 8
         t = rc.issue(0,"test",DRIVE)
@@ -288,7 +288,7 @@ class CorridorTests(unittest.TestCase):
             self.assertEqual([t["type"] for t in g.stewards.tickets[0]],[DRIVE if hit else "TIME"])
 
     def test_pit_finish_waits_for_drive(self):
-        g = race()
+        g = race(physics="grip-17")
         c,p = g.cars[0],g.pits[0]
         t = g.stewards.issue(0,"test",DRIVE)
         g.stewards.change(t,"SERVING")
