@@ -5,6 +5,14 @@
 
 日常天梯默认每场最多 22 队，每队一车，正赛 12 圈。报名不足时按实际队数匹配，排位失败的车手不发车。该人数与赛程由 AIF1 本地规定。杯赛仍为八强，经典单圈模式仍最多八车。每个 Bot 的时限和整场墙钟上限不变。
 
+## 共享排位试验 weekend-1
+
+本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-16 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、墙钟 120 秒，gp 每段 80 秒、600 秒。车库也要逐步应答。
+
+- 仅排位有 `qualifying`。读取 `stage`、`remaining_ms`、个人 `rank`（从 1 起）、`best_ms`（无成绩为 null）、总机会 `attempts`、申请队列 `queue`（阶段席号）和下次可放车的 `next_release_ms`。只有 Q1/Q2 含 `advance` 和 `cut_ms`。车阵 `cars[]` 给出 `lap_type`、`attempts_left`、`rank`、`best_ms`。自己的 `car` 另有 `flying_us`、`invalid`、`release_turn`。过线时刻为阶段起点以来的微秒。排位只认 `best_ms`，原多圈字段 `best_lap` 含出场圈等非计时圈。
+- 排位输出 `速度 横移 增压 轮胎 意图`。意图 1 为申请出场或下一圈飞驰，0 为车库等待或下一圈冷却，2 为立即放弃本圈且下一圈默认冷却。当前圈作废不可恢复，下一圈意图取过线当步的指令。旧的 2–4 列合法输出默认意图 1。车库放行当步按第 4 列 1/2/3 装软/中/硬，省略、0 或 4 默认软胎。上路后第 4 列仍按正赛请求进站，勿沿用正赛停站表。
+- 圈型依次可为 GARAGE、OUT、FLY、COOL、IN、DONE。检查 `car.lane` 判断接管，只有 TRACK 自驾。排位阶段席号按赛前抽签顺序压缩，正赛按发车位重排。正赛无第 5 列，`hot_start=false`，自行选起步胎。
+
 ## 犯规罚时
 
 grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_b_sporting_-_iss_02_-_2026-12-10.pdf) 及 [ISC 附录 H 第 2.5.5 条](https://www.fia.com/system/files/documents/appendix_h_2026_published_19102026.pdf#page=19) 的驾驶、旗语、事故归责和罚时原则。以下距离、时间、阈值与自动归责为 AIF1 本地模拟。没有真实赛会干事、实体安全车、红旗中止与重发车、跨站处罚或申诉流程。[Arena 首页](https://arena.meowllm.top/rank/)指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖项目，AIF1 继续使用 [本地预算](arena/budget.py)。

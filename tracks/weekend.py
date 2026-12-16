@@ -1,0 +1,82 @@
+"""One deterministic grid builder for local races, the ladder and replay audit."""
+from collections import Counter
+from functools import partial
+from random import Random
+
+from arena import core
+from game import PLAY_TRACKS, PHYSICS
+from qualifying import FORMAT, STAGES, Qualifying, stage_plan
+
+
+def apply_drops(order, penalties):
+    grid = order[:]
+    drops = Counter()
+    for p in penalties:
+        drops[p["entry"]] += p["places"]
+    for entry in reversed(order):
+        if drops[entry]:
+            pos = grid.index(entry)
+            grid.remove(entry)
+            grid.insert(pos+min(drops[entry],len(grid)), entry)
+    return grid
+
+
+def weekend(track, mode, names, designs, draw_seed, run):
+    n = len(names)
+    draw = list(range(n))
+    Random(draw_seed).shuffle(draw)
+    prior = draw[:]
+    eliminated = []
+    sessions, penalties = [], []
+    rows = [dict(entry=i, driver=name, q_faults=0) for i,name in enumerate(names)]
+    for stage in stage_plan(n, mode):
+        entrants = [i for i in draw if i in prior]
+        fallback = [entrants.index(i) for i in prior]
+        for retry in range(2):
+            replay, path = run(stage, entrants, fallback)
+            h, result = replay["header"], replay["result"]
+            expected = [designs[i] for i in entrants] if designs else None
+            if (h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
+                    or h["qualifying"]["stage"]!=stage or h["qualifying"]["fallback"]!=fallback
+                    or h.get("designs")!=expected or replay["names"]!=[names[i] for i in entrants]):
+                raise ValueError("排位阵容、赛道或阶段不符")
+            q = result["stats"]["qualifying"]
+            failed = result["match_wall_exceeded"] or not any(q["best_ms"])
+            sessions.append(dict(stage=stage, entries=entrants, file=path, void=failed,
+                                 best_ms=q["best_ms"], shadow_count=len(q["shadow"]),
+                                 valid_laps=[sum(not a["deleted"] for a in log) for log in q["attempts"]]))
+            if not failed:
+                break
+        else:
+            raise RuntimeError(f"{stage} 两次超时或全员无成绩，本场不计分，诊断回放 {path}")
+        order = [entrants[i] for i in q["order"]]
+        cut = STAGES[stage][1] or len(order)
+        prior = order[:cut]
+        eliminated = order[cut:] + eliminated
+        for seat, entry in enumerate(entrants):
+            rows[entry].update(stage=stage, best_ms=q["best_ms"][seat], file=path)
+            rows[entry]["q_faults"] += len(result["bots"][seat]["faults"])
+        # 只采用现有裁判的明确碰撞裁决。 Shadow traffic events never trigger grid drops.
+        for event in result["stats"]["penalties"]:
+            if event["reason"] in ("collision_loss","repeat_contact","rear_end","squeeze"):
+                entry = entrants[event["seat"]]
+                places = 5 if any(p["entry"]==entry for p in penalties) else 3
+                penalties.append(dict(entry=entry, stage=stage, turn=event["turn"],
+                                      reason=event["reason"], places=places))
+    raw = prior + eliminated
+    grid = apply_drops(raw, penalties)
+    return dict(format=FORMAT, seed=draw_seed, draw=draw, sessions=sessions, entries=rows,
+                raw=raw, fastest=raw[0], penalties=penalties, grid=grid, pole=grid[0])
+
+
+def qualify(track, mode, commands, names, designs, draw_seed, save):
+    seed = PLAY_TRACKS.index(track)
+
+    def run(stage, entrants, fallback):
+        game = partial(Qualifying, track=track, stage=stage, fallback=fallback,
+                       designs=[designs[i] for i in entrants] if designs else None)
+        _, replay = core.run_match(game, [commands[i] for i in entrants],
+                                   [names[i] for i in entrants], seed, record="actions")
+        return replay, str(save(replay))
+
+    return weekend(track, mode, names, designs, draw_seed, run)

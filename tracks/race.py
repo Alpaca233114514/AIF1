@@ -227,7 +227,10 @@ def main():
     entries.add_argument("--team", action="append", help="frozen team entry per seat")
     parser.add_argument("--db", type=Path, help="constructor ledger for --team")
     parser.add_argument("--live", action="store_true")
-    parser.add_argument("--weekend", action="store_true", help="solo qualifying then hot-start sprint")
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
+    formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
+    parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
@@ -279,6 +282,8 @@ def main():
         parser.error(str(exc))
     if args.weekend and (args.live or args.humans or not designs):
         parser.error("--weekend requires AI drivers and --car or --team entries")
+    if args.shared and (args.live or args.humans or args.mode=="sprint" or len(drivers)<2):
+        parser.error("--shared requires --mode short or gp and 2–22 AI drivers")
     commands = [core.command_for(p.resolve(), RUNS/"build") for p in drivers]
     names = [f"P{i+1}" for i in range(args.humans)] + [p.stem for p in drivers]
     seed = PLAY_TRACKS.index(args.track)
@@ -292,7 +297,15 @@ def main():
             live.close()
     else:
         grid, carry = None, None
-        if args.weekend:
+        if args.shared:
+            from weekend import qualify as shared_qualify
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save)
+            order = grid["grid"]
+            commands = [commands[i] for i in order]
+            names = [names[i] for i in order]
+            if designs:
+                designs = [designs[i] for i in order]
+        elif args.weekend:
             grid = qualify(commands, names, seed, designs)
             order = [r["entry"] for r in grid]
             commands = [commands[i] for i in order]
