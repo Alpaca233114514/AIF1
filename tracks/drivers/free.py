@@ -47,6 +47,19 @@ class Driver:
                 return kind
         return 0
 
+    def traffic(self, obs, k, speed, aim):
+        c = obs["car"]
+        v,x,s = c["v"],c["left"],c["s"]
+        for seat,other in enumerate(obs["cars"]):
+            if seat==obs["seat"] or other.get("lane","TRACK")!="TRACK" or other.get("flag") in ("BLACK","RETIRED","CHEQUERED"):
+                continue
+            gap = (other["s"]-s)%self.length
+            if 0<gap<55 and abs(x-other["left"])<2.4:
+                speed = min(speed,other["v"]+.8*(gap-7-.16*v))
+                if gap<28 and abs(k)<.003:
+                    aim = 3. if other["left"]<=0 else -3.
+        return speed,aim
+
     def drive(self, obs):
         c = obs["car"]
         pit = self.strategy(obs) if "pit" in c else 0
@@ -62,14 +75,7 @@ class Driver:
         j = int(index)
         speed = self.pace*sqrt((1-index+j)*self.profile[j][i]+(index-j)*self.profile[j+1][i])
         aim = self.line[int((s+v*.45)/self.ds)%self.n]
-        for seat,other in enumerate(obs["cars"]):
-            if seat==obs["seat"] or other.get("lane","TRACK")!="TRACK" or other.get("flag") in ("BLACK","RETIRED","CHEQUERED"):
-                continue
-            gap = (other["s"]-s)%self.length
-            if 0<gap<55 and abs(x-other["left"])<2.4:
-                speed = min(speed,other["v"]+.8*(gap-7-.16*v))
-                if gap<28 and abs(k)<.003:
-                    aim = 3. if other["left"]<=0 else -3.
+        speed,aim = self.traffic(obs,k,speed,aim)
         if c.get("race_flag") in ("YELLOW","DOUBLE_YELLOW"):
             speed = min(speed,32.)
         if c.get("vsc_reference") is not None:
