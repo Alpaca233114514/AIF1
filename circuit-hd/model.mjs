@@ -545,12 +545,15 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       beam(key,skin(i,j),skin(i+1,j+1),.094)
       beam(key,skin(i+1,j),skin(i,j+1),.094)
     }
-    box('Water',world,-37,-4,373,151,.4,180)
-    for(let i=-2;i<=2;i++){
-      const z=373+i*33
-      box('Timber',world,-59,-3,z,105,1,3)
-      for(let j=0;j<4;j++){
-        const x=-90+j*25
+    // T8 至 T9 的直道斜穿港区边缘，按斜岸线收短栈桥。 Taper berths along the T8–T9 straight.
+    const west=-108,east=31,slope=.67,shore=x=>385+(x-west)*slope
+    quad('Water',new V(west,-3.6,277),new V(west,-3.6,shore(west)),
+      new V(east,-3.6,shore(east)),new V(east,-3.6,277))
+    for(let i=0;i<6;i++){
+      const z=282+i*33
+      const start=Math.max(west,west+(z+24-shore(west))/slope)
+      box('Timber',world,(start+east)/2,-3,z,east-start,1,3)
+      for(let x=east-11;x>=start+4;x-=25){
         box('Roof',world,x,-3.9,z+12,7,2.5,18)
         box('Glass',world,x,-1.4,z+10,5.8,2,11)
         box('Lamp',world,x,.6,z+10,6,.2,12)

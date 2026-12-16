@@ -2,7 +2,7 @@ import {additions,checkLayout} from './check-layout.mjs'
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
-import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
+import {Box3,Triangle,Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {showGuide,pitGuide,pitGhost,prepareGhostCars,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
 import {shadowAtlas} from './shadows.js'
@@ -247,6 +247,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   const pit={entry:-160,exit:542,side:-1,boxes:[-82],geometry:{bend:80}}
   const {makeModel:hd}=await import('../circuit-hd/model.mjs')
   function checkPassage(batches){
+    checkRoadClearance(t,batches)
     // 地面封板不可穿过隧道任一侧。 Check both covered shoulders for vertical terrain skirts.
     const land=batches.get('NightGround')??batches.get('Urban')
     const xyz=land.xyz
@@ -267,6 +268,39 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   makeModel(t,pit,true,checkPassage)
   hd(t,pit,true,true,checkPassage)
 }
+// 每个断面的车道净空与景物三角面相交测试。 Test scenery against a local clearance box at each sample.
+function checkRoadClearance(track,batches){
+  const cells=new Map(),tile=x=>Math.floor(x/24)
+  for(const row of track.samples){
+    const key=tile(row[1])*1024+tile(row[3])
+    if(!cells.has(key))cells.set(key,[])
+    cells.get(key).push(row)
+  }
+  const tri=new Triangle(),box=new Box3(new V(0,.15,-1.05),new V(0,4,1.05))
+  const margin=Math.max(...track.samples.map(r=>r[7]))+2
+  const empty=[]
+  for(const [name,{xyz:p}] of batches){
+    for(let i=0;i<p.length;i+=12){
+      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
+      for(let j=i;j<i+12;j+=3){
+        x0=Math.min(x0,p[j]);x1=Math.max(x1,p[j])
+        z0=Math.min(z0,p[j+2]);z1=Math.max(z1,p[j+2])
+      }
+      for(let a=tile(x0-margin);a<=tile(x1+margin);a++)for(let b=tile(z0-margin);b<=tile(z1+margin);b++){
+        for(const [s,x,y,z,tx,,tz,w] of cells.get(a*1024+b)??empty){
+          if(x<x0-margin||x>x1+margin||z<z0-margin||z>z1+margin)continue
+          const local=(q,j)=>q.set((p[j]-x)*tz-(p[j+2]-z)*tx,p[j+1]-y,(p[j]-x)*tx+(p[j+2]-z)*tz)
+          box.min.x=-w;box.max.x=w
+          local(tri.a,i);local(tri.b,i+3);local(tri.c,i+6)
+          if(box.intersectsTriangle(tri))assert.fail(name+' intrudes onto road at '+s)
+          local(tri.b,i+9)
+          if(box.intersectsTriangle(tri))assert.fail(name+' intrudes onto road at '+s)
+        }
+      }
+    }
+  }
+}
+
 for(const [id,len] of Object.entries(lengths)){
   const t=JSON.parse(await readFile('tracks/'+id+'.json')), rows=t.samples
   const glb=makeModel(t)
