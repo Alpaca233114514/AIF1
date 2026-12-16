@@ -3,6 +3,8 @@
 [赛道目录](circuits.json)在首季四站后追加 `monza`、`silverstone`、`suzuka`、`spa`，用于造车、天梯及比赛。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。当前使用 grip-17 和 [现有预算](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，AIF1 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
 
 
+日常天梯默认每场最多 22 队，每队一车，正赛 12 圈。报名不足时按实际队数匹配，排位失败的车手不发车。该人数与赛程由 AIF1 本地规定。杯赛仍为八强，经典单圈模式仍最多八车。每个 Bot 的时限和整场墙钟上限不变。
+
 ## 犯规罚时
 
 grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https://www.fia.com/system/files/documents/fia_2027_f1_regulations_-_section_b_sporting_-_iss_02_-_2026-12-10.pdf) 及 [ISC 附录 H 第 2.5.5 条](https://www.fia.com/system/files/documents/appendix_h_2026_published_19102026.pdf#page=19) 的驾驶、旗语、事故归责和罚时原则。以下距离、时间、阈值与自动归责为 AIF1 本地模拟。没有真实赛会干事、实体安全车、红旗中止与重发车、跨站处罚或申诉流程。[Arena 首页](https://arena.meowllm.top/rank/)指向的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖项目，AIF1 继续使用 [本地预算](arena/budget.py)。

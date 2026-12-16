@@ -8,6 +8,7 @@ from race_control import adjusted_time
 
 MODES = ("near","near","cross","near","placement","near","near","cross","near","near")
 GRID = 8
+LADDER_GRID = 22
 
 
 def points(cars,mode="sprint"):
@@ -133,7 +134,7 @@ def signature(track, teams, roster):
     return (track,tuple(sorted((t,roster[t]["tickets"][track]) for t in teams)))
 
 
-def schedule(events, roster, catalog):
+def schedule(events, roster, catalog, *, classic=False):
     if len(roster)<2:
         return None
     table = board(events,roster,catalog,False)
@@ -151,7 +152,7 @@ def schedule(events, roster, catalog):
     waiting = sorted(order,key=lambda t:(last.get(t,-1),stats[t]["races"],t))
     if mode=="placement":
         waiting.sort(key=lambda t:(not stats[t]["provisional"],stats[t]["races"]))
-    size = min(GRID,len(order))
+    size = min(GRID if classic else LADDER_GRID,len(order))
     for pivot in waiting:
         pool = [t for t in order if t!=pivot]
         def weight(t):
