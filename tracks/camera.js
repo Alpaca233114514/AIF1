@@ -2,7 +2,7 @@ import {Vector3 as V,MathUtils} from 'three'
 
 const up=new V(0,1,0)
 
-export function pose(t,s,offset=0){
+export function pose(t,s,offset=0,outbound=false){
   const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
   const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
   const k=j=>MathUtils.lerp(a[j],b[j],u-i)
@@ -11,7 +11,19 @@ export function pose(t,s,offset=0){
   const f=u-i,trackStep=t.length/n
   const chord=f*(1-f),h=trackStep*chord
   const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
-  return {p:new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset),left,forward,curve:k(8)}
+  const p=new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset)
+  const tunnel=outbound&&t.pitUnderpass
+  if(tunnel){
+    const x=u*trackStep,j=Math.floor(x),d=tunnel.depth
+    if(x>=tunnel.down&&x<tunnel.up){
+      p.y+=MathUtils.lerp(d[j],d[j+1],x-j)
+      forward.y+=d[j+1]-d[j]
+      forward.normalize()
+      const v=MathUtils.clamp((x-tunnel.crossStart)/(tunnel.crossEnd-tunnel.crossStart),0,1)
+      return {p,left,forward,curve:k(8),passage:forward.clone().addScaledVector(left,780*v*v*(1-v)**2/(tunnel.crossEnd-tunnel.crossStart)).normalize()}
+    }
+  }
+  return {p,left,forward,curve:k(8)}
 }
 
 export const following=mode=>mode==='chase'||mode==='orbit'
@@ -23,12 +35,12 @@ export function orbitNear(offset){
 }
 
 // 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.
-export function chaseView(pose,track,{p},s,orbit){
-  const direction=pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
+export function chaseView(pose,track,{p,passage},s,orbit){
+  const direction=passage??pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
   const grade=direction.y
   direction.y=0
   direction.normalize()
-  if(orbit){
+  if(orbit&&!passage){
     const target=p.clone().addScaledVector(up,.72)
     const eye=orbit.clone().applyAxisAngle(up,Math.atan2(direction.x,direction.z)).add(target)
     return [eye,target,s]

@@ -436,7 +436,7 @@ function render(take){
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const state=motion(a[i],b[i],seconds,fraction)
-    const {s,left}=state,point=pose(track,s,left),p=point.p
+    const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
     place(car,point,state)
     const chosen=i===focus
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))

@@ -10,6 +10,7 @@ NORMAL = "NORMAL"
 PROTECTED = ("CLEARED", "COMMITTED", "EXIT_LANE")
 # 出口弯、实线、汇入距离。 Exit transition, solid line and merge lengths (m).
 LENGTHS = {
+    "abudhabi": (80,90,145),
     "shanghai": (80,120,180), "monaco": (70,80,110), "barcelona": (80,120,160),
     "miami": (75,100,140), "monza": (80,150,220), "silverstone": (80,100,160),
     "suzuka": (80,120,180), "spa": (75,100,160), "baku": (75,120,180),
@@ -58,7 +59,9 @@ class PitControl:
         if g.boxes[-1]>g.exit-bend:
             # 巴库末排为出口留出弯段。 Reserve exit curvature for the last Baku boxes.
             g.boxes = [g.boxes[0]+i*(g.exit-bend-g.boxes[0])/(len(g.boxes)-1) for i in range(len(g.boxes))]
-        self.edge = edge(g,g.exit,dict(g.cars[0],yaw=0.))[1]
+        self.tunnel = g.track.get("pitUnderpass")
+        self.exit_side = -g.side if self.tunnel else g.side
+        self.edge = self.exit_side*abs(edge(g,g.exit,dict(g.cars[0],yaw=0.))[1])
         self.solid = g.exit+solid
         self.end = self.solid+merge
         self.bend = bend
@@ -70,6 +73,8 @@ class PitControl:
                              split=g.entry,speed_start=g.entry,takeover=g.entry,hold=g.exit-32,
                              speed_end=g.exit,handoff=g.exit,solid=self.solid,merge=self.end,
                              edge=self.edge,bend=bend,side=g.side,entry_left=edge(g,g.entry,g.cars[0])[1])
+        if self.tunnel:
+            self.geometry["exit_side"] = self.exit_side
         if not g.legacy_guidance:
             self.geometry.update(deadline=g.entry,entry_depth=12.,entry_inner=.52*g.rows[g.index(g.entry)][7],
                                  exit_inner=.52*g.rows[g.index(g.exit)][7])
@@ -105,15 +110,20 @@ class PitControl:
                 y = edge(g,x,dict(g.cars[0],yaw=0.))[1]
                 weight = blend((x-g.entry+300)/180) if g.legacy_guidance else blend((x-g.entry+120)/105)
                 tone = 2 if g.legacy_guidance or x>=g.entry-70 else 1
+            elif self.tunnel and self.tunnel["crossStart"]<=x<g.exit-self.bend:
+                a,b = self.tunnel["crossStart"],self.tunnel["crossEnd"]
+                y = lane*(1-2*blend((x-a)/(b-a)))
+                weight,tone = 1.,1
             elif x<g.exit-self.bend:
                 y = self.geometry["entry_left"]+(lane-self.geometry["entry_left"])*blend(
                     (x-g.entry)/min(72.,g.boxes[0]-g.entry-2.))
                 weight,tone = 1.,1
             elif x<g.exit:
-                y = lane+(self.edge-lane)*blend((x-g.exit+self.bend)/(self.bend-SETTLE))
+                start = self.exit_side*abs(lane)
+                y = start+(self.edge-start)*blend((x-g.exit+self.bend)/(self.bend-SETTLE))
                 weight,tone = 1.,1
             else:
-                y = g.side*min(abs(self.edge),abs(edge(g,x,dict(g.cars[0],yaw=0.))[1]))
+                y = self.exit_side*min(abs(self.edge),abs(edge(g,x,dict(g.cars[0],yaw=0.))[1]))
                 weight,tone = 1-blend((x-self.solid)/(self.end-self.solid)),0
             points.append([round(y,3),round(weight,5),tone])
         return points
@@ -333,7 +343,7 @@ class PitControl:
                 return p["guide_start"]+(self.geometry["entry_left"]-p["guide_start"])*blend((s-p["guide_s"])/max(1.,p["line"]+g.entry-p["guide_s"]-15))
             return p["guide_start"]+(self.geometry["entry_left"]-p["guide_start"])*blend(
                 (s-p["guide_s"])/max(1.,p["line"]+g.entry-p["guide_s"]))
-        return g.side*min(abs(self.edge),abs(edge(g,s,dict(g.cars[i],yaw=0.))[1]))
+        return self.exit_side*min(abs(self.edge),abs(edge(g,s,dict(g.cars[i],yaw=0.))[1]))
 
     def observe(self,i,state):
         g,p,c = self.g,self.g.pits[i],self.g.cars[i]
@@ -366,7 +376,7 @@ class PitControl:
                 a["guide"].append([ds,y,y+1.25,y-1.25])
         if phase in ("EXIT_LANE","MERGING"):
             x = c["s"]-p["line"]
-            a.update(merge=blend((x-self.solid)/(self.end-self.solid)),target_left=self.guide(i,c["s"]+8),
+            a.update(side=self.exit_side,merge=blend((x-self.solid)/(self.end-self.solid)),target_left=self.guide(i,c["s"]+8),
                      blocked=conflict(g,i,g.cars,0.))
         if c["lane"]!="TRACK":
             a.update(release=p["release"],
@@ -513,7 +523,7 @@ class PitControl:
                 if i!=j and abs(r.gap(o,c))>18:
                     continue
                 direction = -1 if exit_car else 1
-                side = direction*g.side
+                side = direction*(self.exit_side if g.pits[j]["phase"]=="EXIT_LANE" else g.side)
                 line = abs(self.guide(j,o["s"]))-1.35
                 if not g.legacy_guidance and g.pits[j]["phase"]!="EXIT_LANE":
                     line = self.geometry["entry_inner"]

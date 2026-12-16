@@ -6,7 +6,7 @@ import {RoomEnvironment} from 'room'
 import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
-import {detail,skyDome} from './detail.js'
+import {detail,skyDome,nightLighting} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
@@ -190,7 +190,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     sun.castShadow=true
     scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
     web.toneMapping=T.ACESFilmicToneMapping
-    const sky=skyDome(T)
+    const sky=skyDome(T),night=nightLighting(T,scene,sun,sky)
     const lighting=detail(T,web,scene,sun,sky)
     lighting.sunlight(pose(track,0))
     // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
@@ -207,7 +207,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
         circuitModel(track,replay.pitLane,true,uhd,scenery,high)
-      if(uhd)lighting.scenery(next,!high)
+      if(uhd)lighting.scenery(next,!high,track.id==='abudhabi')
       next.traverse(o=>{
         const m=o.material
         if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
@@ -238,7 +238,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       if(previous){scene.remove(previous);disposeScene(previous)}
       scene.add(next)
       quality=canvas.dataset.quality=level
-      sky.visible=level!=='standard'&&!film
+      sky.visible=track.id==='abudhabi'||level!=='standard'&&!film
+      night.select(track)
       canvas.dataset.batches=next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
@@ -331,7 +332,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
         const snap=f>=1?end:start
         const s=motion(start,end,seconds,f)
-        const point=pose(track,s.s,s.left)
+        const point=pose(track,s.s,s.left,snap.lane==="OUT")
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
@@ -377,6 +378,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       }
       cam.position.copy(eye)
       cam.lookAt(look)
+      night.update(eye,target)
       sky.position.copy(eye)
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
       const ahead=film&&mode==='chase'&&frame.rate?

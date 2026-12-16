@@ -371,7 +371,7 @@ export function showGuide(circuit,pose,path,enabled,lane,phase,speed){
     const vertex=(d,x,h)=>{
       const u=i+d/ds,j=Math.floor(u),n=path.length
       const offset=lerp(path[(j+n)%n][0],path[(j+1)%n][0],u-j)
-      const {p,left,forward}=pose(track,u*ds,offset+x)
+      const {p,left,forward}=pose(track,u*ds,offset+x,pit)
       return p.addScaledVector(forward.cross(left).normalize(),h)
     }
     const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=guideTones[path[i][1]]

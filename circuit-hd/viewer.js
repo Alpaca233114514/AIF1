@@ -7,7 +7,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
-import {detail,skyDome} from 'detail'
+import {detail,skyDome,nightLighting} from 'detail'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {seatDriver,bindDriver} from 'driver'
@@ -62,7 +62,7 @@ sun.shadow.bias=-.00018
 sun.shadow.normalBias=.042
 sun.shadow.radius=2
 scene.add(sun,sun.target,new T.HemisphereLight(0xebf3ff,0x999586,1.02))
-const sky=skyDome(T)
+const sky=skyDome(T),night=nightLighting(T,scene,sun,sky)
 scene.add(sky)
 const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
 const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky,smooth):null
@@ -88,6 +88,7 @@ function lightView(s,ahead=[],car,speed){
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
   sun.shadow.camera.updateProjectionMatrix()
+  night.update(cam.position,car?.passagePoint)
   sky.position.copy(cam.position)
   circuit.stream?.view(cam,sun,s,ahead)
 }
@@ -235,7 +236,7 @@ async function load(id){
     unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
-  if(uhd)uhd.scenery(model,!film)
+  if(uhd)uhd.scenery(model,!film,t.id==='abudhabi')
   model.traverse(o=>{
     if(!o.isMesh)return
     const mat=o.material
@@ -361,7 +362,7 @@ async function choose(id,custom){
   if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa'].includes(id)))seekShot(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
@@ -384,12 +385,14 @@ const shots={
   silverstone:[['科普斯弯',3080,-65,-27,23],['马格茨连弯',3740,-103,-54,58]],
   suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
   spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
+  abudhabi:[['出站隧道',235,-42,-20,10],['滨海酒店',4320,-52,12,19]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
 function seekShot(i){
   const seat=$('#driver').selectedIndex
   const s=track.id==='baku'?(i===1?track.turns[7]-7:track.turns[8]+10):shots[track.id][i-1]?.[1]
-  const frame=i&&replay.frames.find(f=>f.cars[seat].s>=s)
+  const tunnel=track.id==='abudhabi'&&i===1
+  const frame=i&&replay.frames.find(f=>tunnel?f.cars[seat].lane==='OUT'&&f.cars[seat].s%track.length>=s&&f.cars[seat].s%track.length<track.pitUnderpass.portal:f.cars[seat].s>=s)
   setPlay(false)
   now=frame?frame.turn*replay.header.dt:0
 }
@@ -400,6 +403,7 @@ function selectShot(i){
   const [,s,back,side,h]=i?shots[track.id][i-1]:['',-8,-47,track.id==='monaco'?-9:track.id==='baku'?12:-12,10.9]
   const start=pose(track,s),zoom=small?1.34:1
   ctrl.target.copy(start.p)
+  if(i===1&&track.id==='abudhabi')ctrl.target.addScaledVector(start.left,-13).y-=4
   if(i===2&&track.id==='miami')ctrl.target.set(-77,17,111)
   if(i===2&&track.id==='shanghai')ctrl.target.y+=12
   if(i===1&&track.id==='monaco')ctrl.target.set(260,5,-149)
@@ -442,6 +446,7 @@ function view(key){
     if(top)scene.background=null
     else film.illuminate(track.id)
   }
+  night.select(track)
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -562,7 +567,8 @@ function render(take){
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const state=motion(a[i],b[i],seconds,fraction)
-    const {s,left}=state,point=pose(track,s,left),p=point.p
+    const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
+    car.passagePoint=point.passage?point:null
     place(car,point,state)
     car.driverPose?.(state)
     const chosen=i===focus
@@ -749,5 +755,5 @@ if(live){
   const params=new URLSearchParams(location.search)
   const initial=params.get('view')??(window.liveryDriver?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
-  await choose(ids.includes(params.get('track'))?params.get('track'):window.liveryDriver?'shanghai':'baku')
+  await choose(ids.includes(params.get('track'))?params.get('track'):ids.includes('baku')&&!window.liveryDriver?'baku':ids[0])
 }

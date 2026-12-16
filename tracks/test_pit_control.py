@@ -147,6 +147,20 @@ class CorridorTests(unittest.TestCase):
         g.prepare([0],g.cars,{0:dict(pit=4)})
         self.assertEqual(p["request"],3)
 
+    def test_yas_underpass(self):
+        g = GrandPrix(22,0,track="abudhabi",mode="short")
+        self.assertEqual((g.side,g.stewards.exit_side),(-1,1))
+        self.assertLess(g.boxes[-1],g.track["pitUnderpass"]["down"])
+        for purpose in (NORMAL,DRIVE):
+            result = trial("abudhabi",purpose)
+            self.assertEqual((result["stops"],result["walls"],result["strikes"]),(int(purpose==NORMAL),0,int(purpose==DRIVE)))
+            if purpose==DRIVE:
+                self.assertEqual(result["status"],["SERVED"])
+            for x,target in [(230,-13),(330,0),(410,13)]:
+                row = min(result["rows"],key=lambda r:abs(r[0]-x))
+                self.assertEqual(row[-1],"OUTBOUND")
+                self.assertAlmostEqual(row[1],target,delta=1.)
+
     def test_all_circuits(self):
         for track in LANES:
             with self.subTest(track=track):

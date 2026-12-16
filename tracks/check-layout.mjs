@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {Vector3 as V} from 'three'
 
-export const additions={monza:5793,silverstone:5891,suzuka:5807,spa:7004}
+export const additions={monza:5793,silverstone:5891,suzuka:5807,spa:7004,abudhabi:5281}
 export function checkLayout({id,length:len,samples:rows}){
   const xyz=(a,i)=>new V().fromArray(a,i)
   let meters=0,turn=0
@@ -18,7 +18,7 @@ export function checkLayout({id,length:len,samples:rows}){
     meters+=d
   }
   assert.ok(Math.abs(meters-len)<.01)
-  const winding=id==='suzuka'?0:['miami','baku'].includes(id)?1:-1
+  const winding=id==='suzuka'?0:['miami','baku','abudhabi'].includes(id)?1:-1
   assert.ok(Math.abs(turn-winding*2*Math.PI)<.08)
   const crossings=new Set()
   function orient(a,b,c){return (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)}

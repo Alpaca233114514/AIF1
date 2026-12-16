@@ -1,9 +1,10 @@
-import {guardrail,railColors,pitEdge} from '../tracks/guardrails.mjs'
+import {guardrail,railColors,pitEdge,pitPassage} from '../tracks/guardrails.mjs'
 import {Vector3 as V, Color} from 'three'
 
 import {bakuCity} from './baku/city.mjs'
 import {randomStream,surface} from './surfaces.mjs'
 const colors={
+  NightGround:0x272932, Flood:0xf1fbff, Violet:0xc94aff, Ice:0x80edff,
   Fir:0xffffff, Tuft:0xffffff, Crag:0x77816c, Forest:0x3c5545, Bolt:0x667078,
   ...railColors,
   Canopy:0xffffff, Frond:0xffffff, Shale:0x7f8287, Stucco:0xffe5c1, Marble:0xdfeefe,
@@ -64,6 +65,9 @@ function writer(uhd,buildScene,fuhd){
     const baseColorFactor=[...new Color(colors[name]).toArray(),1]
     const mat={name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor,metallicFactor:0,roughnessFactor:.88}}
     if(name==='Guardrail')Object.assign(mat.pbrMetallicRoughness,{metallicFactor:.42,roughnessFactor:.39})
+    if(name==='Flood')mat.emissiveFactor=[.82,.95,1]
+    if(name==='Violet')mat.emissiveFactor=[.65,.05,1]
+    if(name==='Ice')mat.emissiveFactor=[.06,.76,1]
     if(name==='Lamp')mat.emissiveFactor=[1,.94,.72]
     const pbr=mat.pbrMetallicRoughness
     if(['Glass','DarkGlass','Water'].includes(name)){pbr.roughnessFactor=.22;pbr.metallicFactor=.44}
@@ -146,7 +150,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
   const accents={monza:'Lane',silverstone:'Blue',suzuka:'Red',spa:'Grid'}
-  const theme=accents[id]??(baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid')
+  const theme=id==='abudhabi'?'Aqua':accents[id]??(baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid')
   const frames=samples.map(([s,x,y,z,tx,ty,tz,w,k])=>{
     const p=new V(x,y,z),l=new V(tz,0,-tx).normalize(),t=new V(tx,ty,tz).normalize()
     const pos=(u,h=0,v=0)=>vec(p,[l,u],[up,h],[t,v])
@@ -174,14 +178,16 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     for(const [i,j] of [[0,1],[1,3],[3,2],[2,0]])quad(key,side(a,i),side(a,j),side(b,j),side(b,i))
   }
   const limit=street?1.35:mia?3.2:sha?5.5:7.5
-  const ground=Math.min(...samples.map(r=>r[2]))-1
+  const tunnel=track.pitUnderpass
+  const ground=Math.min(...samples.map(r=>r[2]))-1-(tunnel?.drop??0)
   const world={pos:(x,y,z)=>new V(x,y,z)}
-  const land=street?'Urban':id==='barcelona'?'Dry':'Ground'
+  const land=tunnel?'NightGround':street?'Urban':id==='barcelona'?'Dry':'Ground'
   const bounds=['x','z'].map(k=>[Math.min(...frames.map(f=>f.p[k]))-90,Math.max(...frames.map(f=>f.p[k]))+90])
   const [[x0,x1],[z0,z1]]=bounds
   // 路边地面随坡度过渡，近邻赛段取较低值。 Use the lower envelope near adjacent sections.
   const cell=18
   const terrain=(x,z)=>{
+    if(tunnel)return new V(x,ground,z)
     if(street||mia)return new V(x,ground,z)
     let nearest=Infinity,ceiling=Infinity,h=ground
     for(let i=0;i<n;i+=4){
@@ -232,7 +238,8 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     quad('ShadowLine',a.pos(ra-2.14,.008),b.pos(rb-2.14,.008),b.pos(rb+2.14,.008),a.pos(ra+2.14,.008),tex(0,v/19,1,end/19))
     for(const sign of [-1,1]){
       const along=a.s>length/2?a.s-length:a.s
-      const lane=pit&&sign===pit.side&&along>=pit.entry-4&&along<=pit.exit+4
+      const crossing=pit&&tunnel&&along>=tunnel.down&&along<tunnel.up
+      const lane=pit&&sign===(tunnel&&along>=tunnel.open?-pit.side:pit.side)&&along>=pit.entry-4&&along<=pit.exit+4
       // 收窄上海 T14 内侧缓冲区，防止防撞墙折返。 Keep the T14 inner wall inside the bend radius.
       const inset=f=>sha&&sign<0?4*Math.max(0,Math.min(1,(75-Math.abs(f.s-4801))/45)):0
       // 两段对向街道共用中央隔离带。 Compact verges along the two opposing straights.
@@ -243,7 +250,12 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       const wall=(f,u)=>u-(u>=limit-.04?inset(f)+(baku?.8*narrow(f.s):0):0)
       const edge=(color,u,v,h=0,r=h)=>quad(color,a.pos(sign*(w+wall(a,u)),h),b.pos(sign*(b.w+wall(b,u)),h),b.pos(sign*(b.w+wall(b,v)),r),a.pos(sign*(w+wall(a,v)),r))
       edge('White',-.21,-.02,.018)
-      if(lane){
+      if(crossing){
+        const roof=along>=tunnel.portal&&along<tunnel.open
+        if(roof?sign===1:lane)pitPassage(quad,box,a,b,i,sign,tunnel,'Pit','Lamp')
+        if(!roof&&lane)continue
+      }
+      if(lane&&!crossing){
         const x=mon?10:13
         pitEdge(quad,box,a,b,sign,i,length,pit,limit,x,theme,'Pit')
         if(along>pit.entry+(pit.geometry?72:48)&&along<pit.exit-(pit.geometry?.bend??45)){
@@ -256,7 +268,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       }
       const curve=Math.abs(a.k)>.0025
       const inner=a.k*sign>0
-      const verge=street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
+      const verge=tunnel?'Aqua':street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
       edge(verge,0,limit,-.012)
       if(fuhd&&verge==='Verge'){
         for(let j=0;j<8;j++){
@@ -389,7 +401,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       }
     }
   }
-  const city=id.toUpperCase()
+  const city=tunnel?'YAS MARINA':id.toUpperCase()
   for(const [i,s] of track.turns.entries()){
     const prior=i?track.turns[i-1]:track.turns.at(-1)-length
     for(const d of [150,100,50]){
@@ -443,6 +455,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       quad('Audience',p(x,y,-14),p(x,y,14),p(x,y+1.18,14),p(x,y+1.18,-14),[offset,1,offset+1,1,offset+1,0,offset,0])
       for(const z of [-14.6,14.6])box('Concrete',f,sign*(u+x),y,z,1.09,.09,1.1)
     }
+    if(tunnel)box('Flood',f,sign*(u+3.1),12.68,0,.32,.14,30.75)
     box(theme,f,sign*(u+4.15),.46,0,.24,1.13,30.5)
     const crown=(x,z)=>12.6+(x-11)**2*.016+(sha?1.6:.6)*Math.cos(z*.2)
     for(let k=0;k<10;k++){
@@ -481,6 +494,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
         for(let j=-2;j<=2;j++)box('Steel',f,x+j*3.82,0,end*15,3.38,3.6,.25)
       }
       for(let j=-2;j<=2;j++)box(j%2?'Steel':'Black',f,x+side*10.6,0,j*5.9,.3,3.8,5.35)
+      if(tunnel)for(const y of [4.15,8.88])box(y>5?'Ice':'Lamp',f,x+side*11.25,y,0,.24,.16,30.8)
       box(theme,f,x+side*10.6,3.8,0,.6,.5,30)
       for(const y of [4.39,7.37,9.02]){
         box('Trim',f,x+side*11,y,0,1.6,.15,30.8)
@@ -495,6 +509,87 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
         for(let k=-4;k<=4;k++)box('Steel',f,x-3+k*1.27,9.82,z,.052,.03,4.8)
       }
     }
+  }
+  if(tunnel){
+    for(let i=0;i<n;i+=16){
+      const f=frames[i],side=i%32?1:-1
+      const x=side*(f.s<550||f.s>5080?18:15)
+      box('Steel',f,x,-11,0,.26,28,.26)
+      box('Flood',f,x-side*3,15.54,0,.6,.09,4.72)
+      for(const z of [-2.36,2.36])box('Flood',f,x-side*3,15.6,z,.52,1.56,.06)
+      box('Alloy',f,x-side*1.4,16.8,0,3.2,.18,.28)
+      for(let j=-2;j<=2;j++){
+        box('Panel',f,x-side*3,15.6,j*.94,.55,1.63,.92)
+        for(const y of [15.65,16.42])box('Flood',f,x-side*3.29,y,j*.94,.07,.68,.83)
+      }
+    }
+    // 跨道酒店的双曲网壳。 A diamond lattice wraps the hotel and its track bridge.
+    const hotel=frame(4370)
+    for(const d of [-1,1]){
+      for(let j=-7;j<=7;j++){
+        const depth=44*Math.sqrt(1-(j/8)**2)
+        const x=d*(44+2.5*j)
+        box('DarkGlass',hotel,x,-11,0,2.55,30,depth)
+        for(let y=3;y<=18;y+=3)box(y===12?'Ice':'Lamp',hotel,x,y,0,2.55,.18,depth+.3)
+      }
+    }
+    box('DarkGlass',hotel,0,8,0,50,6,12)
+    box('Violet',hotel,0,8,0,51,.32,12.4)
+    const skin=(i,j)=>{
+      const x=i*3,a=j*Math.PI/26,k=1-Math.exp(-((x/26)**2))
+      return hotel.pos(x,10+(7+12*k)*Math.sin(a),(.9+.1*Math.cos(x/12))*(10+26*k)*Math.cos(a))
+    }
+    for(let i=-22;i<22;i++)for(let j=0;j<26;j++){
+      const key=(i+j)%2?'Violet':'Ice'
+      beam(key,skin(i,j),skin(i+1,j+1),.094)
+      beam(key,skin(i+1,j),skin(i,j+1),.094)
+    }
+    box('Water',world,-37,-4,373,151,.4,180)
+    for(let i=-2;i<=2;i++){
+      const z=373+i*33
+      box('Timber',world,-59,-3,z,105,1,3)
+      for(let j=0;j<4;j++){
+        const x=-90+j*25
+        box('Roof',world,x,-3.9,z+12,7,2.5,18)
+        box('Glass',world,x,-1.4,z+10,5.8,2,11)
+        box('Lamp',world,x,.6,z+10,6,.2,12)
+        box('Steel',world,x,.6,z+9,.12,9,.12)
+      }
+    }
+    for(let i=0;i<76;i++){
+      const angle=i*Math.PI/38,x=920*Math.cos(angle),z=1250*Math.sin(angle)-135
+      const height=22+extra()**3*126
+      box('Panel',world,x,-12,z,46,height+12,38)
+      for(let y=5;y<height;y+=4)if(extra()>.32)box(extra()>.55?'Lamp':'Ice',world,x,y,z,46.3,.55,38.3)
+    }
+    // 用上层平台封住敞开坡道外沿。 Cap the exposed ground alongside both ramps.
+    for(const [start,end,side] of [[158,280,-1],[382,470,1]]){
+      for(let i=start/2;i<end/2;i++){
+        const a=frames[i],b=frames[i+1]
+        const apron=(key,x,y,h)=>quad(key,a.pos(x*side,h),b.pos(x*side,h),b.pos(y*side,h),a.pos(y*side,h))
+        apron('Concrete',15.7,19,-.06)
+        apron('NightGround',19,61,-.12)
+        apron('Aqua',15.71,16.3,.02)
+        apron('White',16.36,16.54,.02)
+        quad('Concrete',a.pos(61*side,-.12),b.pos(61*side,-.12),b.pos(61*side,-15),a.pos(61*side,-15))
+        if(i%4===0)box('Lamp',a,side*15.96,.96,0,.34,.09,4.3)
+      }
+    }
+    for(const f of frames){
+      if(f.s>580&&f.s<5080||Math.round(f.s)%8)continue
+      for(const sign of [-1,1]){
+        if(sign<0&&f.s<275||sign>0&&f.s>380&&f.s<550)continue
+        box('Ice',f,sign*(f.w+limit-.16),1.16,0,.09,.08,2.4)
+      }
+    }
+    const tower=frame(228)
+    for(let j=0;j<36;j++){
+      const rim=(k,y,r)=>tower.pos(-37+r*Math.cos(k*Math.PI/18),y,r*Math.sin(k*Math.PI/18))
+      for(const [y,r,h,w,key] of [[-10,7,25,6,'Roof'],[25,6,37,12,'Glass'],[37,12,38,12,'Ice'],[38,12,43,0,'Roof']])
+        quad(key,rim(j,y,r),rim(j+1,y,r),rim(j+1,h,w),rim(j,h,w))
+      beam('Lamp',rim(j,25,6),rim(j,37,12),.07)
+    }
+    return finish(track)
   }
   if(id==='silverstone'){
     // 折面翼顶沿维修楼延伸。 Folded roof along the pit building.

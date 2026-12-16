@@ -29,7 +29,7 @@
     return module.createViewer(options)
   }
   const tracks = {shanghai:'上海', monaco:'摩纳哥', barcelona:'巴塞罗那', miami:'迈阿密',
-    monza:'蒙扎', silverstone:'银石', suzuka:'铃鹿', spa:'斯帕', baku:'巴库'}
+    monza:'蒙扎', silverstone:'银石', suzuka:'铃鹿', spa:'斯帕', abudhabi:'阿布扎比', baku:'巴库'}
   const template = document.createElement('template')
   template.innerHTML = `
     <style>

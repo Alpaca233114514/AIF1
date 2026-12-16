@@ -22,7 +22,7 @@ class GrandPrixTests(unittest.TestCase):
             g.step({})
 
     def test_new_grids_and_boxes(self):
-        for track,turns in (("monza",11),("silverstone",18),("suzuka",18),("spa",19)):
+        for track,turns in (("monza",11),("silverstone",18),("suzuka",18),("spa",19),("abudhabi",16)):
             with self.subTest(track=track):
                 g = GrandPrix(22,0,track=track,mode="short")
                 self.assertEqual(len(g.checkpoints),turns*3)

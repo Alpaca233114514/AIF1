@@ -19,7 +19,8 @@ for(const file of (await readdir(base+'/回放')).sort()){
   inputs[replay.header.track]??=source
   if(replay.header.track==='shanghai')modern=replay.frames[0].cars[0].travel!==undefined
 }
-if(!inputs.baku){
+const single=process.argv.includes('--single')
+if(!single&&!inputs.baku){
   const demo=modern?base+'/baku-dynamics.json.gz':'circuit-hd/baku/baku.json.gz'
   if(!existsSync(demo))execFileSync('python',['-B','-X','utf8','circuit-hd/baku/demo.py',...(modern?[demo]:[])],{stdio:'inherit'})
   inputs.baku=demo
@@ -57,7 +58,8 @@ function add(id,bytes){
 }
 const catalog=Object.keys(JSON.parse(await read('tracks/circuits.json')))
 const extra=catalog.slice(4)
-const ids=[...catalog.slice(0,4),'baku',...(extra.some(id=>inputs[id])?extra:[])]
+const ids=single?Object.keys(inputs):[...catalog.slice(0,4),'baku',...extra.filter(id=>inputs[id])]
+if(single&&ids.length!==1)throw Error('Expected one circuit for --single')
 // 每站独立压缩，避免九站回放合成超大 JSON。 Bound memory and string length by packing one race at a time.
 for(const id of ids){
   if(!inputs[id])throw Error('Missing replay for '+id)
@@ -106,7 +108,7 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. Formula Meow added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
-template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length===5?'五站':'九站')
+template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length+' 站')
 if(uhd){
   const level=fuhd?'fuhd':'uhd'
   template=template.replace('赛道 HD','赛道 '+level.toUpperCase()).replace('<body>','<body data-quality="'+level+'">')
