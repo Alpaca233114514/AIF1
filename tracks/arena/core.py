@@ -83,11 +83,24 @@ def compile_cpp(source, build_dir):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     exe = build_dir / f"{source.stem}-{digest}{'.exe' if os.name == 'nt' else ''}"
-    if exe.is_file():
-        if exe.stat().st_size > MAX_BINARY:
-            raise RuntimeError("编译产物超过 16 MiB")
-        return exe
-    tmp = exe.with_name(exe.stem + ".tmp" + exe.suffix)
+    if not exe.is_file():
+        # 不同赛事可能共享同一缓存。 Isolate linker output until a complete binary can be published.
+        with tempfile.TemporaryDirectory(dir=build_dir) as staging:
+            tmp = Path(staging) / exe.name
+            _build_binary(cxx, flags, source, tmp)
+            if not exe.is_file():
+                try:
+                    os.replace(tmp, exe)
+                except PermissionError:
+                    # Windows 可能已启动先完成的同版本程序。 A concurrent winner may already be running.
+                    if os.name != "nt" or not exe.is_file():
+                        raise
+    if exe.stat().st_size > MAX_BINARY:
+        raise RuntimeError("编译产物超过 16 MiB")
+    return exe
+
+
+def _build_binary(cxx, flags, source, tmp):
     try:
         r = subprocess.run([cxx, *flags, _compiler_path(source), "-o", _compiler_path(tmp)], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=90)
@@ -97,8 +110,6 @@ def compile_cpp(source, build_dir):
         raise RuntimeError("编译失败：\n" + (r.stderr or r.stdout)[-3000:])
     if tmp.stat().st_size > MAX_BINARY:
         raise RuntimeError("编译产物超过 16 MiB")
-    os.replace(tmp, exe)
-    return exe
 
 
 def command_for(program, build_dir):

@@ -1,4 +1,7 @@
 import sys
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -16,6 +19,50 @@ def driver(body):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_interrupted_or_oversized_compile_leaves_cache_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = folder / "driver.cpp"
+            source.write_text("int main() {}", encoding="utf-8")
+
+            def compile_driver(args, **kwargs):
+                Path(args[-1]).write_bytes(b"incomplete")
+                if timed_out:
+                    raise core.subprocess.TimeoutExpired(args, 90)
+                return core.subprocess.CompletedProcess(args, 0)
+
+            for timed_out in (False, True):
+                with self.subTest(timed_out=timed_out), patch.object(core, "MAX_BINARY", 4), \
+                        patch.object(core, "find_compiler", return_value="g++"), \
+                        patch.object(core.subprocess, "run", side_effect=compile_driver):
+                    with self.assertRaisesRegex(RuntimeError, "90 秒" if timed_out else "16 MiB"):
+                        core.compile_cpp(source, folder / "build")
+                    self.assertEqual(list((folder / "build").iterdir()), [])
+
+    def test_concurrent_compiles_publish_one_complete_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = folder / "driver.cpp"
+            source.write_text("int main() {}", encoding="utf-8")
+            finished = threading.Barrier(2, timeout=10)
+            outputs = []
+
+            def compile_driver(args, **kwargs):
+                output = Path(args[-1])
+                outputs.append(output)
+                output.write_bytes(b"complete")
+                finished.wait()
+                return core.subprocess.CompletedProcess(args, 0)
+
+            with patch.object(core, "find_compiler", return_value="g++"), \
+                    patch.object(core.subprocess, "run", side_effect=compile_driver), ThreadPoolExecutor(2) as pool:
+                jobs = [pool.submit(core.compile_cpp, source, folder / "build") for _ in range(2)]
+                binaries = [job.result() for job in jobs]
+            self.assertEqual(len(set(outputs)), 2)
+            self.assertEqual(binaries[0], binaries[1])
+            self.assertEqual(binaries[0].read_bytes(), b"complete")
+            self.assertEqual(list((folder / "build").iterdir()), [binaries[0]])
+
     def test_relative_driver_paths(self):
         with patch.object(core, "compile_cpp", return_value=Path("tmp/build/driver")):
             self.assertEqual(core.command_for("sample.cpp", "tmp/build"), [str(Path("tmp/build/driver").resolve())])
