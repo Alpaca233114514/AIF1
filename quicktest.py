@@ -8,11 +8,16 @@ import sys
 def main():
     if sys.version_info < (3, 10):
         sys.exit("Formula Meow requires Python 3.10 or later.")
+    check_race(["attack", "vector"], ["--legacy-guided"])
+    check_race(["free", "free"], [])
+
+
+def check_race(expected, options):
     root = Path(__file__).resolve().parent
     python = [sys.executable, "-X", "utf8"]
-    print("Shanghai | 1 lap | attack vs vector", flush=True)
+    print("Shanghai | 1 lap | " + " vs ".join(expected), flush=True)
     race = subprocess.run(
-        [*python, "tracks/race.py", "--track", "shanghai"],
+        [*python, "tracks/race.py", "--track", "shanghai", *options],
         cwd=root, stdout=subprocess.PIPE,
     )
     if race.returncode:
@@ -23,7 +28,7 @@ def main():
     result = json.loads(race.stdout)
     print("Replay:", result["replay"], flush=True)
     cars = result["stats"]["cars"]
-    if result["names"] != ["attack", "vector"] or len(cars) != 2:
+    if result["names"] != expected or len(cars) != 2:
         sys.exit("Expected both built-in drivers.")
     for name, car in zip(result["names"], cars):
         if car["flag"] != "CHEQUERED" or car["finish"] is None:
