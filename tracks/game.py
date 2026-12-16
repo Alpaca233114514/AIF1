@@ -96,8 +96,8 @@ class Game:
         self.carry = carry
         self.by_seat = [self.limits]*n
         self.aero_model = aero_model
-        if aero_model is not None and (designs is None or physics != "grip-17" or not self.axles or self.multi):
-            raise ValueError("aero trial requires a grip-17 constructor sprint")
+        if aero_model is not None and (designs is None or physics != "grip-17" or not self.axles):
+            raise ValueError("aero trial requires a grip-17 constructor race")
         if designs is not None:
             if not isinstance(designs, list) or len(designs) != n:
                 raise ValueError("one design per seat required")

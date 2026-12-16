@@ -13,6 +13,45 @@ from weekend import weekend, apply_drops
 from workshop import PRESETS, request
 
 
+class AeroWeekendTests(unittest.TestCase):
+    def test_shared_trial_uses_one_model(self):
+        from constructor import AERO_TRIAL, Machine
+        from grand_prix import GrandPrix
+
+        with self.assertRaises(ValueError):
+            Qualifying(2,0,track="spa",stage="Q1")
+        for n,cls,options in ((2,Qualifying,dict(stage="Q")), (22,Qualifying,dict(stage="Q1")),
+                              (16,Qualifying,dict(stage="Q2")), (10,Qualifying,dict(stage="Q3")),
+                              (2,GrandPrix,dict(mode="short")), (2,GrandPrix,dict(mode="gp"))):
+            designs = [PRESETS[0]]*n
+            game = cls(n,0,designs,track="spa",aero_model=AERO_TRIAL,**options)
+            self.assertEqual(game.machines[0].drag,Machine(PRESETS[0],aero_model=AERO_TRIAL).drag)
+            self.assertEqual(json.loads(game.encode(0))["aero_model"],AERO_TRIAL)
+            result = game.result()
+            self.assertEqual(result["stats"]["aero_model"],AERO_TRIAL)
+            self.assertEqual(game.header()["aero_model"],AERO_TRIAL)
+            self.assertIsNone(game.carry)
+            self.assertNotIn("aero_model",cls(n,0,designs,track="spa",**options).header())
+
+    def test_slow_driving_and_trial_replay(self):
+        from constructor import AERO_TRIAL
+        from grand_prix import GrandPrix
+        from verify import verify
+        from arena.recording import Recorder
+        game = GrandPrix(2,0,PRESETS[:2],track="shanghai",mode="short",aero_model=AERO_TRIAL)
+        game.sample_stride = 0
+        rec = Recorder(game,["a","b"],actions_only=True)
+        while not game.done:
+            frame = game.step({i:game.decode(i,"5 0 0 2") for i in range(2) if game.driver_active(i)})
+            rec.append(frame,game.turn,game.done)
+        rec.doc["result"] = game.result()
+        self.assertTrue(all(c["reason"]=="slow_driving" for c in game.cars))
+        self.assertEqual(verify(rec.doc),game.turn)
+        rec.doc["header"].pop("aero_model")
+        with self.assertRaises(ValueError):
+            verify(rec.doc)
+
+
 class TimingTests(unittest.TestCase):
     def test_deadline_and_deletion(self):
         g = Qualifying(2,0,track="spa",stage="Q")

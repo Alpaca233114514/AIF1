@@ -236,7 +236,7 @@ def main():
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
-    parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints")
+    parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
@@ -270,8 +270,8 @@ def main():
     args = parser.parse_args()
     if args.db and not args.team:
         parser.error("--db requires --team")
-    if args.aero_trial and (args.mode != "sprint" or args.live or args.humans or not (args.car or args.team)):
-        parser.error("--aero-trial requires AI sprint drivers and --car or --team without --live")
+    if args.aero_trial and ((args.mode != "sprint" and not args.shared) or args.live or args.humans or not (args.car or args.team)):
+        parser.error("--aero-trial requires an AI sprint or --shared weekend and --car or --team without --live")
     drivers = args.players
     if not drivers and args.humans < 2:
         drivers = [ROOT/"drivers"/"vector.py"]
@@ -313,7 +313,8 @@ def main():
         grid, carry = None, None
         if args.shared:
             from weekend import qualify as shared_qualify
-            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save)
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,
+                                  aero_model=AERO_TRIAL if args.aero_trial else None)
             order = grid["grid"]
             commands = [commands[i] for i in order]
             names = [names[i] for i in order]
@@ -327,6 +328,8 @@ def main():
             designs = [designs[i] for i in order]
             carry = [r["carry"] for r in grid]
         race = sprint if args.mode == "sprint" else race_class(args.mode)
+        if args.shared and args.aero_trial:
+            race = partial(race, aero_model=AERO_TRIAL)
         result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)
         if grid:
             result["qualifying"] = grid

@@ -32,12 +32,14 @@ class GrandPrix(Game):
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
-                 legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False):
+                 legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
+                 aero_model=None):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
         super().__init__(n,seed,designs,track=track,carry=carry,classic=classic or legacy_six,
-                         penalties=penalties,recovery=recovery,physics=physics,legacy_limits=legacy_limits)
+                         penalties=penalties,recovery=recovery,physics=physics,legacy_limits=legacy_limits,
+                         aero_model=aero_model)
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
         self.finish_review = self.physics == "grip-17" and not legacy_finish_review

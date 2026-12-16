@@ -27,10 +27,13 @@ def rank_laps(laps, fallback):
 
 class Qualifying(GrandPrix):
     def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=PHYSICS,
-                 legacy_limits=False, legacy_finish_review=False):
+                 legacy_limits=False, legacy_finish_review=False, aero_model=None):
+        if stage not in STAGES or (stage != "Q" and stage != stage_plan(n, "gp")[0]):
+            raise ValueError("人数与排位阶段不符")
         seconds, self.cut = STAGES[stage]
         super().__init__(n, seed, designs, track=track, mode="short" if stage=="Q" else "gp", physics=physics,
-                         legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review)
+                         legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review,
+                         aero_model=aero_model)
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):

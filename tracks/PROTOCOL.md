@@ -102,7 +102,7 @@ short 和 gp 使用 corridor-3。入口前 120 m 开始许可。抵达承诺点�
 
 ### 本地气动试验 · wing-inlet-1
 
-在仓库根目录运行 `python tracks/race.py --aero-trial --track monza --car tracks/designs/astra.json tracks/drivers/vector.py` 即可试跑冷车单圈。去掉 `--aero-trial` 可用同一设计对照默认 grip-17。试验限本地 AI 冲刺赛，可用 `--car` 或 `--team`。加 `--weekend` 时每辆车先独立排位，再沿用同一模型和原有车况继承规则发车。
+在仓库根目录运行 `python tracks/race.py --aero-trial --track monza --car tracks/designs/astra.json tracks/drivers/vector.py` 即可试跑冷车单圈。去掉 `--aero-trial` 可用同一设计对照默认 grip-17。试验限本地 AI 冲刺赛或同场排位周末，可用 `--car` 或 `--team`。加 `--weekend` 时每辆车先独立排位，再沿用同一模型和原有车况继承规则发车。加 `--shared --mode short` 或 `--shared --mode gp`，从首段 Q 到正赛统一使用试验模型，正赛按周末规则重置资源。暂不用于天梯、联网、真人或独立多圈赛。
 
 - 前后翼总面积 `A` 为两翼各自翼展乘翼弦之和，单位 m²。阻力面积在原式上增加 `0.54 × (A − 1.05)` m²。小翼减阻，大翼仍可通过降低攻角减少诱导阻力。
 - 底板通道与冷却进气口共用截面，须满足 `1.50 m × floor.channel_depth + cooling.intake_area ≤ 0.280 m²`。进气面积按原步长取值。通道深 115 mm 时最多 0.107 m²，120 mm 时最多 0.100 m²。原版 Nova N2 超限。

@@ -21,7 +21,19 @@ def apply_drops(order, penalties):
     return grid
 
 
-def weekend(track, mode, names, designs, draw_seed, run):
+def collision_drops(stats,entrants,stage,previous):
+    penalties = previous[:]
+    # 只采用现有裁判的明确碰撞裁决。 Shadow traffic events never trigger grid drops.
+    for event in stats["penalties"]:
+        if event["reason"] in ("collision_loss","repeat_contact","rear_end","squeeze"):
+            entry = entrants[event["seat"]]
+            places = 5 if any(p["entry"]==entry for p in penalties) else 3
+            penalties.append(dict(entry=entry, stage=stage, turn=event["turn"],
+                                  reason=event["reason"], places=places))
+    return penalties
+
+
+def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None):
     n = len(names)
     draw = list(range(n))
     Random(draw_seed).shuffle(draw)
@@ -36,7 +48,7 @@ def weekend(track, mode, names, designs, draw_seed, run):
             replay, path = run(stage, entrants, fallback)
             h, result = replay["header"], replay["result"]
             expected = [designs[i] for i in entrants] if designs else None
-            if (h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
+            if (h.get("aero_model")!=aero_model or h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
                     or h["qualifying"]["stage"]!=stage or h["qualifying"]["fallback"]!=fallback
                     or h.get("designs")!=expected or replay["names"]!=[names[i] for i in entrants]):
                 raise ValueError("排位阵容、赛道或阶段不符")
@@ -56,27 +68,21 @@ def weekend(track, mode, names, designs, draw_seed, run):
         for seat, entry in enumerate(entrants):
             rows[entry].update(stage=stage, best_ms=q["best_ms"][seat], file=path)
             rows[entry]["q_faults"] += len(result["bots"][seat]["faults"])
-        # 只采用现有裁判的明确碰撞裁决。 Shadow traffic events never trigger grid drops.
-        for event in result["stats"]["penalties"]:
-            if event["reason"] in ("collision_loss","repeat_contact","rear_end","squeeze"):
-                entry = entrants[event["seat"]]
-                places = 5 if any(p["entry"]==entry for p in penalties) else 3
-                penalties.append(dict(entry=entry, stage=stage, turn=event["turn"],
-                                      reason=event["reason"], places=places))
+        penalties = collision_drops(result["stats"],entrants,stage,penalties)
     raw = prior + eliminated
     grid = apply_drops(raw, penalties)
     return dict(format=FORMAT, seed=draw_seed, draw=draw, sessions=sessions, entries=rows,
                 raw=raw, fastest=raw[0], penalties=penalties, grid=grid, pole=grid[0])
 
 
-def qualify(track, mode, commands, names, designs, draw_seed, save):
+def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None):
     seed = PLAY_TRACKS.index(track)
 
     def run(stage, entrants, fallback):
-        game = partial(Qualifying, track=track, stage=stage, fallback=fallback,
+        game = partial(Qualifying, track=track, aero_model=aero_model, stage=stage, fallback=fallback,
                        designs=[designs[i] for i in entrants] if designs else None)
         _, replay = core.run_match(game, [commands[i] for i in entrants],
                                    [names[i] for i in entrants], seed, record="actions")
         return replay, str(save(replay))
 
-    return weekend(track, mode, names, designs, draw_seed, run)
+    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model)
