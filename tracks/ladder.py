@@ -138,11 +138,17 @@ class Ladder:
         with self.db:
             for track,kind in CIRCUITS.items():
                 raw = (ROOT/(track+".json")).read_text("utf-8-sig")
-                row = self.db.execute("SELECT kind,geometry FROM circuits WHERE rules=? AND track=?",
-                                      (self.rules,track)).fetchone()
+                key = self.rules,track
+                lookup = "SELECT kind,geometry FROM circuits WHERE rules=? AND track=?"
+                row = self.db.execute(lookup,key).fetchone()
                 if row is None:
-                    self.db.execute("INSERT INTO circuits VALUES(?,?,?,?)",(self.rules,track,kind,raw))
-                elif row!=(kind,raw) and (row[0]!=kind or json.loads(row[1])!=json.loads(raw)):
+                    # 并发首开时校验先提交的赛道。 Validate the winner of a concurrent first open.
+                    inserted = self.db.execute("INSERT INTO circuits VALUES(?,?,?,?) "
+                                               "ON CONFLICT(rules,track) DO NOTHING",(*key,kind,raw))
+                    if inserted.rowcount:
+                        continue
+                    row = self.db.execute(lookup,key).fetchone()
+                if row!=(kind,raw) and (row[0]!=kind or json.loads(row[1])!=json.loads(raw)):
                     raise ValueError(f"{track} 已有记录，改变赛道请用新 ID 或新规则周期")
             known = {k for k, in self.db.execute("SELECT track FROM circuits WHERE rules=?",(self.rules,))}
             if known-set(IDS):

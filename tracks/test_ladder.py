@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -97,6 +98,50 @@ class RatingTests(unittest.TestCase):
             (p/"circuits.json").write_text('{"../new":"technical"}')
             with self.assertRaises(ValueError):
                 read_circuits(p)
+
+
+class CircuitLedgerTests(unittest.TestCase):
+    def test_first_open_race(self):
+        for changed in (False,True):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"first.db"
+
+                class DelayedConnection(sqlite3.Connection):
+                    def execute(self,sql,*args):
+                        # 在首次插入前让另一连接完成初始化。 Let the other opener commit first.
+                        if sql.startswith("INSERT INTO circuits") and not self.in_transaction:
+                            winner = Ladder(path)
+                            try:
+                                if changed:
+                                    with winner.db:
+                                        winner.db.execute("UPDATE circuits SET geometry='{}' WHERE track=?",(IDS[0],))
+                            finally:
+                                winner.close()
+                        return super().execute(sql,*args)
+
+                first = sqlite3.connect(path,factory=DelayedConnection)
+                second = sqlite3.connect(path)
+                try:
+                    with patch("ladder.sqlite3.connect",side_effect=[first,second]):
+                        if changed:
+                            with self.assertRaisesRegex(ValueError,"改变赛道"):
+                                Ladder(path)
+                        else:
+                            Ladder(path).close()
+                finally:
+                    first.close()
+                    second.close()
+
+    def test_existing_catalog_needs_no_write_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"existing.db"
+            writer = Ladder(path)
+            try:
+                writer.db.execute("BEGIN IMMEDIATE")
+                with patch("ladder.sqlite3.connect",return_value=sqlite3.connect(path,timeout=0)):
+                    Ladder(path).close()
+            finally:
+                writer.close()
 
 
 class LocalTests(unittest.TestCase):
