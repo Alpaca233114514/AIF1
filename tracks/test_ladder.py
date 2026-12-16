@@ -1,3 +1,5 @@
+import gzip
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ from pathlib import Path
 
 from game import CIRCUITS, IDS, ROOT, read_circuits
 from ladder import Ladder, admission, audit
-from ladder_rules import MODES, board, championship, points, schedule
+from ladder_rules import MODES, board, championship, points, schedule, qualifying_grid
 from workshop import request, PRESETS
 
 
@@ -83,6 +85,14 @@ class RatingTests(unittest.TestCase):
         self.assertEqual(len(admission(races,roster,CIRCUITS)["deciders"]),2)
         result=board(races,roster,CIRCUITS,samples=40)
         self.assertTrue(all(len(r["bootstrap_95"])==2 for r in result))
+
+    def test_grid_rotation_and_splits(self):
+        results = {t:dict(finish=90,splits=[30,60]) for t in "DCBA"}
+        results["B"] = dict(finish=None,splits=[])
+        self.assertEqual(qualifying_grid(results,2),list("CDA"))
+        results["A"]["splits"] = [31,59]
+        results["D"]["splits"] = [29,60]
+        self.assertEqual(qualifying_grid(results,2),list("ADC"))
 
     def test_cup_points(self):
         cars=points([dict(team=str(i),finish=x) for i,x in enumerate([77,77,88,None])])
@@ -214,12 +224,40 @@ class LocalTests(unittest.TestCase):
         altered["cars"][0]["points"]=0
         with self.assertRaises(ValueError):
             audit([altered])
-        for field, value in (("grid", 99), ("status", "DNS"), ("faults", 99), ("splits", []),
+        with self.assertRaisesRegex(ValueError,"赛道类别"):
+            audit([dict(race,kind="wrong")])
+        altered=deepcopy(race)
+        winner, runner = altered["cars"]
+        runner.update(classified=True,lap_start=0,place=1,points=8)
+        winner.update(place=2,points=7)
+        altered["cars"].reverse()
+        with self.assertRaisesRegex(ValueError,"单圈成绩"):
+            audit([altered])
+        for field, value in (("peak_kmh",9999), ("q_faults",99), ("grid", 99), ("status", "DNS"), ("faults", 99), ("splits", []),
                              ("penalty_s", 99), ("adjusted_time", 0)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 altered=deepcopy(race)
                 altered["cars"][0][field]=value
                 audit([altered])
+
+    def test_audit_checks_tied_qualifying_order(self):
+        race = self.ladder.run(1)["events"][0]
+        first,second = sorted(race["cars"],key=lambda c:c["grid"])
+        self.assertEqual(first["qualifying"],second["qualifying"])
+        with gzip.open(race["file"],"rt",encoding="utf-8") as f:
+            replay = json.load(f)
+        # 正赛和榜单同时换名，只有排位轮换能发现。 Swap both records to isolate the tie-break.
+        replay["names"].reverse()
+        replay["result"]["names"].reverse()
+        for bot,name in zip(replay["result"]["bots"],replay["names"]):
+            bot["name"] = name
+        for key in ("team","q_file","q_faults"):
+            first[key],second[key] = second[key],first[key]
+        race["file"] = self.db.parent/"swapped.gz"
+        with gzip.open(race["file"],"wt",encoding="utf-8",compresslevel=1) as f:
+            json.dump(replay,f)
+        with self.assertRaisesRegex(ValueError,"排位发车顺序"):
+            audit([race])
 
     def test_grid_blocker_gets_no_points(self):
         driver = self.db.parent/"stall.py"

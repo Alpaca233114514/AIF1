@@ -18,7 +18,7 @@ from constructor import FIELDS, Machine
 from game import Game, IDS, CIRCUITS, ROOT, PHYSICS, carry_over
 from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
-from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit
+from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
 
 
@@ -88,6 +88,14 @@ def status_of(car,dead):
     return "OK" if car.get("classified",True) else "NC"
 
 
+def peak_kmh(replay,seat,mode):
+    if mode=="sprint":
+        speed = max(frame["cars"][seat]["v"] for frame in replay["frames"])
+    else:
+        speed = replay["result"]["stats"]["peak"][seat]
+    return round(3.6*speed,3)
+
+
 def measured(track,commands,names,designs,carry,folder,mode="sprint"):
     game = partial(race_class(mode),designs=designs,carry=carry,track=track)
     for _ in range(2):
@@ -104,15 +112,14 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint"):
         records[name] = dict(finish=None if b["dead"] else c["finish"],splits=c["splits"],
             slides=c["slides"],carry=carry_over(c),faults=len(b["faults"]),retired=b["dead"],
             flag=c.get("flag"),strikes=c.get("strikes",0),reason=c.get("reason"),
-            peak_kmh=round(3.6*max(f["cars"][i]["v"] for f in replay["frames"]),3))
+            peak_kmh=peak_kmh(replay,i,mode))
         if "penalty_s" in c:
             if "finish_adjustment_s" in c:
                 records[name]["finish_adjustment_s"] = c["finish_adjustment_s"]
             records[name].update(penalty_s=c["penalty_s"],adjusted_time=c["adjusted_time"])
         if mode!="sprint":
             records[name].update({k:c[k] for k in ("completed","classified","lap_start","stops","best_lap","used")})
-            records[name].update(peak_kmh=round(3.6*result["stats"]["peak"][i],3),
-                                 stints=result["stats"]["stints"][i])
+            records[name]["stints"] = result["stats"]["stints"][i]
     return records,str(path)
 
 
@@ -249,11 +256,7 @@ class Ladder:
                 entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
                     car=equipment(e,k)["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
                     cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
-            tie = sorted(teams)
-            offset = IDS.index(k)%len(tie)
-            tie = tie[offset:]+tie[:offset]
-            grid = sorted((t for t in teams if q[t]["finish"] is not None),
-                          key=lambda t:(q[t]["finish"],q[t]["splits"][1],q[t]["splits"][0],tie.index(t)))
+            grid = qualifying_grid(q,IDS.index(k))
             if not grid:
                 raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
@@ -394,6 +397,9 @@ def audit(events):
             raise ValueError("发车位重复或缺失")
         if race["names"]!=[c["team"] for c in grid] or race["header"]["track"]!=event["track"]:
             raise ValueError("正赛阵容或赛道不符")
+        if event["kind"]!=CIRCUITS[event["track"]]:
+            raise ValueError("赛道类别不符")
+        qualifying = {}
         for c in event["cars"]:
             q = read(c["q_file"])
             if q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]:
@@ -401,7 +407,11 @@ def audit(events):
             if q["header"].get("mode") or q["header"].get("carry") is not None:
                 raise ValueError("排位必须使用冷车单圈")
             car = q["result"]["stats"]["cars"][0]
-            finish = None if q["result"]["bots"][0]["dead"] else car["finish"]
+            driver = q["result"]["bots"][0]
+            if driver["name"]!=c["team"] or c["q_faults"]!=len(driver["faults"]):
+                raise ValueError("排位车手或故障记录不符")
+            finish = None if driver["dead"] else car["finish"]
+            qualifying[c["team"]] = dict(finish=finish,splits=car["splits"])
             if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
                 raise ValueError("排位成绩不符")
             if not c["grid"] and (c["status"]!="DNS" or c.get("classified") or c["finish"] is not None):
@@ -416,7 +426,7 @@ def audit(events):
                 if (bot["name"] != c["team"] or c["retired"] != bot["dead"]
                         or c["status"] != status_of(final, bot["dead"])
                         or c["faults"] != len(bot["faults"]) or c["slides"] != final["slides"]
-                        or c["splits"] != final["splits"]):
+                        or c["splits"] != final["splits"] or c["peak_kmh"]!=peak_kmh(race,i,mode)):
                     raise ValueError("正赛车手、状态或分段记录不符")
                 if mode!="sprint":
                     if (any(final[k]!=c[k] for k in ("completed","classified","lap_start","stops","best_lap","used"))
@@ -430,6 +440,8 @@ def audit(events):
                     raise ValueError("正赛旗语不符")
                 if (None if race["result"]["bots"][i]["dead"] else time_s)!=c["finish"]:
                     raise ValueError("正赛成绩不符")
+        if len(qualifying)!=len(event["cars"]) or qualifying_grid(qualifying,IDS.index(event["track"]))!=race["names"]:
+            raise ValueError("排位发车顺序不符")
         if points([c.copy() for c in event["cars"]],mode)!=event["cars"]:
             raise ValueError("积分不符")
     return dict(events=len(events),replays=count,ticks=ticks)

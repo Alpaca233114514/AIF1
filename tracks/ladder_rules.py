@@ -10,6 +10,19 @@ MODES = ("near","near","cross","near","placement","near","near","cross","near","
 GRID = 8
 
 
+def qualifying_grid(results,track_index):
+    if not results:
+        return []
+    # 先轮换全部报名队，排位失败者仍占轮换位置。 Rotate before dropping non-starters.
+    teams = sorted(results)
+    offset = track_index%len(teams)
+    order = teams[offset:]+teams[:offset]
+    def key(team):
+        row = results[team]
+        return row["finish"],row["splits"][1],row["splits"][0]
+    return sorted((t for t in order if results[t]["finish"] is not None),key=key)
+
+
 def points(cars,mode="sprint"):
     if mode!="sprint":
         # 同圈按冲线时间排名，同分平分所占名次积分。 Dead heats share occupied places.
@@ -24,6 +37,9 @@ def points(cars,mode="sprint"):
                 ties = keys.count(key)
                 c.update(place=pos+1,points=sum(scale[pos:pos+ties])/ties)
         return sorted(cars,key=lambda c:c["place"] or 99)
+    # 单圈只按终点计时，不能套用多圈过线时间。 Sprint scoring must use the finish line.
+    if any(c.get("classified") or "lap_start" in c for c in cars):
+        raise ValueError("单圈成绩不能包含多圈分类或过线记录")
     keys = [adjusted_time(c) if not c.get("retired") and c.get("status")!="DSQ" else None for c in cars]
     times = [t for t in keys if t is not None]
     for c,t in zip(cars,keys):
