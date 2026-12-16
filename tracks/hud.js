@@ -120,7 +120,7 @@ export function mapState(c,gp,atEnd,vsc){
 export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,grid,laps,vsc}){
   const board=$('#board'),leader=cars[ranking[0]]
   const car=cars[focus]
-  write($('#startGrid'),'P'+grid[focus])
+  write($('#startGrid'),pad(grid[focus]))
   write($('#lap'),pad(Math.min(car.lap||1,laps||1)))
   write($('#laps'),'/ '+pad(laps||1))
   if(!gp){

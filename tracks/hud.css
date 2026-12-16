@@ -146,7 +146,7 @@ body[data-mode=map] #board>div{background:var(--paper);color:var(--text);border-
 #board>div.selected,body[data-mode=map] #board>div.selected{background:var(--accent);color:var(--on-accent)}
 #board>div:hover,body[data-mode=map] #board>div:hover{background:#514a40;color:#fff}
 #strategy .metric{justify-content:flex-end}
-#startSlot{display:flex;align-items:center;gap:6px;margin-right:auto;padding-right:12px;border-right:1px solid #ffffff38;font:600 12px system-ui}
+#startSlot{display:flex;align-items:center;gap:6px;margin-right:auto;padding-right:12px;border-right:1px solid #ffffff38;font:inherit}
 #startGrid{font:italic 800 19px/1 Arial;color:#ffbb90}
 body.gp #sprintState,body:not(.gp) #strategy>:not(.metric,#sprintState){display:none}
 #sprintState{padding:7px 14px;font-weight:600;font-size:13px;color:#80edc1}
