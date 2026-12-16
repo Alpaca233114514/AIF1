@@ -2,6 +2,7 @@
 from math import cos, floor, sin
 
 from duels import DuelReview
+from slow_driving import SlowDriving
 from race_control import RaceControl, running, EPS, IMPACT_SPEED
 
 
@@ -9,6 +10,7 @@ class SportingControl(RaceControl):
     def __init__(self,game,penalties):
         super().__init__(game.cars,game.machines,penalties=penalties)
         self.game=game
+        self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
         self.duels=DuelReview(self) if game.physics=="grip-17" and penalties else None
@@ -187,7 +189,7 @@ class SportingControl(RaceControl):
             self.warn(i,c,"vsc_delta")
             self.vsc_penalised.add(i)
 
-    def review(self,traces):
+    def review(self,traces,orders=None):
         # 等物理引擎提交接触事件后再判责。 Wait for the engine to commit contact events.
         self.squeeze_ticks={(i,j):self.squeeze_ticks.get((i,j),0)+1 for i,j in self.candidates
                             if (min(i,j),max(i,j)) in self.touching}
@@ -278,6 +280,8 @@ class SportingControl(RaceControl):
                 self.slow[i]=0
         if self.duels:
             self.duels.review(traces)
+        if self.pace_review and orders is not None:
+            self.pace_review.review(self,orders,traces)
         self.contacts=self.touching
         if g.separate_reviews:
             self.zones=self.new

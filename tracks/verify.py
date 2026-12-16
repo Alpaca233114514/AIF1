@@ -67,15 +67,18 @@ def _verify(doc, expand):
     if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics not in SUSPENSION_VERSIONS):
         raise ValueError("invalid human seats")
     recovery = physics in ("grip-2","grip-3",*SPORTING_VERSIONS)
+    legacy_limits = "race_limits" not in h
     if "mode" in h:
         g = GrandPrix(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_finish_review="finish_review" not in h,
+                      legacy_limits=legacy_limits,
                       legacy_guidance=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-1",
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
         g = Game(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
+                 legacy_limits=legacy_limits,
                  classic=h.get("rules") not in ("constructor-4","sprint-5",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in (CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))

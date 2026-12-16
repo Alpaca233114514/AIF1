@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
 files += ["tracks/"+name for name in (
-    "race_formats.py","test_finish_review.py","test_recording.py","test_verify.py","test_tournament.py",
+    "race_formats.py","slow_driving.py","test_slow_driving.py","test_finish_review.py","test_recording.py","test_verify.py","test_tournament.py",
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","gearbox.py","test_gearbox.py","duels.py","test_duels.py","dynamics.py","physics.py","pit.py","pit_control.py","pit_probe.py","pit_probe.html","pit_replay.py","test_pit_control.py","test_pit.py","bench.py","legacy_physics.py","contacts.py","test_physics.py","steering.py","suspension.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",

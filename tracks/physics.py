@@ -84,7 +84,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     for step in range(SUBSTEPS):
         s = c["s"]+dist
         sample = s/spacing
-        p = floor(sample)%count
+        p = game.index(s)
         row = rows[p]
         k = row[8]+(sample%1)*(rows[(p+1)%count][8]-row[8])
         ratio = clamp(1-left*k,.8,1.2)
@@ -281,7 +281,7 @@ class PhysicsEngine:
             rc.contact(*event)
         provisional = g.complete_tick(previous,False,traces) if g.multi else None
         if rc:
-            rc.review(traces)
+            rc.review(traces,orders)
             if provisional:
                 g.confirm_finish(*provisional)
             if getattr(g,"stewards",None):

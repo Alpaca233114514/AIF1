@@ -60,7 +60,7 @@ class Game:
     finish_review = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
-                 classic=False, penalties=True, recovery=True, physics=PHYSICS):
+                 classic=False, penalties=True, recovery=True, physics=PHYSICS, legacy_limits=False):
         key = IDS[seed % len(IDS)] if track is None else track
         if key not in PLAY_TRACKS:
             raise ValueError("unknown circuit")
@@ -121,6 +121,8 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
+        self.race_limits = self.physics == "grip-17" and not legacy_limits
+        self.max_ticks = 3000
         self.sporting = self.physics in SPORTING_VERSIONS
         self.aero_energy = self.physics in AERO_VERSIONS
         self.separate_reviews = self.physics in ("grip-12",*AERO_VERSIONS)
@@ -161,6 +163,7 @@ class Game:
 
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
+                    **(dict(race_limits=1) if self.race_limits else {}),
                     **(dict(physics=self.physics) if self.recovery else {}),
                     **(dict(stewarding="contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
@@ -297,9 +300,9 @@ class Game:
     def driver_active(self,i):
         return not self.current_physics or running(self.cars[i])
 
-    def retire(self,i):
+    def retire(self,i,reason="driver_retired"):
         if self.current_physics and running(self.cars[i]):
-            self.cars[i].update(flag="RETIRED",reason="driver_retired",ghost=True)
+            self.cars[i].update(flag="RETIRED",reason=reason,ghost=True)
             if getattr(self,"stewards",None):
                 self.stewards.finish(i)
             if self.control:
@@ -332,14 +335,19 @@ class Game:
                 gearbox.publish(car)
                 trace.update(gear=car["gear"],rpm=car["rpm"],shift_ms=car["shift_ms"])
         self.turn += 1
-        self.done = self.turn >= getattr(self,"max_ticks",3000) or not any(map(running, self.cars))
+        expired = self.turn >= self.max_ticks
+        if expired and self.race_limits:
+            for i in range(len(self.cars)):
+                self.retire(i, "race_time_limit")
+        self.done = expired or not any(map(running, self.cars))
         if self.current_physics:
             for i,c in enumerate(self.cars):
                 if c["finish"] is not None and i not in self.finish_records:
                     # 计分、周末赛继承只读冲线帧。 Freeze results and carry before the cooldown.
                     self.finish_records[i] = dict(self.frame()["cars"][i],
                         s=c.get("completed",1)*self.length)
-            if not any(map(running,self.cars)) and self.engine.parking:
+            # 到达上限后不因收车延长比赛。 Cooldown must not extend the hard race deadline.
+            if not (expired and self.race_limits) and not any(map(running,self.cars)) and self.engine.parking:
                 self.done = False
         if self.done and self.multi and self.current_pits:
             self.stewards.settle_classified()
