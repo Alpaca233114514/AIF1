@@ -489,7 +489,11 @@ def audit_grid(event,race,read):
         session = next(sessions,None)
         if not session:
             raise ValueError("排位阶段缺失")
-        return read(session["file"]),session["file"]
+        replay = read(session["file"])
+        # Both weather ladders were introduced after short Q switched to countback.
+        if "surface" in race["header"] and replay["header"]["qualifying"].get("tie_break")!=COUNTBACK:
+            raise ValueError("weather weekend requires countback qualifying")
+        return replay,session["file"]
 
     expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run,
                                 direct=race["header"].get("driving")==DIRECT,energy="energy_rule" in event)
@@ -651,12 +655,12 @@ def main():
         league.energy = getattr(a,"energy",False)
         league.recharge = getattr(a,"recharge",False)
         league.legacy_surface = getattr(a,"legacy_surface",False)
-        if league.legacy_surface and (not shared or league.recharge or getattr(a,"legacy_dry",False)):
+        league.legacy_dry = getattr(a,"legacy_dry",False)
+        league.legacy_timing = getattr(a,"legacy_timing",False)
+        if league.legacy_surface and (not shared or league.recharge or league.legacy_dry or league.legacy_timing):
             p.error("--legacy-surface requires the original direct weather ladder")
         if (league.energy or league.recharge or league.legacy_surface) and getattr(a,"name",""):
             p.error("weather options only support short races")
-        league.legacy_dry = getattr(a,"legacy_dry",False)
-        league.legacy_timing = getattr(a,"legacy_timing",False)
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
