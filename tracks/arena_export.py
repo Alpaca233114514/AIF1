@@ -55,7 +55,61 @@ def read(path):
         return json.load(stream)
 
 
-def playback(folder, event, layouts):
+def race_records(replay, event, leaders):
+    header = replay["header"]
+    if event.get("distance") not in ("short", "gp") or not header.get("physics") or not header.get("rules"):
+        return
+    key = (event["track"], header["physics"], header["rules"], event["distance"])
+    cars = {c["team"]: c for c in event["cars"]}
+    penalties = replay["result"]["stats"].get("penalties", [])
+    candidates, finishes = [], []
+    laps = header.get("laps")
+    for seat, name in enumerate(replay["names"]):
+        car = cars[name]
+        if car.get("status") != "OK" or not car.get("classified"):
+            continue
+        if laps and car.get("completed") == laps and car.get("finish") is not None:
+            from race_control import adjusted_time
+            elapsed = adjusted_time(car)
+            if elapsed and elapsed > 0:
+                finishes.append((elapsed, car["lap_start"], seat))
+        # 罚时和过线统一到微秒。 Match the precision of official crossings at lap boundaries.
+        penalties_at = [round(p["turn"] * header["dt"], 6) for p in penalties if p["seat"] == seat]
+        lap, start, limits = 0, 0, 0
+        for frame in replay["frames"]:
+            c = frame["cars"][seat]
+            if c.get("completed", 0) <= lap:
+                continue
+            # 使用裁判原始过线时间，避免轨迹舍入。 Keep microseconds before pose compression.
+            end, elapsed = c.get("lap_start"), c.get("last_lap")
+            count = c.get("limits_count", 0)
+            if (c["completed"] == lap + 1 and elapsed and elapsed > 0 and end is not None
+                    and round(end - start, 6) == elapsed and count == limits
+                    and not any(start < t <= end for t in penalties_at)):
+                candidates.append((end, elapsed, seat, lap + 1, start))
+            if end is None:
+                break
+            lap, start, limits = c["completed"], end, count
+    def offer(kind, end, elapsed, seat, lap, start):
+        category = (*key, kind, laps if kind == "race" else None)
+        prior = leaders.get(category)
+        if prior and elapsed >= prior["elapsed"]:
+            return
+        record = dict(kind=kind, seat=seat, lap=lap, start=start, time=end, elapsed=elapsed, current=True)
+        if prior:
+            prior["current"] = False
+            record["gain"] = round(prior["elapsed"] - elapsed, 6)
+        event.setdefault("records", []).append(record)
+        leaders[category] = record
+
+    for candidate in sorted(candidates):
+        offer("lap", *candidate)
+    if finishes:
+        elapsed, end, seat = min(finishes)
+        offer("race", end, elapsed, seat, laps, 0)
+
+
+def playback(folder, event, layouts, race=None, leaders=None):
     # 只读指定目录内的比赛文件。 Never follow ledger paths outside the supplied directory.
     filename = str(event["file"]).replace("\\", "/").split("/")[-1]
     path = (folder / filename).resolve()
@@ -64,7 +118,10 @@ def playback(folder, event, layouts):
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         replay = json.load(stream)
     names = [c["team"] for c in sorted(event["cars"], key=lambda c: c["grid"] or 999) if c["grid"]]
-    return project(replay, event["track"], names, layouts)
+    output = project(replay, event["track"], names, layouts)
+    if leaders is not None:
+        race_records(replay, race, leaders)
+    return output
 
 
 def live_leader(cars):
@@ -96,6 +153,8 @@ def project(replay, track, names, layouts):
     pose_keys = [key for key in POSE if key in available]
     if header.get("pit_lane",{}).get("geometry",{}).get("ribbon"):
         pose_keys.append("pit_phase")
+    if "pit" in available:
+        pose_keys.extend(("pit_request", "pit_wait", "pit_serving", "pit_denial"))
     poses = []
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
@@ -120,7 +179,7 @@ def project(replay, track, names, layouts):
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
-                       for v in (car.get("pit",{}).get("phase") if k=="pit_phase" else car.get(k) for k in pose_keys)] for car in cars])
+                       for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)] for car in cars])
         first = live_leader(cars)
         if previous is not None:
             if (first is not None and leader is not None and first != leader
@@ -186,7 +245,7 @@ def project(replay, track, names, layouts):
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
-        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry"])
+        output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry", "limit"])
     if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 18)}:
         from constructor import FIELDS
         output["designs"] = [
@@ -202,11 +261,12 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
     if "reliability" in board:
         public["reliability"] = [select(row, ["team", "rate"]) for row in board["reliability"]]
     data = dict(board=public, events=[])
+    leaders = {} if board.get("races") == len(history["events"]) else None
     for event in history["events"]:
         race = select(event, ["id", "track", "laps", "distance", "time"])
         race["cars"] = [select(c, CAR) for c in event["cars"]]
         if replays:
-            race["playback"] = playback(replays, event, data.setdefault("layouts", {}))
+            race["playback"] = playback(replays, event, data.setdefault("layouts", {}), race, leaders)
             if packed:
                 race["playback"] = pack_playback(race["playback"])
         data["events"].append(race)

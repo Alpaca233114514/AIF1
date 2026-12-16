@@ -21,7 +21,11 @@ try {
       poles:[[teams[0],2]],reliability:[{team:'B',rate:.75}],peak_kmh:[['B',305]]},
     events:[
       {id:'old',track:'shanghai',cars:[{...start[0],version:1},start[1]]},
-      {id:'race/1',track:'shanghai',cars:start,playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+      {id:'race/1',track:'shanghai',cars:start,records:[
+        {kind:'lap',seat:1,start:0,time:1,lap:1,elapsed:1,current:false},
+        {kind:'lap',seat:0,start:1,time:1.9,lap:2,elapsed:.9,current:true,gain:.1},
+        {kind:'race',seat:2,start:0,time:3,lap:3,elapsed:3,current:true}
+      ],playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
@@ -58,6 +62,7 @@ try {
   assert.equal(await pick('#rank').isVisible(),false)
   await visit('排位总榜')
   await pick('#rows tbody').waitFor()
+  assert.equal(await pick('#rows .wr').count(),2)
   assert.equal(await pick('a[href^="javascript:"]').count(),0)
   assert.equal(await pick('#episode').isVisible(),false)
   await pick('.matrix summary').click()
@@ -68,6 +73,7 @@ try {
   assert.equal(await pick('#rows tbody tr').count(),1)
   await pick('#rows .name').click()
   await pick('#rank h1').filter({hasText:teams[0]}).waitFor()
+  assert.match(await pick('.wr-link').innerText(),/单圈/)
   assert.equal(await pick('.rk-garage').count(),0)
   assert.equal(await pick('[role=status]').innerText(),'')
   assert.equal(await pick('.rk-sheet .rk-cell').count(),1)
@@ -81,6 +87,28 @@ try {
   await pick('.rk-sheet .rk-cell').first().click()
   await pick('.stage').waitFor()
   const slider = pick('.stage input')
+  assert.equal(await pick('.stage .legend').count(),0)
+  const order=()=>pick('.rk-runner').evaluateAll(rows=>rows.map(row=>row.dataset.seat))
+  assert.deepEqual(await order(),['2','1','0'])
+  await pick('.rk-tower').getByRole('button',{name:'最终成绩'}).click()
+  assert.deepEqual(await order(),['0','1','2'])
+  await pick('.rk-runner[data-seat="2"]').click()
+  await slider.fill('3')
+  assert.deepEqual(await order(),['0','1','2'])
+  await visit('实时排名')
+  assert.equal(await slider.inputValue(),'3')
+  assert.equal(await pick('.rk-runner[aria-pressed=true]').getAttribute('data-seat'),'2')
+  assert.deepEqual(await order(),['0','1','2'])
+  await slider.fill('0')
+  assert.deepEqual(await order(),['2','1','0'])
+  assert.equal(await pick('.wr-pin').count(),3)
+  await pick('.wr-pin').last().click()
+  assert.equal(await pick('.rk-runner[data-seat="2"]').getAttribute('aria-pressed'),'true')
+  await pick('.wr-pin').nth(1).click()
+  await slider.fill('2')
+  assert.match(await pick('.wr-flash').innerText(),/单圈/)
+  await slider.fill('0')
+  assert.equal(await pick('.wr-flash').isVisible(),false)
   const lineColor=()=>pick('.stage svg g[aria-label] path').evaluateAll(parts=>parts.filter(p=>p.getAttribute('d')).map(p=>p.getAttribute('stroke')))
   assert.deepEqual(await lineColor(),['#36ff9b'])
   await pick('.stage .controls [aria-label="播放"]').click()
@@ -98,14 +126,16 @@ try {
   assert.equal(await slider.inputValue(),'1')
   assert.deepEqual(await opacity(),[1,1,1])
   await slider.fill('0')
-  await pick('.legend button').nth(2).click()
+  await pick('.rk-runner[data-seat="2"]').click()
   assert.deepEqual(await lineColor(),['#ff4335'])
-  await pick('.legend button').first().click()
+  await pick('.rk-runner[data-seat="0"]').click()
   assert.deepEqual(await lineColor(),['#36ff9b'])
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')
   await panel.evaluate((el,data)=>{
+    data.events[1].records[2].time=1.5
+    data.events[1].cars[1].place=1
     data.events[1].playback={
       names:data.events[1].playback.names,laps:2,
       frames:[[0,0,-5,-10],[1,800,795,805],[2,800,800,810],[3,800,800,810]],
@@ -115,11 +145,24 @@ try {
     }
     el.data=data
   },fixture)
-  await pick('.legend button').nth(1).click()
-  for (const [t,rank] of [[1,'P2'],[2,'P2'],[3,'P1'],[1,'P2']]) {
+  await pick('.rk-runner[data-seat="1"]').click()
+  for (const t of [1,2,3,1]) {
     await slider.fill(String(t))
-    assert.equal(await pick('.rk-pos').textContent(),rank)
+    assert.equal(await pick('.rk-pos').textContent(),'P2')
+    assert.equal(await pick('.rk-runner[aria-pressed=true] b').textContent(),'P2')
+    assert.deepEqual(await order(),['0','1','2'])
+    if (t===2) {
+      assert.match(await pick('.wr-flash').innerText(),/单圈/)
+      await slider.fill('1.8')
+      assert.equal(await pick('.rk-runner[data-seat="0"] .wr').isVisible(),false)
+      await slider.fill('1.95')
+      assert.equal(await pick('.rk-runner[data-seat="0"] .wr').isVisible(),true)
+    }
   }
+  await pick('.rk-tower').getByRole('button',{name:'最终成绩'}).click()
+  assert.equal(await pick('.rk-pos').textContent(),'P1')
+  await visit('实时排名')
+  assert.equal(await pick('.rk-pos').textContent(),'P2')
   await page.reload()
   await pick('.stage').waitFor()
   await visit('排位总榜')
@@ -187,7 +230,7 @@ try {
   await garagePanel.locator('[data-key="gpt"]').click()
   assert.equal(await paint.inputValue(),'gpt')
   await garagePanel.getByText(/站回放/).click()
-  await pick('.legend [data-livery="gpt"]').filter({hasText:'B'}).waitFor()
+  await pick('.rk-tower [data-livery="gpt"]').filter({hasText:'B'}).waitFor()
   await page.goBack()
   await paint.waitFor()
   await panel.evaluate(el=>{el.data={me:null,links:{login:'/signin'}}})
@@ -321,12 +364,16 @@ try {
     const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
     let checks=0
     const checkStage = async () => {
-      const canvas = pick('.rk-stage[data-mode="3d"] canvas')
+      const canvas = pick('.rk-stage[data-mode="3d"] .rk-webgl>canvas:first-child')
       await canvas.waitFor()
+      await pick('.fm-mini').waitFor()
+      await pick('.fm-strategy #startGrid').waitFor()
+      assert.match(await pick('.fm-strategy #startGrid').innerText(),/^\d{2}$/)
+      assert.match(await pick('.fm-strategy #pitinfo').innerText(),/PIT .*上圈.*最佳/s)
       assert.ok(await canvas.evaluate(el=>el.width>200 && el.getContext('webgl2')!==null))
       const url = page.url()
       const range = pick('.stage input[type=range]')
-      const quality=pick('.rk-watch select')
+      const quality=pick('.rk-quality select')
       assert.equal(await quality.inputValue(),'uhd')
       assert.equal(await canvas.getAttribute('data-quality'),'uhd')
       if (!checks++) {
@@ -355,7 +402,8 @@ try {
       assert.match(await pick('.rk-wheels').innerText(),/kN.*°C/)
       assert.match(await pick('.rk-inputs').innerText(),/%/)
       await visit('遥测')
-      await pick('.stage .legend button').nth(1).click()
+      if (await pick('.rk-tower').count()) await pick('.rk-runner[data-seat="1"]').click()
+      else await pick('.rk-pick').selectOption('1')
       await visit('4×')
       const old = await canvas.elementHandle()
       await visit('2D')
@@ -363,7 +411,7 @@ try {
       assert.equal(await pick('g[aria-label="示范赛车线"]').isVisible(),false)
       await visit('赛车线')
       assert.ok(await pick('g[aria-label="示范赛车线"]').isVisible())
-      assert.equal(await pick('.rk-stage canvas').isVisible(),false)
+      assert.equal(await pick('.rk-stage .rk-webgl>canvas:first-child').isVisible(),false)
       assert.equal(await range.inputValue(),'30')
       await visit('3D')
       await canvas.waitFor()
@@ -373,7 +421,7 @@ try {
       assert.equal(await pick('.controls .rk-seg').first().locator('[aria-pressed=true]').innerText(),'4×')
       assert.match(await pick('.focus3d').innerText(),/^2 · /)
       await pick('.rk-theater').click()
-      await pick('.arena-theater[open] canvas').waitFor()
+      await pick('.arena-theater[open] .rk-webgl>canvas:first-child').waitFor()
       await pick('.fm-gauge').waitFor()
       assert.ok(await canvas.evaluate(el=>el.clientWidth>=innerWidth*.9))
       await visit('航拍')
@@ -428,7 +476,7 @@ try {
       assert.ok(await garagePanel.evaluate(el=>el.scrollWidth<=el.clientWidth))
     }
     await garagePanel.getByText(/站回放/).click()
-    const wrapped = pick('.rk-stage[data-mode="3d"] canvas')
+    const wrapped = pick('.rk-stage[data-mode="3d"] .rk-webgl>canvas:first-child')
     await wrapped.waitFor()
     const me = await panel.evaluate(el=>el.data.myId)
     const seat = await panel.evaluate(el=>el.data.events.find(e=>String(e.id)===location.hash.split('/').at(-1)).playback.names.indexOf(el.data.myId))
@@ -456,8 +504,8 @@ try {
     await pick('.rk-arena').click()
     await visit('看赛道回放')
     await pick('.stage').waitFor()
-    assert.equal(await pick('.legend button').count(),8)
-    await pick('.legend button').first().click()
+    assert.equal(await pick('.rk-pick option').count(),8)
+    await pick('.rk-pick').selectOption('0')
     assert.equal(await pick('.stage svg g').last().textContent(),'1')
     await checkStage()
     assert.equal(await pick('.stage a').count(),0)
@@ -489,7 +537,7 @@ try {
       }
     })
     await pick('[data-nav="studio"]').click()
-    const canvas = pick('.rk-stage[data-mode="3d"] canvas')
+    const canvas = pick('.rk-stage[data-mode="3d"] .rk-webgl>canvas:first-child')
     await canvas.waitFor()
     const old=await canvas.elementHandle()
     await pick('.st-try select').nth(1).selectOption('shanghai')
@@ -508,7 +556,7 @@ try {
     await page.setViewportSize({width:390,height:844})
     await pick('.st-mtabs button').nth(1).click()
     await pick('.rk-theater').click()
-    await pick('.arena-theater[open] canvas').waitFor()
+    await pick('.arena-theater[open] .rk-webgl>canvas:first-child').waitFor()
     await visit('2D')
     await visit('3D')
     assert.ok(await pick('.stage').evaluate(el=>el.scrollWidth<=el.clientWidth))

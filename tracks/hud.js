@@ -7,13 +7,12 @@ function write(el,value){
   if(el.textContent!==text)el.textContent=text
 }
 const pad=x=>String(x).padStart(2,'0')
-export let speedometer
-if(typeof document!=='undefined'){
-  speedometer=mountDial($('#hud'))
+export function initViewerHUD(){
   $('#details').onclick=e=>{
     const on=document.body.classList.toggle('telemetry')
     e.currentTarget.setAttribute('aria-pressed',String(on))
   }
+  return mountDial($('#hud'))
 }
 
 export function clock(seconds){
@@ -38,7 +37,7 @@ export function pitStatus(c,compact=false){
   if(ticket){
     const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
     const count=ticket.crossings_remaining
-    const status=ticket.status==='SERVING'?(c.lane==='SERVICE'?'停车 '+(pit.wait*.1).toFixed(1)+'s':phase||'服罚中'):
+    const status=ticket.status==='SERVING'?(c.lane==='SERVICE'&&Number.isFinite(pit?.wait)?'停车 '+(pit.wait*.1).toFixed(1)+'s':phase||'服罚中'):
       ticket.status==='COMMITTED'?'已锁定':count?'还可从主赛道过线 '+count+' 次':'须在下次有效过线前进站'
     const reason=({pit_speed:'超速',unsafe_pit_crossing:'危险横切',vsc_pass:'VSC 超车',yellow_pass:'黄旗超车',track_limits:'越界'})[ticket.reason]
     return compact?type+' #'+ticket.id:type+' #'+ticket.id+' '+(reason||'')+' · '+status+(denial?' · '+denial:'')
@@ -117,17 +116,63 @@ export function mapState(c,gp,atEnd,vsc){
   return ['赛道上','green']
 }
 
-export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor,grid,laps,vsc}){
+export const compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff'}
+const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎'}
+
+export function mountStrategy(root){
+  root.innerHTML=`
+  <div class="metric"><span id="startSlot" title="发车位"><small>GRID</small><strong id="startGrid"></strong></span><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
+  <div id="sprintState"></div>
+  <div id="laptime"></div>
+  <div id="compound"></div>
+  <div id="pitinfo"></div>
+`
+  const el=id=>root.querySelector('#'+id)
+  const grid=el('startGrid'),lap=el('lap'),total=el('laps'),status=el('sprintState')
+  const time=el('laptime'),compound=el('compound'),info=el('pitinfo')
+  return (c,slot,laps,now,limit,gp,atEnd,vsc)=>{
+    write(grid,pad(slot))
+    write(lap,pad(Math.min(c.lap||1,laps||1)))
+    write(total,'/ '+pad(laps||1))
+    status.hidden=gp
+    for(const field of [time,compound,info])field.hidden=!gp
+    if(!gp){
+      const [label,tone]=mapState(c,gp,atEnd,vsc)
+      write(status,label)
+      status.dataset.tone=tone
+      return
+    }
+    const elapsed=c.finish?c.last_lap:Number.isFinite(c.lap_start)?Math.max(0,now-c.lap_start):null
+    write(time,elapsed==null?'—':clock(elapsed))
+    write(compound,(tyreName[c.compound]||'—')+' · '+(c.age??'—')+' 圈')
+    compound.style.color=compoundColor[c.compound]||''
+    const state=c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':
+      pitStatus(c)||(c.pit?.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上')
+    const speed=limit && ['APPROACH','CLEARED','COMMITTED'].includes(c.pit?.phase)?' · '+Math.round(limit*3.6)+' km/h':''
+    write(info,'PIT '+(c.stops??0)+'　'+state+speed+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—'))
+  }
+}
+
+export function section(t,s){
+  return s<t.sectors[0]?0:s<t.sectors[0]+t.sectors[1]?1:2
+}
+export function drawTrackMap(mini,track,box){
+  const c=mini.getContext('2d'),center=box.getCenter(new Vector3()),size=box.getSize(new Vector3())
+  const scale=Math.min(385/size.x,247/size.z)
+  const toMap=v=>[220+(v.x-center.x)*scale,150+(v.z-center.z)*scale]
+  c.clearRect(0,0,440,300)
+  c.lineWidth=7;c.lineJoin='round';c.lineCap='round'
+  for(let i=0;i<3;i++){
+    c.beginPath()
+    for(const r of track.samples)if(section(track,r[0])===i)c.lineTo(...toMap(new Vector3(r[1],r[2],r[3])))
+    c.strokeStyle='#fff';c.stroke()
+  }
+  return toMap
+}
+
+export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
   const board=$('#board'),leader=cars[ranking[0]]
   const car=cars[focus]
-  write($('#startGrid'),pad(grid[focus]))
-  write($('#lap'),pad(Math.min(car.lap||1,laps||1)))
-  write($('#laps'),'/ '+pad(laps||1))
-  if(!gp){
-    const state=$('#sprintState'),[label,tone]=mapState(car,gp,atEnd,vsc)
-    write(state,label)
-    state.dataset.tone=tone
-  }
   write($('#driverName'),names[focus])
   $('#position').textContent=pad(rank(focus))
   $('#field').textContent='/ '+pad(cars.length)

@@ -13,6 +13,14 @@ from verify import verify
 
 
 class GrandPrixTests(unittest.TestCase):
+    def test_grid_encoding_matches_protocol(self):
+        from game import Game
+        g = GrandPrix(22,0,track="shanghai",mode="short")
+        for _ in range(3):
+            for i in range(22):
+                self.assertEqual(g.encode(i),Game.encode(g,i))
+            g.step({})
+
     def test_new_grids_and_boxes(self):
         for track,turns in (("monza",11),("silverstone",18),("suzuka",18),("spa",19)):
             with self.subTest(track=track):

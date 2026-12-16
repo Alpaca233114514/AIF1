@@ -290,7 +290,7 @@ class Ladder:
         races=[]
         for _ in range(count):
             events,roster = self.events(),self.roster()
-            plan = schedule(events,roster,CIRCUITS)
+            plan = schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR)
             if not plan:
                 break
             races.append(self.weekend(plan,roster,"",len(events)))
@@ -483,7 +483,7 @@ def main():
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
-            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS))
+            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS,classic=a.classic))
         if a.action=="board":
             if a.samples!=0 and not 40<=a.samples<=1000:
                 raise ValueError("samples 取 0 或 40 到 1000")

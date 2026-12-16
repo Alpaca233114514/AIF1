@@ -12,6 +12,7 @@ import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
+import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
@@ -121,6 +122,18 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   let web,envMap,orbit,observer,sun,atlas,film,stream,disposed=false,cars=[]
   const dial=document.createElement('div')
   const speedometer=mountDial(dial)
+  const strategy=document.createElement('aside')
+  strategy.className='fm-strategy'
+  const updateStrategy=mountStrategy(strategy)
+  let grid
+  const map=document.createElement('canvas'),mini=document.createElement('canvas')
+  map.className='fm-mini'
+  map.width=mini.width=440
+  map.height=mini.height=300
+  const ctx=map.getContext('2d'),bounds=new T.Box3()
+  for(const r of track.samples)bounds.expandByPoint(new T.Vector3(r[1],r[2],r[3]))
+  const toMap=drawTrackMap(mini,track,bounds)
+  const dots=colors.map(color=>mapDot(color))
   const tag=document.createElement('span')
   tag.className='rk-follow-tag'
   tag.setAttribute('aria-hidden','true')
@@ -130,6 +143,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     if(disposed)return
     disposed=true
     dial.remove()
+    strategy.remove()
+    map.remove()
+    for(const dot of dots){dot.material.map.dispose();dot.material.dispose()}
     tag.remove()
     cancelAnimationFrame(settle)
     observer?.disconnect()
@@ -307,6 +323,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     function draw() {
       if(disposed||!visible||!frame||!resize())return
       const {lo,hi,f}=frame
+      grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
       const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
       let target,state
       for(const [i,car] of cars.entries()) {
@@ -318,13 +335,24 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
+        const dot=dots[i]
+        dot.position.copy(car.position)
+        dot.visible=false
+        selectDot(dot,i===focus,1,car,cam)
         if(i===focus){
           target=point
           state=s
           const power=Number.isFinite(snap.energy_kj)?powerStatus({attack_ticks:0,...snap}):null
           speedometer(Math.max(0,Math.round(s.speed*3.6)),power,start,end,f)
+          snap.pit={phase:snap.pit_phase,wait:snap.pit_wait,serving:snap.pit_serving,
+            request:snap.pit_request,denial:snap.pit_denial}
+          updateStrategy(snap,grid[i],replay.laps,a[0]+seconds*f,replay.pitLane?.limit,
+            replay.laps>1,hi===replay.frames.length-1&&f>=1,snap.race_flag==='VSC')
         }
       }
+      const local=((state.s%track.length)+track.length)%track.length
+      const gate=track.checkpoints?.find(g=>g.s>local)
+      drawMinimap(ctx,mini,toMap,cars,dots,focus,gate&&pose(track,gate.s).p)
       const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
       if(mode==='free'){
         if(reframe){
@@ -396,7 +424,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     canvas.ondblclick=()=>{if(orbit.enabled)resetAngle()}
     observer=new ResizeObserver(()=>{if(!disposed)draw()})
     observer.observe(host)
-    host.append(canvas,tag,dial)
+    host.append(canvas,tag,dial,map,strategy)
     return {
       due(t){return !film||budget.due(t)},
       resetClock(){budget.reset();film?.reset?.()},
