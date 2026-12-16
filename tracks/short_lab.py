@@ -82,7 +82,7 @@ def field(job):
     return dict(result,seed=q["seed"])
 
 
-def simulate(track, factor, roster, q=False, cap=80):
+def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=None):
     g = create(track,[PRESETS[0]]*len(roster),q)
     if not q:
         g.scale *= factor/100
@@ -90,12 +90,15 @@ def simulate(track, factor, roster, q=False, cap=80):
         if round(g.cap*3.6)==80:
             g.cap = g.transit = cap/3.6
     g.sample_stride = 0
-    bots = [pilot(g.observe(i),*spec) for i,spec in enumerate(roster)]
+    driver = driver or pilot
+    bots = [driver(g.observe(i),*spec) for i,spec in enumerate(roster)]
     logs = [Log() for b in bots]
     traffic = Traffic(len(roster)) if not q and len(roster)>1 else None
     while not g.done:
         orders = {i:inputs(g,i,b,g.observe(i)) for i,b in enumerate(bots) if g.driver_active(i)}
         g.step(orders)
+        if observer:
+            observer.sample(g)
         if traffic:
             traffic.sample(g)
         for i in orders:
@@ -112,7 +115,8 @@ def simulate(track, factor, roster, q=False, cap=80):
                          classified=c["classified"],status=status,lap_start=c["lap_start"],finish=c["finish"],
                          penalty_s=c["penalty_s"],finish_adjustment_s=c["finish_adjustment_s"]))
     return dict(track=track,factor=factor,cap=round(g.cap*3.6),cars=points(rows,"short"),
-                moves=traffic.moves if traffic else [],sanctions=stats["penalties"])
+                moves=traffic.moves if traffic else [],sanctions=stats["penalties"],
+                **(observer.finish(g,bots) if observer else {}))
 
 
 class WeekendPilot(Passer):

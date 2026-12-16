@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIF1 · 车阵与进站窗口</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#16181b);--ink:light-dark(#19202b,#e4e8ee);--muted:light-dark(#525d6e,#acb5c6);--line:light-dark(#dce0e7,#3b424b);--paper:light-dark(white,#202329);--accent:light-dark(#b73223,#ff8d81);--blue:light-dark(#2256a9,#92bdfd);--green:light-dark(#007561,#5fd7b5)}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:36px 26px 56px}
+header{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:15px;color:var(--muted);font-weight:650;letter-spacing:.04em;font-size:13px}
+strong{font-size:19px;font-style:italic;color:var(--accent);letter-spacing:-.04em}
+h1{font-size:clamp(24px,4vw,38px);line-height:1.25;margin:28px 0 8px}h2{font-size:20px;margin:32px 0 10px}
+p{margin:4px 0 14px;color:var(--muted)}.sub{font-size:13px}
+section{background:var(--paper);border-radius:14px;padding:20px;margin:18px 0}
+select{display:block;max-width:100%;min-height:44px;padding:8px 26px 8px 10px;font:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.controls{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin-bottom:16px}
+label{color:var(--muted);font-size:14px;flex:1;min-width:132px}label select{width:100%;margin-top:5px}
+.wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:9px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:13px;font-weight:500}td:first-child,th:first-child{text-align:left;padding-left:0}
+tr:last-child td{border:0}td:last-child,th:last-child{padding-right:0}
+.mark{color:var(--blue);font-weight:650}.good{color:var(--green)}.bad{color:var(--accent)}
+#bars{display:grid;gap:6px;margin:16px 0}
+.lap{display:grid;grid-template-columns:42px 1fr 1fr minmax(128px,3fr) 72px;align-items:center;text-align:right;gap:10px;font-size:14px;min-height:24px}
+.lap>span:first-child{text-align:left}
+.rail{position:relative;height:16px;background:linear-gradient(90deg,transparent calc(50% - .5px),var(--line) calc(50% - .5px),var(--line) calc(50% + .5px),transparent calc(50% + .5px))}
+.rail b{position:absolute;top:2px;height:12px}
+.rank{display:block;font-size:11px;line-height:1.2;color:var(--muted)}.lap i{font-size:11px;font-style:normal;color:var(--blue)}
+#legend{display:flex;justify-content:space-between;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#decision{border-left:3px solid var(--blue);padding-left:12px;margin-top:18px;font-size:14px}
+@media(max-width:620px){main{padding:18px 12px}section{padding:13px 10px}td,th{padding:8px 6px}.lap{grid-template-columns:23px 58px 58px 1fr 52px;gap:3px;font-size:12px}h2{font-size:18px}.controls{gap:8px}label{min-width:119px}select{font-size:16px;padding-right:4px}}
+</style>
+<main>
+<header><strong>AIF1</strong> / 12 LAPS &nbsp; · &nbsp; 22 CARS &nbsp; · &nbsp; 8 TRACKS</header>
+<h1>车阵里，第二停该放在哪一圈？</h1>
+<p>每站一场共享排位。同一抽签内，发车位、车型和目标节奏固定。所有正赛沿用 112% 等效轮胎里程与候选维修区限速。</p>
+<h2>同一发车位的两场正赛</h2>
+<section>
+<div class="controls">
+<label>赛道<select id="track"></select></label>
+<label>排位抽签<select id="seed"><option value="7">首次</option><option value="11">复抽</option></select></label>
+<label>发车位<select id="seat"></select></label>
+<label>对照 A<select id="left"></select></label>
+<label>实验 B<select id="right"></select></label>
+</div>
+<div id="identity" aria-live="polite"></div>
+<div class="wrap"><table><thead><tr><th>版本</th><th>进站圈</th><th>接触</th><th>超越</th><th>罚时</th><th>罚后用时</th><th>名次</th></tr></thead><tbody id="duel"></tbody></table></div>
+<div id="bars"></div>
+<div id="legend"><span>「停」为进站圈，P 为该圈过线顺序，未计罚时</span><span>← <b class="good">B 更快</b>　每圈时间差（秒）　<b class="bad">B 更慢</b> →</span></div>
+<div id="decision"></div>
+</section>
+<h2>不同进站决策的八站表现</h2>
+<p class="sub">每场 11 辆两停车。接触按事件计，包含护墙。超越排除开场、进出站、旗区和接触，需持续领先两秒并完全超过一个车长。</p>
+<section class="wrap"><table><thead><tr><th>版本</th><th>接触</th><th>实线罚单</th><th>赛道超越</th><th>两停分</th><th>两停胜场</th><th>第二停 L6 / 7 / 8</th></tr></thead><tbody id="overall"></tbody></table></section>
+<h2>换一种车阵，两停会更强吗？</h2>
+<p class="sub">首次抽签，所有两停车使用动态进站。每站随占比增加逐步加入两停车，末列只追踪始终采用两停的同一批车手，每站两辆。16 辆两停时，一停只有 6 辆，两停即使排在全部一停车之后也至少获得 24 分。</p>
+<section class="wrap"><table><thead><tr><th>两停车</th><th>平均起步</th><th>平均完赛</th><th>两停分</th><th>每车均分</th><th>领奖台</th><th>固定两车平均完赛位</th></tr></thead><tbody id="density"></tbody></table></section>
+<h2>同一车手从一停换到两停</h2>
+<p class="sub">只比较相邻两组间换策略的车手，车型、驾驶逻辑、节奏、发车位均相同。多辆车同时换策略，差值包含车阵变化的影响。</p>
+<section class="wrap"><table><thead><tr><th>两停数量</th><th>换策略车次</th><th>上升</th><th>不变</th><th>下降</th><th>平均掉位</th></tr></thead><tbody id="switches"></tbody></table></section>
+<h2>两停车在哪些圈掉位？</h2>
+<p class="sub">同一组车手的平均位置。首停前后按各车进站圈的前一圈和后一圈过线顺序统计。途中存在进站轮换，最终名次已计罚时。</p>
+<section class="wrap"><table><thead><tr><th>两停车</th><th>发车</th><th>首停前</th><th>首停后</th><th>第 6 圈</th><th>第 9 圈</th><th>完赛</th></tr></thead><tbody id="positions"></tbody></table></section>
+<p class="sub">同一发车位在不同占比下可能更换轮胎策略。圈速显示实际过线用时，名次按罚后成绩。两次抽签分别使用种子 7 和 11，不能把同一发车表的多次复跑视为独立样本。</p>
+</main>
+<script>
+const data=/*DATA*/;
+const id=x=>document.getElementById(x);
+const names={base:"旧版",exit:"只改出口",pack:"留位 · 固定",window:"留位 · 动态",early:"留位 · 只提前",corridor:"主路避让"};
+const plans={mhh:"中硬硬",hmh:"硬中硬",shh:"软硬硬",base:"中硬",reverse:"硬中"};
+function opt(el,items,value){
+ el.replaceChildren(...items.map(([k,v])=>new Option(v,k)));
+ if(items.some(([k])=>k===value))el.value=value;
+}
+const row=items=>"<tr>"+items.map(x=>"<td>"+x+"</td>").join("")+"</tr>";
+const label=k=>{let [s,v,n]=k.split("-");return names[v]+(n==="11"?"":" · "+n+" 辆")};
+opt(id("track"),Object.entries(data.tracks),"suzuka");
+opt(id("seat"),Array.from({length:22},(_,i)=>[String(i),"P"+(i+1)]),"0");
+function options(){
+ let s=id("seed").value,t=id("track").value;
+ const pairs=["base-11","exit-11","pack-11","window-11","early-11","window-2","window-4","window-8","window-16","corridor-2","corridor-4","corridor-8","corridor-11","corridor-16"]
+   .map(v=>[s,v,t].join("-")).filter(k=>data.races[k]).map(k=>[k,label(k)]);
+ for(let [el,v] of [[id("left"),"pack-11"],[id("right"),"window-11"]]){
+  let old=el.value.split("-").slice(1,3).join("-");
+  let target=[s,old||v,t].join("-");
+  opt(el,pairs,data.races[target]?target:[s,v,t].join("-"));
+ }
+ render();
+}
+function render(){
+ let keys=[id("left").value,id("right").value],index=+id("seat").value;
+ let cars=keys.map(k=>data.races[k][index]),[a,b]=cars;
+ let delta=b.time-a.time;
+ id("identity").innerHTML="<b>"+a.style+" · P"+(index+1)+"</b>　B 罚后"+(Math.abs(delta)<.0005?"持平":(delta<0?"快 ":"慢 ")+Math.abs(delta).toFixed(3)+" 秒");
+ id("duel").innerHTML=cars.map((c,i)=>row(["AB"[i]+" · "+plans[c.plan],c.stops.join(" / "),c.hits,c.passes,c.penalty+" s",c.time.toFixed(3),"P"+c.place])).join("");
+ const diff=b.laps.map((v,i)=>v-a.laps[i]),max=Math.max(.1,...diff.map(Math.abs));
+ const time=(c,i)=>(c.stops.includes(i+1)?"<i>停</i>":"")+c.laps[i].toFixed(2)+'<span class="rank">P'+c.pos[i]+'</span>';
+ id("bars").innerHTML='<div class="lap"><span>圈</span><span>A 秒</span><span>B 秒</span><span></span><span>B − A</span></div>'+diff.map((d,i)=>{
+  let w=Math.abs(d)/max*49.9,color=d<0?"green":"accent";
+  return '<div class="lap"><span>'+(i+1)+'</span><span>'+time(a,i)+'</span><span>'+time(b,i)+'</span><div class="rail"><b style="background:var(--'+color+');width:'+w+'%;left:'+(d<0?50-w:50)+'%"></b></div><span>'+(d>0?"+":"")+d.toFixed(2)+'</span></div>';
+ }).join("");
+ id("decision").innerHTML=cars.map((c,i)=>{
+  let state=c.choices.map(d=>"第 "+d.lap+" 圈"+(d.forecast?"预计合流附近 "+d.forecast.traffic.length+" 车":"估计不足")+(d.pit?"，进站":"，留场")).join("　");
+  if(c.stops[1]===8)state+="　第 8 圈到达窗口上限";
+  return "<div>"+"AB"[i]+"　"+(state||"固定计划")+"　出站实测车数 "+c.traffic.join(" / ")+"</div>";
+ }).join("")+'<p class="sub">预测用预计到达时差，实际按出口实线末端后方 70 米至前方 120 米计数。两种口径不完全相同。</p>';
+}
+id("overall").innerHTML=data.groups.map(r=>row([(r.seed===7?"首次":"复抽")+" · "+names[r.version],r.contacts,r.line,r.moves,r.points,r.wins,r.stops.join(" / ")])).join("");
+id("density").innerHTML=data.density.map(r=>row([r.n+" / 22",r.grid.toFixed(2),r.place.toFixed(2),r.points,r.per.toFixed(3),r.podium,r.sameplace.toFixed(2)])).join("");
+id("switches").innerHTML=data.switches.map(r=>row([r.before+" → "+r.after,r.cars,r.improved,r.same,r.lost,r.delta.toFixed(2)])).join("");
+id("positions").innerHTML=data.density.map(r=>{
+ const cars=Object.keys(data.tracks).flatMap(t=>data.races["7-window-"+r.n+"-"+t]).filter(c=>c.stops.length===2);
+ const avg=f=>(cars.reduce((v,c)=>v+f(c),0)/cars.length).toFixed(2);
+ return row([r.n+" / 22",r.grid.toFixed(2),avg(c=>c.pos[c.stops[0]-2]),avg(c=>c.pos[c.stops[0]]),avg(c=>c.pos[5]),avg(c=>c.pos[8]),r.place.toFixed(2)]);
+}).join("");
+for(let x of ["track","seed"])id(x).onchange=options;
+for(let x of ["seat","left","right"])id(x).onchange=render;
+options();
+</script></html>
