@@ -95,7 +95,10 @@ try{
         },{label,delay})
         assert.ok(Math.abs(time.jumped-time.start)<.011,JSON.stringify(time))
         await page.waitForSelector('#energy:visible')
-        if(tag!=='battle')await page.waitForFunction(tag=>document.querySelector('#distance').textContent.includes(tag.toUpperCase()),tag)
+        if(tag!=='battle'){
+          await page.waitForFunction(label=>document.querySelector('#distance').textContent.includes(label),label)
+          assert.ok((await page.textContent('#pitinfo')).includes(label))
+        }
         await snap(id+'-'+tag)
       }
       await page.locator('#seek').evaluate(el=>{el.value=0;el.dispatchEvent(new Event('input'))})
