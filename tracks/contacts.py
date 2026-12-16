@@ -86,6 +86,8 @@ class Contacts:
                         continue
                 pair=(i,j,width) if a["left"]>b["left"] else (j,i,width)
                 pairs.append(pair)
+                if getattr(self.control,"duels",None):
+                    self.control.duels.predict(*pair,moves,traces)
                 candidate=self.control.squeeze_pair(*pair,moves)
                 if candidate:
                     self.control.candidates.append(candidate)

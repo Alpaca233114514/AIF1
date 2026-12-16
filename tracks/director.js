@@ -5,7 +5,7 @@ import {BufferTarget,StreamTarget,CanvasSource,Mp4OutputFormat,Output,canEncodeV
 const $=s=>document.querySelector(s)
 const up=new Vector3(0,1,0)
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-const filename=id=>'AIF1-'+id+'-'+new Date().toISOString().replace(/[-:.]/g,'')
+const filename=(id,prefix)=>prefix+'-'+id+'-'+new Date().toISOString().replace(/[-:.]/g,'')
 function download(blob,name){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(blob)
@@ -158,7 +158,7 @@ export function director({live,web,cam,ctrl,pose,view,state,draw,seek,setPlay}){
         if(!r.ok)throw Error('replay '+r.status)
         blob=await r.blob()
       }else blob=await compress(replay,!shots.length&&!panel.hidden&&valid(current())?[current()]:shots.slice())
-      download(blob,filename(track)+'-T'+turn+'.json.gz')
+      download(blob,filename(track,'AIF1')+'-T'+turn+'.json.gz')
     }catch(err){
       console.error(err)
       alert(live?'回放导出失败，请检查本地比赛进程和页面是否同步。':'回放导出失败，请检查浏览器和可用内存。')
@@ -205,7 +205,7 @@ export function director({live,web,cam,ctrl,pose,view,state,draw,seek,setPlay}){
     const list=shots.length?shots:[current()]
     if(!list.every(valid))return note.textContent='请检查入点、出点和回放时长。'
     const before=state(),position=ctrl.object.position.clone(),target=ctrl.target.clone(),ratio=web.getPixelRatio()
-    const name=filename(before.track.id)+'.mp4'
+    const name=filename(before.track.id,'AIF1')+'.mp4'
     const height=encode?+$('#resolution').value:720,width=height*16/9,fps=+$('#fps').value
     const timeline=list.map(s=>prepareShot(s,before,pose))
     const total=timeline.reduce((n,s)=>n+length(s),0)

@@ -1,0 +1,84 @@
+// node itasha/test.mjs [private-cover.png]
+import {existsSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {mkdir,mkdtemp,readFile} from 'node:fs/promises'
+import {pathToFileURL} from 'node:url'
+import {packCars} from '../tracks/pack-cars.mjs'
+import {carIndex,defaultDriver} from '../tracks/motion.js'
+
+const cover=process.argv[2]
+const mascot=!cover&&existsSync('assets/quartermaster-race.png')
+await mkdir('tmp/check',{recursive:true})
+const folder=await mkdtemp('tmp/check/autumn-')
+const show=folder+'/show.html'
+execFileSync(process.execPath,['pack-show.mjs',show,'--autumn',...(cover?[cover]:[])])
+const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+try{
+  const page=await browser.newPage({offline:true,viewport:{width:1440,height:900}})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('request',r=>{if(!/^(file|blob|data):/.test(r.url()))errors.push(r.url())})
+  await page.goto(pathToFileURL(show).href)
+  await page.waitForSelector('#studio[data-view=hero]')
+  assert.equal(await page.locator('h1').innerText(),'安達としまむら')
+  assert.equal(await page.locator('#thumb').isVisible(),Boolean(cover||mascot))
+  if(mascot)assert.match(await page.innerText('small'),/军需官/)
+  if(cover||mascot){
+    await page.click('#art')
+    await page.waitForSelector('dialog[open]')
+    await page.keyboard.press('Escape')
+  }else{
+    // No copyrighted art is needed to exercise the local image import.
+    await page.screenshot({path:folder+'/fallback.jpg',quality:96})
+    const bytes=await page.locator('canvas').screenshot()
+    await page.setInputFiles('#local',{name:'fixture.png',mimeType:'image/png',buffer:bytes})
+    await page.waitForSelector('#thumb:visible')
+  }
+  assert.ok(await page.isVisible('#change'))
+  for(const view of ['hero','left','right','back','top','detail']){
+    await page.click('button[data-view='+view+']')
+    assert.equal(await page.getAttribute('#studio','data-view'),view)
+    await page.mouse.move(1,1)
+    await page.screenshot({path:folder+'/'+view+'.jpg',quality:96})
+  }
+  for(const width of [320,390,780,1024]){
+    await page.setViewportSize({width,height:820})
+    await page.click('button[data-view=hero]')
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await page.screenshot({path:folder+'/'+width+'.jpg',quality:92})
+  }
+  const download=async (id,filename)=>{
+    const [d]=await Promise.all([page.waitForEvent('download'),page.click(id)])
+    assert.equal(d.suggestedFilename(),filename)
+    const path=folder+'/'+filename
+    await d.saveAs(path)
+    return path
+  }
+  const webp=await readFile(await download('#panel','adachi.webp'))
+  assert.equal(webp.toString('ascii',8,12),'WEBP')
+  const model=await download('#download','00-adachi-autumn.glb')
+  const glb=await readFile(model)
+  const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
+  assert.equal(json.nodes.find(n=>n.name==='AIF1').extras.livery,'adachi-autumn')
+  assert.equal(json.nodes.filter(n=>/^WHEEL_..$/.test(n.name)).length,4)
+  if(mascot)assert.match(json.nodes.find(n=>n.name==='AIF1').extras.credits,/军需官/)
+  const cars=new Map()
+  const driver=await packCars((k,v)=>cars.set(k,v),['--livery','adachi',model])
+  assert.equal(cars.size,4)
+  assert.equal(driver,'adachi')
+  assert.equal(carIndex(driver,2,driver),3)
+  assert.equal(carIndex('Swift',3,driver),0)
+  assert.equal(defaultDriver({names:['Vector',driver]},'?driver=adachi'),1)
+  assert.equal(defaultDriver({names:['Vector',driver],humans:1},'?driver=adachi'),0)
+  await assert.rejects(packCars(()=>{},['--livery','adachi']),/Expected --livery/)
+  await assert.rejects(packCars(()=>{},['--livery','adachi',show]),/Invalid garage GLB/)
+  const prior=await page.getAttribute('#thumb','src')
+  await page.setInputFiles('#local',{name:'bad.png',mimeType:'image/png',buffer:Buffer.from('invalid')})
+  await page.waitForSelector('#status:visible')
+  assert.equal(await page.getAttribute('#thumb','src'),prior)
+  assert.ok(await page.locator('#download').isEnabled())
+  assert.deepEqual(errors,[])
+  console.log(folder,'OK')
+}finally{await browser.close()}

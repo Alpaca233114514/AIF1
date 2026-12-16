@@ -1,6 +1,7 @@
 """Local F1 race direction. Flags report hazards, never drive the cars."""
 from math import cos, floor, sin
 
+from duels import DuelReview
 from race_control import RaceControl, running, EPS, IMPACT_SPEED
 
 
@@ -10,6 +11,7 @@ class SportingControl(RaceControl):
         self.game=game
         self.zones={}
         self.contacts=set()
+        self.duels=DuelReview(self) if game.physics=="grip-17" and penalties else None
         self.reviews=[]
         self.tick_reviews=[]
         self.last_rear_end={}
@@ -41,6 +43,8 @@ class SportingControl(RaceControl):
                    incidents=[dict(z) for z in self.zones.values()],speed_limit=None)
         if self.game.separate_reviews:
             state["reviews"]=[dict(event) for event in self.tick_reviews]
+        if self.duels:
+            state["give_back"]=self.duels.orders()
         return state
 
     def warn(self,i,c,reason):
@@ -56,6 +60,8 @@ class SportingControl(RaceControl):
         self.previous=previous
         self.active=active
         self.touching=set()
+        if self.duels:
+            self.duels.begin(previous)
         self.candidates=[]
         self.new={}
         self.tick_reviews=[]
@@ -79,6 +85,9 @@ class SportingControl(RaceControl):
                 if j is None:
                     self.record(i,s,reason,"no_action")
                 else:
+                    if self.duels and self.duels.open(i,j,reason):
+                        self.touching.add(pair)
+                        return
                     fault=reason=="rear_end"
                     suspected=False
                     if fault:
@@ -263,6 +272,8 @@ class SportingControl(RaceControl):
                     self.new.pop(i,None)
                     self.zones.pop(i,None)
                 self.slow[i]=0
+        if self.duels:
+            self.duels.review(traces)
         self.contacts=self.touching
         if g.separate_reviews:
             self.zones=self.new

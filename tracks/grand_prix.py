@@ -10,7 +10,7 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-7"
+VERSION = "constructor-gp-9"
 LADDER_LAPS = 12
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -44,6 +44,10 @@ class GrandPrix(Game):
             self.rules = "constructor-gp-5"
         elif self.physics=="grip-14" and self.rules==VERSION:
             self.rules = "constructor-gp-6"
+        elif self.physics=="grip-15" and self.rules==VERSION:
+            self.rules = "constructor-gp-7"
+        elif self.physics=="grip-16" and self.rules==VERSION:
+            self.rules = "constructor-gp-8"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else

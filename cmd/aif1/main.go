@@ -27,7 +27,7 @@ aif1 ladder run | watch [--count N]
 aif1 ladder cup --name NAME [--count N] [--sealed]
   天梯命令支持 --db FILE。history / audit 可用 --name 查赛季。watch 每分钟调度。
 aif1 edit | preview | test | search | build | tune | advance [options]
-  --team NAME             车队账本，默认 AIF1
+  --team NAME             车队名称，省略时使用本地默认账本
   --in FILE|-             读设计 JSON，默认已登记赛车或 Astra
   --preset astra|swift|apex
   --set PART.KEY=NUMBER   修改参数，可重复。车名用 --set car_name=NAME
@@ -82,7 +82,7 @@ func rootDir() (string, error) {
 			return dir, nil
 		}
 	}
-	return "", errors.New("请在 AIF1 根目录运行，或将 aif1 与 tracks 放在同一目录")
+	return "", errors.New("请在项目根目录运行，或将 aif1 与 tracks 放在同一目录")
 }
 
 func readDesign(input string) (obj, error) {

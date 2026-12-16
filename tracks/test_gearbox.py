@@ -37,6 +37,34 @@ class TransmissionTests(unittest.TestCase):
         self.assertLess(shifting["v"],engaged["v"])
         self.assertGreater(shifting["energy_kj"],engaged["energy_kj"])
 
+    def test_sync_under_power_and_braking(self):
+        for gear,speed,direction in [(1,30.,-1),(2,21.,1)]:
+            car = Game(1,0).cars[0]
+            car.update(v=speed,gear=gear)
+            gearbox.publish(car)
+            rpm,drive = [car["rpm"]],[]
+            for _ in range(7):
+                drive.append(gearbox.advance(car,speed,25,braking=direction>0)[1])
+                gearbox.publish(car)
+                rpm.append(car["rpm"])
+            self.assertEqual(car["gear"],gear-direction)
+            self.assertTrue(all((b-a)*direction>0 for a,b in zip(rpm,rpm[1:])))
+            self.assertEqual(car["shift_ms"],0)
+            self.assertLess(min(drive),.25)
+            self.assertGreater(min(drive[0],drive[-1]),.85)
+        car = Game(1,0).cars[0]
+        gearbox.advance(car,30.,25,braking=True)
+        self.assertEqual(car["gear"],1)
+
+    def test_braking_keeps_gear_until_lower_rev_band(self):
+        car = Game(1,0).cars[0]
+        car.update(gear=4,v=38.)
+        gearbox.advance(car,38.,25,braking=True)
+        self.assertEqual(car["gear"],4)
+        gearbox.advance(car,36.,25,braking=True)
+        self.assertEqual(car["gear"],3)
+        self.assertEqual(car["shift_ms"],150)
+
     def test_rolling_start(self):
         game = Game(1,0)
         game.cars[0]["v"] = 70.
@@ -50,6 +78,8 @@ class TransmissionTests(unittest.TestCase):
         self.assertNotIn("gear",old.frame()["cars"][0])
         self.assertTrue(old.current_pits)
         race = GrandPrix(1,0)
-        self.assertEqual(race.rules,"spec-gp-7")
+        self.assertEqual(GrandPrix(1,0,physics="grip-15").rules,"spec-gp-7")
+        self.assertEqual(GrandPrix(1,0,physics="grip-16").rules,"spec-gp-8")
+        self.assertEqual(race.rules,"spec-gp-9")
         self.assertTrue(race.current_pits)
         self.assertEqual(race.observe(0)["car"]["gear"],1)

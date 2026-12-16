@@ -103,7 +103,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             deployment = min(motor,motor_limit(budget) if updated else budget)
         engine_kw = base_kw
         if "gear" in c:
-            power,coupling = gearbox.advance(c,v,round(h*1000))
+            power,coupling = gearbox.advance(c,v,round(h*1000),pedal<0 if pedal is not None else requested+resist<0)
             engine_kw *= power*coupling
             deployment *= coupling
             if coupling < 1:

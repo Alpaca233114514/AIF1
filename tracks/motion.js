@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -131,7 +131,7 @@ export function powerStatus(c){
   const percent=c.energy_kj>=800?100:clamp(Math.round(c.energy_kj/8),0,99)
   const mode=c.overtake?'超车释放':c.regen_kw>2?'制动回收':c.attack_ticks&&percent?'超车就绪':
              c.deployment_kw>1?'电力增压':c.straight?'直道减阻':'常规'
-  const color=c.overtake?'#ffb651':c.regen_kw>2?'#64dafa':'var(--accent)'
+  const color=c.overtake?'#ffce69':c.regen_kw>2?'#6ff5ff':c.deployment_kw>1?'#ffce69':'#b6e6ff'
   return {percent,color,text:(c.straight&&mode!=='直道减阻'?'减阻 · ':'')+mode}
 }
 
@@ -142,7 +142,7 @@ const causes={
   traffic:'前车限位',impact:'追尾停车',lateral:'并排限位',finish:'已冲线',black:'黑旗'
 }
 
-const rulings={rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
+const rulings={collision_loss:'碰撞致损',repeat_contact:'重复撞击',no_return:'未按时还位',rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
 
@@ -202,10 +202,20 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
     }
     else if(car.limits_count===3&&old.limits_count<3)alerts.push(name(i)+'　黑白旗 · 赛道界限')
   })
-  for(const f of recent){
-    for(const r of f.control?.reviews||[]){
+  for(const order of control.give_back||[]){
+    alerts.unshift(name(order.seat)+' → '+name(order.other)+'　责令还位 · '+(order.ticks_left/10).toFixed(1)+' s')
+  }
+  const resolved=new Set()
+  for(const f of [...recent].reverse()){
+    for(const r of [...(f.control?.reviews||[])].reverse()){
+      const key=r.seat+'-'+r.other
+      if(r.decision==='investigation'&&resolved.has(key))continue
+      resolved.add(key)
       if(r.seat!==focus && r.other!==focus)continue
-      if(r.decision==='racing_incident')alerts.push(name(r.seat)+' / '+name(r.other)+'　比赛接触 · 不处罚')
+      if(r.decision==='investigation')alerts.push(name(r.seat)+' / '+name(r.other)+'　碰撞调查中')
+      else if(r.decision==='returned')alerts.push(name(r.seat)+'　已还位给 '+name(r.other))
+      else if(r.decision==='cancelled')alerts.push(name(r.seat)+'　还位指令解除')
+      else if(r.decision==='racing_incident')alerts.push(name(r.seat)+' / '+name(r.other)+'　比赛接触 · 不处罚')
       else if(r.decision==='no_action')alerts.push(name(r.seat)+'　碰撞护栏 · 不处罚')
       else if(r.decision==='obstruction')alerts.push(name(r.seat)+(r.reason==='sideways'?'　横车占道':'　停车占道'))
       else if(r.intent==='suspected')alerts.push('疑似主动撞击')
@@ -254,9 +264,15 @@ export function showTelemetry(frame,seat){
   set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
+export function carIndex(name,seat,owner){
+  if(owner&&name===owner)return 3
+  const i=['Attack','Pace','Cruise'].indexOf(name)
+  return i<0?seat%3:i
+}
+
 export function defaultDriver(replay,search=globalThis.location?.search){
   if(replay.humans||replay.human_seats)return 0
-  const requested=new URLSearchParams(search).get('driver')
+  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver
   if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector

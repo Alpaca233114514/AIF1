@@ -34,8 +34,10 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-15"
-PIT_VERSIONS = ("grip-14",PHYSICS)
+PHYSICS = "grip-17"
+SYNC_VERSIONS = ("grip-16",PHYSICS)
+GEAR_VERSIONS = ("grip-15",*SYNC_VERSIONS)
+PIT_VERSIONS = ("grip-14",*GEAR_VERSIONS)
 AERO_VERSIONS = ("grip-13",*PIT_VERSIONS)
 GUIDED_VERSIONS = ("grip-11","grip-12",*AERO_VERSIONS)
 PROGRESSIVE_VERSIONS = ("grip-10",*GUIDED_VERSIONS)
@@ -146,8 +148,10 @@ class Game:
         self.current_physics = self.physics in ("grip-9",*PROGRESSIVE_VERSIONS)
         self.progressive_grip = self.physics in PROGRESSIVE_VERSIONS
         self.guided_exit = self.physics in GUIDED_VERSIONS
-        if self.physics == PHYSICS:
+        if self.physics in GEAR_VERSIONS:
             for car in self.cars:
+                if self.physics in SYNC_VERSIONS:
+                    car["shift_from_rpm"] = 0
                 gearbox.publish(car)
         self.finish_records = {}
         self.engine = PhysicsEngine(self) if self.physics in ("grip-8","grip-9",*PROGRESSIVE_VERSIONS) else None
@@ -155,7 +159,7 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(physics=self.physics) if self.recovery else {}),
-                    **(dict(stewarding="contact-1") if self.sporting and self.control
+                    **(dict(stewarding="contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
@@ -314,7 +318,7 @@ class Game:
             self.engine.step(orders, previous, active, traces, DT)
         else:
             legacy_physics.step(self, orders, previous, active, traces, yellow, DT, MARGIN)
-        if self.physics == PHYSICS:
+        if self.physics in GEAR_VERSIONS:
             for car,trace in zip(self.cars,traces):
                 gearbox.publish(car)
                 trace.update(gear=car["gear"],rpm=car["rpm"],shift_ms=car["shift_ms"])

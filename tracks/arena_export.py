@@ -13,8 +13,9 @@ CAR = ("team version car grid place status qualifying finish adjusted_time penal
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
-        "vsc_delta energy_kj deployment_kw regen_kw overtake aero_front aero_rear gear rpm shift_ms").split()
-RULINGS = dict(pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
+        "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
+RULINGS = dict(no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
+               pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
 
@@ -78,7 +79,7 @@ def project(replay, track, names, layouts):
         geometry = read(ROOT / (track + ".json"))
         samples = geometry["samples"]
         points = [samples[i * len(samples) // 360] for i in range(360)]
-        layouts[track] = dict(id=track, length=geometry["length"], guide=racing_line(track),
+        layouts[track] = dict(id=track, length=geometry["length"], sectors=geometry["sectors"], guide=racing_line(track),
                               path=[[round(p[1], 1), round(p[3], 1)] for p in points])
     # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
     frames = []
@@ -96,7 +97,10 @@ def project(replay, track, names, layouts):
     has_trace = any(frame.get("telemetry") for frame in replay["frames"])
     previous = None
     leader = None
+    returns = {}
     for frame in replay["frames"]:
+        if frame.get("control",{}).get("give_back"):
+            returns[len(frames)] = frame["control"]["give_back"]
         t = round(frame["turn"] * header["dt"], 3)
         cars = frame["cars"]
         flag = frame.get("control", {}).get("flag", "GREEN")
@@ -138,6 +142,8 @@ def project(replay, track, names, layouts):
             who += " / " + names[r["other"]]
         verdict = {"wall":"碰撞护栏 · 不处罚", "stopped":"停车占道", "sideways":"横车占道"}.get(
             r["reason"], "比赛接触 · 不处罚")
+        verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
+                   "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
                             seat=seat, kind="review"))
     for event in stats.get("pit_events",[]):
@@ -169,11 +175,13 @@ def project(replay, track, names, layouts):
                   track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
                   timings=timings, seed=result.get("seed"), flags=flags, laps=header.get("laps", 1),
                   rules=header.get("rules"), score=result.get("score"))
+    if returns:
+        output["giveBack"]=returns
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 15)}:
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 18)}:
         from constructor import FIELDS
         output["designs"] = [
             dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})
@@ -221,7 +229,7 @@ def preview(data, art=None):
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     return """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIF1 · 赛事与排位</title>
+<title>AIF1 · 赛事与排位</title><link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light dark}
 :root[data-theme=dark]{color-scheme:dark}
@@ -263,7 +271,7 @@ def write_frontend(folder, art=None):
     build(folder / "aif1-3d", art)
     (folder / "aif1-arena.js").write_bytes((ROOT / "aif1-arena.js").read_bytes())
     (folder / "index.html").write_text("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>AIF1 · 赛事与排位</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>AIF1 · 赛事与排位</title><link rel="icon" href="data:,">
 <style>:root{color-scheme:light dark}body{margin:0;background:light-dark(#faf8f3,#171613)}</style>
 <body><script src="./aif1-arena.js" data-view="rank" data-shell="meow" data-router="aif1"
  data-src="./season.json"></script></body></html>""", "utf8")

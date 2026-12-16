@@ -1,4 +1,4 @@
-# AIF1 涂装车库
+# Formula Meow（FM） 涂装车库
 
 ## 车体和涂装
 
@@ -7,6 +7,32 @@
 [配色和编号](../liveries.js) 与 [贴图布局](../paint.js) 分开维护。原三款沿用 [原配色](../legacy.js) 和 03、04、06 号。06 是白龙 Astra，16 是绿白 Astra。03 Claude 和 13 Fable 各用各的图。88 军需官用 `quartermaster-race`，旧稿留作扩展壁纸。编号供本地车库识别。
 
 本地启动用 `npm start`，无角色图的源码环境仍能显示号码与条纹。离线成品用 `node pack-show.mjs AIF1-Garage-25.html` 构建，需要全部 25 张 `assets/<key>.png`。每个输出只写新文件。使用 `node test.mjs` 和 `node test-show.mjs AIF1-Garage-25.html` 检查在线服务和离线车库。已安装的依赖和本机 Chrome 即可。
+
+## adachi 00 秋日车库
+
+在仓库根目录安装依赖后运行下面的命令。用 Chrome 或 Edge 打开生成的 HTML，可拖动旋转、滚轮缩放，或用六个机位检查车身、侧箱、车鼻和尾翼。车库离线运行，无需准备官方车队的 25 张原画。
+
+```sh
+npm ci --ignore-scripts
+node pack-show.mjs adachi.html --autumn
+```
+
+打包时若有本地 `assets/quartermaster-race.png`，默认在两侧显示军需官。显式指定的 PNG 优先，横图居中、竖图沿用原构图。缺图时保留深蓝底、枫叶、银杏、车号 00 和小写 adachi 字标。此时点「选择原画」载入本地 PNG，点「换图」重新选择。侧箱按 750 × 1334 竖图的上半部构图，等比缩放。同一张图在两侧共用，左右字标各自正读。「导出车衣 WebP」生成 1420 × 710 的 `adachi.webp`，放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣) 即可用于侧视图和 3D 回放。
+
+也可以在打包时内嵌《安达与岛村》秋日双人插画（图上署名 ©Moke Yuzuhara/Hitoma Iruma 2020）。原画、含图的 GLB、WebP 和离线 HTML 留在本机。下例的 `--race` 可选，打开本地文件时会在车库右上角链接到同目录的 `adachi-race.html`，通过 HTTP 打开时链接到相对路径 `./race`。
+
+```sh
+node pack-show.mjs adachi-preview.html --autumn liveries/cover.png --race
+```
+
+在车库中点「下载 GLB」，把导出的 `00-adachi-autumn.glb` 放到 `liveries/`。下例假设 `tmp/grid/回放/` 中有相应赛道的 `.json.gz` 回放。用实际参赛车手名替换 `--livery` 后的 `adachi`，只有名字完全匹配的车手使用这台车，换发车位也会保留车衣。打开回放可加 `?driver=adachi&view=orbit&angle=side` 查看侧面。
+
+```sh
+npm run build:cars
+node tracks/pack.mjs tmp/grid adachi-race.html --livery adachi liveries/00-adachi-autumn.glb
+node circuit-hd/pack.mjs tmp/grid adachi-hd.html --fuhd --livery adachi liveries/00-adachi-autumn.glb
+node itasha/test.mjs
+```
 
 ## 角色来源
 
@@ -23,7 +49,7 @@
 
 ## 本轮内置 ImageGen 提示词记录
 
-原三款的历史提示词见 [PROMPTS.md](../PROMPTS.md)。首版复用了十四张横图，随后单独重画了 16 号绿白 Astra。下列为本轮补画内容。横图先使用共用段，后追加各自的角色段。军需官正式稿从原立绘重做，再以新全身像引导头像和横图，使用各自完整提示词。
+原三款的历史提示词见 [PROMPTS.md](../PROMPTS.md)。首版复用了十四张横图，随后单独重画了 16 号绿白 Astra。下列补画提示词中的赛事字样已统一为 FM，原图未改。横图先使用共用段，后追加各自的角色段。军需官正式稿从原立绘重做，再以新全身像引导头像和横图，使用各自完整提示词。
 
 ### 横图共用段
 
@@ -84,11 +110,11 @@ Qwen little sister. Chibi girl with round violet eyes, a playful smile, periwink
 ### quartermaster-race-full
 
 Costume redesign for the character in the supplied ORIGINAL MEOW reference. Draw a new, polished, full-body character sprite in a vertical format with transparent background. She is now a professional FORMULA ONE DRIVER on Grand Prix media day, posing with a gorgeous glossy matching Formula racing helmet tucked under one arm. The identity stays exactly Meow's 军需官: same face, smug toothy little grin with a single fang, both half-lidded vivid green eyes, tilted head, golden blunt bangs and long blonde twin ponytails held with two square-holed round gold Chinese coins. Keep the recognizable peaked cap with square-hole coin badge on her head as the only original costume accessory.
-DRAMATIC COSTUME CHANGE from the neck down: unmistakable modern top-tier Formula One team one-piece racing overalls, predominantly PEARL WHITE, bold asymmetric SCARLET RED shoulder and outer leg panels, deep emerald green sweeping side inserts, black ribbed stretch panels at inner elbows and knees, padded extraction loops on shoulders, tall red overlapping velcro neck tab, very visible broad black velcro racing waist belt, stitched cream quilting, natural garment folds. Real pro racing team graphic design is essential: giant readable italic "AIF1" wordmark across the chest, large black "88" race number on the thigh, multiple small, crisp, colorful fictional motorsports sponsor patches with geometric symbols on BOTH sleeves, breast and collar, little checkered flag patch and gold coin team crest. High contrast white and red gauntlet driving gloves, thin-soled high-top red race boots with ankle straps. Helmet has mirrored black visor, tear-off strip and aerodynamic shell, white, green and red stripes with a gold 88. One arm firmly cradling helmet against her hip, other gloved hand on waist, both feet apart. No jacket, no shoulder chevrons, no military uniform, no skirt or cape, no brown boots, no abacus in hands. Keep the reference's precise detailed 2D anime game illustration style and proportions. ENTIRE cap to soles in frame, visible padding on every side. No surrounding text, floor or scenery, no halo. Real clear alpha background.
+DRAMATIC COSTUME CHANGE from the neck down: unmistakable modern top-tier Formula One team one-piece racing overalls, predominantly PEARL WHITE, bold asymmetric SCARLET RED shoulder and outer leg panels, deep emerald green sweeping side inserts, black ribbed stretch panels at inner elbows and knees, padded extraction loops on shoulders, tall red overlapping velcro neck tab, very visible broad black velcro racing waist belt, stitched cream quilting, natural garment folds. Real pro racing team graphic design is essential: giant readable italic "FM" wordmark across the chest, large black "88" race number on the thigh, multiple small, crisp, colorful fictional motorsports sponsor patches with geometric symbols on BOTH sleeves, breast and collar, little checkered flag patch and gold coin team crest. High contrast white and red gauntlet driving gloves, thin-soled high-top red race boots with ankle straps. Helmet has mirrored black visor, tear-off strip and aerodynamic shell, white, green and red stripes with a gold 88. One arm firmly cradling helmet against her hip, other gloved hand on waist, both feet apart. No jacket, no shoulder chevrons, no military uniform, no skirt or cape, no brown boots, no abacus in hands. Keep the reference's precise detailed 2D anime game illustration style and proportions. ENTIRE cap to soles in frame, visible padding on every side. No surrounding text, floor or scenery, no halo. Real clear alpha background.
 
 ### quartermaster-race-avatar
 
-Reference is a definitive character model sheet: preserve this same mischievous girl, exact Meow 军需官 facial identity, blunt blonde bangs, two long golden twin ponytails and gold square-hole coin ties, peaked olive cap with burgundy band and gold square-hole coin badge, green half-lidded eyes, tiny fang, tilted head and her self-satisfied grin. Keep her very recognizable Formula 1 driver outfit in the image: pearl white racing overalls, vivid red racing collar, red shoulder support loops, red sleeves with sponsor patches, dark emerald side stripes, gold team crest. Draw a new square 1:1 transparent portrait avatar of her head, shoulders and upper chest in the same style. Frame just wide enough to show the entire peaked cap and the racing shoulder patches, and "AIF1" on the scarlet neck tab. Center the face, let the hair flow down. No hands or helmet, no surrounding type, no border, no shadow or glow. Clean transparent background, usable as a game driver icon, remains legible when small.
+Reference is a definitive character model sheet: preserve this same mischievous girl, exact Meow 军需官 facial identity, blunt blonde bangs, two long golden twin ponytails and gold square-hole coin ties, peaked olive cap with burgundy band and gold square-hole coin badge, green half-lidded eyes, tiny fang, tilted head and her self-satisfied grin. Keep her very recognizable Formula 1 driver outfit in the image: pearl white racing overalls, vivid red racing collar, red shoulder support loops, red sleeves with sponsor patches, dark emerald side stripes, gold team crest. Draw a new square 1:1 transparent portrait avatar of her head, shoulders and upper chest in the same style. Frame just wide enough to show the entire peaked cap and the racing shoulder patches, and "FM" on the scarlet neck tab. Center the face, let the hair flow down. No hands or helmet, no surrounding type, no border, no shadow or glow. Clean transparent background, usable as a game driver icon, remains legible when small.
 
 ### quartermaster-race
 

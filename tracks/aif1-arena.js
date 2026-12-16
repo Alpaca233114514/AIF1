@@ -265,6 +265,23 @@
       .rk-badge.mine,.rk-me .rk-av,tr.mine .rk-av{background:var(--you);color:var(--accent)}
       .rk-bot-head .rk-av{width:72px;height:72px;font-size:28px}
       .rk-board-top{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px 24px;padding:16px 0}
+      .rk-board-top .rk-latest{position:relative;display:flex;align-items:center;justify-content:space-between;
+        gap:18px;padding:12px 18px;overflow:hidden;min-width:0;max-width:100%;border-radius:var(--radius);
+        background:linear-gradient(110deg,#302e28,#22211d);border:1px solid #ffffff1f;color:white;text-align:left}
+      .rk-latest svg{width:104px;height:66px;flex:0 1 auto;min-width:0}
+      .rk-latest .rk-ribbon{stroke-width:3%}
+      .rk-latest span{max-width:20em}
+      .rk-latest small{display:block;font:700 13px/1.6 var(--mono);color:#ffad79;margin-bottom:4px}
+      .rk-latest strong{font:700 16px/1.4 var(--mw-font,system-ui,sans-serif)}
+      .rk-latest b{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;font-size:13px;
+        color:#fff;background:var(--mw-accent-bg,#c4532a)}
+      .rk-latest:hover{box-shadow:0 0 0 2px var(--mw-brand,#df6636)}
+      @container (max-width:800px){
+        .rk-board-top{grid-template-columns:minmax(0,1fr)}
+        .rk-board-top .rk-latest{padding:9px 12px;justify-content:flex-start;gap:12px}
+        .rk-latest b{margin-left:auto;width:28px;height:28px}.rk-latest svg{width:76px;height:50px}
+        .rk-latest strong{font-size:14px}.rk-latest small{margin:0}
+      }
       .rk-board-top h1{font-size:clamp(27px,3.2cqw,38px);line-height:1.15;margin:6px 0 8px;letter-spacing:-.01em;font-weight:800}
       .rk-lead{max-width:62ch;color:var(--secondary)}
       .rk-cap{font-size:13px;padding:6px 12px;border:1px solid var(--line);background:var(--paper);border-radius:99px;color:var(--secondary)}
@@ -365,7 +382,32 @@
       .rk-stepst :is(td,th){padding:6px 5px;min-width:0!important;text-align:right!important;white-space:nowrap;font-size:12px!important}
       .rk-stepst :is(td,th):first-child{text-align:left!important;max-width:102px;overflow:hidden;text-overflow:ellipsis}
       .rk-stage{aspect-ratio:16/9;position:relative;isolation:isolate;overflow:hidden;border-radius:14px;
-        background:radial-gradient(ellipse at 50% 20%,#283846,#141b23 78%);color:white}
+        background:var(--soft);color:white}
+      .rk-stage[data-mode="2d"]{
+        --grid:color-mix(in srgb,var(--ink) 6%,transparent);border:1px solid var(--line);
+        background:linear-gradient(var(--grid) 1px,transparent 1px) center/36px 36px,
+          linear-gradient(90deg,var(--grid) 1px,transparent 1px) center/36px 36px,
+          radial-gradient(ellipse,var(--paper),var(--soft))}
+      .rk-stage[data-mode="2d"] :is(.rk-stage-tag,time){text-shadow:none;color:var(--ink)}
+      .rk-stage[data-mode="2d"] .rk-stage-tag:before{content:"";display:inline-block;vertical-align:-1px;
+        width:16px;height:12px;margin-right:6px;background:repeating-conic-gradient(var(--accent) 0 25%,transparent 0 50%) 0 0/8px 8px}
+      .rk-ribbon{filter:drop-shadow(0 3px 3px #44321524)}
+      .rk-stage>svg>g:not(.followed)>.rk-heading{display:none}
+      .rk-stage>svg>.followed circle{paint-order:stroke;stroke:white;stroke-width:5px;vector-effect:non-scaling-stroke}
+      .rk-stage>svg>.followed{filter:drop-shadow(0 1px 2px #201907a8)}
+      .rk-sectors{position:absolute;bottom:16px;right:16px;display:flex;gap:5px;pointer-events:none;color:var(--ink);font:700 12px var(--mono)}
+      .rk-sectors span{padding:5px 6px 0;border-top:4px solid}
+      .rk-stage[data-mode="3d"] .rk-sectors,.rk-stage[data-mode="3d"] g[aria-label="示范赛车线"]{display:none}
+      .rk-stage[data-mode="3d"] .rk-ribbon>*{stroke:white}
+      .rk-stage[data-mode="3d"]>svg>g:not(.rk-ribbon)>g{transform:scale(1.65)}
+      .rk-stage[data-mode="3d"]>svg>g>.rk-heading{scale:1.65}
+      .rk-stage[data-mode="3d"]>svg>.followed circle{stroke-width:2px}
+      .rk-follow-tag{position:absolute;pointer-events:none;transform:translate(-50%,-100%);background:#22211ded;white-space:nowrap;
+        font:700 12px var(--mw-font,system-ui,sans-serif);padding:4px 8px;border-radius:5px;border-left:4px solid var(--car-color);color:white}
+      .rk-follow-tag:after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-top-color:var(--car-color)}
+      .rk-webgl:is([data-camera="orbit"],[data-camera="free"]) canvas{cursor:grab}
+      .rk-webgl:is([data-camera="orbit"],[data-camera="free"]) canvas:active{cursor:grabbing}
+      @container (max-width:620px){.rk-sectors{display:none}.rk-follow-tag{font-size:10px;padding:2px 5px}}
       .rk-stage>svg{display:block;width:100%;height:100%;position:absolute;inset:0;padding:32px 20px 18px}
       .rk-stage-tag,.rk-stage time{position:absolute;top:12px;left:15px;color:#f7e9d9;font:600 13px var(--mono)}
       .rk-stage time{left:auto;right:15px;color:#fff}
@@ -373,17 +415,26 @@
       .stage .controls{padding:8px 2px;gap:6px;flex-wrap:nowrap}
       .stage .controls button,.stage .controls a{padding:0 8px;border-radius:8px;min-width:32px;min-height:32px;
         color:var(--ink);background:var(--paper);font-size:13px;line-height:1;border:1px solid var(--line)}
+      .stage .rk-transport>button:first-child{background:var(--mw-accent-bg,light-dark(#bd4b22,#ec8a5e));
+        color:var(--mw-on-accent,light-dark(#fff,#24170e));border-color:transparent}
       .stage .controls .rk-seg{padding:0;flex:none;gap:0;overflow:hidden;border-radius:9px;border:1px solid var(--line)}
       .stage .controls .rk-seg button{border:0;border-radius:0;min-height:30px;font-weight:600}
       .stage .controls button[aria-pressed=true]{background:var(--you);color:var(--accent)}
       .rk-tl{position:relative;flex:1;min-width:64px;display:flex}
-      .rk-tl input[type=range]{width:100%;min-width:0;height:32px;margin:0;cursor:pointer;accent-color:var(--accent)}
+      .rk-tl input[type=range]{width:100%;min-width:0;height:32px;margin:0;cursor:pointer;
+        appearance:none;background:transparent;accent-color:var(--accent)}
+      .rk-tl input::-webkit-slider-runnable-track{height:5px;border-radius:5px;
+        background:linear-gradient(90deg,var(--accent) var(--progress),var(--line) var(--progress))}
+      .rk-tl input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;
+        border:2px solid var(--paper);background:var(--accent);box-shadow:0 1px 4px #0004;margin-top:-4.5px}
+      .rk-tl input::-moz-range-track{background:var(--line);height:5px}
+      .rk-tl input::-moz-range-progress{background:var(--accent);height:5px}
       .rk-tl i{position:absolute;bottom:0;width:2px;height:6px;background:var(--accent);pointer-events:none}
       .rk-tlab{font:12px var(--mono);min-width:62px;text-align:center}
       .stage .legend{gap:4px 8px;margin:4px 0 14px}
-      .stage .legend button{color:var(--ink);background:var(--paper);border:1px solid var(--line);font-size:12px}
-      .stage .legend button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
-      .stage .legend b{background:#1b212b;border-radius:4px;padding:1px 5px}
+      .stage .legend button{color:var(--ink);background:var(--paper);border:1px solid var(--line);font:600 13px var(--mw-font,system-ui,sans-serif);padding:4px 10px 4px 5px}
+      .stage .legend button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--you)}
+      .stage .legend b{background:#1b212b;border-radius:5px;padding:2px 6px}
       .match-results{margin-top:18px}
       .match-results h2{font-size:18px}
       #rank .match-results :is(th,td){padding:10px;font-size:13px}
@@ -461,13 +512,34 @@
       }
       .rk-webgl,.rk-webgl canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
       .rk-webgl canvas{touch-action:none}
+      .rk-webgl .fm-gauge{display:none;position:absolute;right:16px;bottom:55px;--dial:clamp(150px,min(20cqw,29vh),280px)}
+      @media(min-height:570px){
+        @container (min-width:720px){
+          .rk-webgl:is([data-camera="chase"],[data-camera="orbit"]) .fm-gauge{display:block}
+          .rk-stage[data-mode="3d"]:has(.rk-webgl:is([data-camera="chase"],[data-camera="orbit"]) .fm-gauge)
+            .rk-dash :is(.rk-kmh,.rk-kmh+span,.rk-charge){display:none}
+          .rk-stage[data-mode="3d"]:has(.rk-webgl:is([data-camera="chase"],[data-camera="orbit"]) .fm-gauge)
+            .rk-pos{border:none;padding:0}
+        }
+      }
       .rk-stage[data-mode="3d"]>svg{inset:48px 12px auto auto;width:19%;height:24%;padding:4px;pointer-events:none;
-        background:#111a;border-radius:10px}
-      .rk-dash,.rk-flag{position:absolute;display:flex;align-items:baseline;gap:6px;background:#151a20e8;
+        background:#22211d99;border-radius:10px}
+      .rk-dash,.rk-flag{position:absolute;display:flex;align-items:baseline;gap:6px;background:#22211de8;
         color:white;padding:5px 10px;border-radius:8px;pointer-events:none;font:600 12px var(--mono)}
-      .rk-dash{left:12px;bottom:53px}
+      .rk-dash{left:12px;bottom:53px;align-items:center;white-space:nowrap}
+      .rk-charge{display:flex;align-items:center;gap:7px;padding-left:10px;margin-left:3px;border-left:1px solid #ffffff40;line-height:1.3}
+      .rk-charge i{width:32px;aspect-ratio:1;border-radius:50%;
+        background:conic-gradient(var(--tone) var(--level),#ffffff38 0);
+        mask:radial-gradient(circle,transparent 48%,black 51%),repeating-conic-gradient(black 0deg 15deg,transparent 15deg 18deg);
+        mask-composite:intersect}
+      .rk-charge strong{display:block;color:var(--tone);font:800 13px Arial}
+      .rk-charge span{font:600 11px var(--mw-font,system-ui,sans-serif)}
+      @container(max-width:620px){
+        .rk-charge{padding-left:6px;gap:4px;margin-left:1px}
+        .rk-charge i{width:18px}.rk-charge strong{font-size:11px}.rk-charge span{display:none}
+      }
       .rk-stage[data-mode="2d"] .rk-dash{bottom:12px}
-      .rk-kmh{font:800 25px/1.12 var(--mono);min-width:3ch;text-align:right}
+      .rk-kmh{font:italic 900 28px/1.12 Arial;min-width:3ch;letter-spacing:-.04em;text-align:right}
       .rk-pos{color:#ffac74;padding-left:7px;border-left:1px solid #ffffff40}
       .rk-flag{top:12px;left:50%;transform:translateX(-50%);color:#ffdf72}
       .rk-flag[data-state=green]{color:#85e5ac}.rk-flag[data-state=penalty]{color:#ffad93}.rk-flag[data-state=blue]{color:#85ceff}
@@ -514,14 +586,14 @@
         .arena-theater .rk-stage{min-height:180px}
       }
       .rk-stage .rk-stage-tag,.rk-stage time{pointer-events:none;text-shadow:0 1px 3px #0009}
-      .rk-stage[data-mode="3d"] :is(.rk-stage-tag,time){background:#121921c9;border-radius:6px;padding:5px 8px;text-shadow:none}
+      .rk-stage[data-mode="3d"] :is(.rk-stage-tag,time){background:#22211de0;border-radius:6px;padding:5px 8px;text-shadow:none}
       .rk-stage .camera-row{position:absolute;bottom:10px;right:10px;display:flex;gap:3px;padding:3px;border-radius:9px;
-        background:#101621cf;backdrop-filter:blur(8px)}
+        background:#22211de0;backdrop-filter:blur(8px)}
       .rk-stage .camera-row button{font:600 12px var(--mw-font,system-ui,sans-serif);min-height:28px;padding:4px 9px;color:#fff;background:none;border:0;border-radius:6px}
-      .rk-stage .camera-row button[aria-pressed=true]{background:#fff;color:#1d2024}
+      .rk-stage .camera-row button[aria-pressed=true]{background:var(--mw-accent-bg,light-dark(#bd4b22,#ec8a5e));color:var(--mw-on-accent,light-dark(#fff,#24170e))}
       .rk-stage .load3d{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;
         background:#111b;color:#fff;padding:7px 12px;font-size:13px;border-radius:9px;pointer-events:none}
-      .rk-stage .focus3d{position:absolute;bottom:12px;left:12px;background:#151a20dc;padding:7px 10px;
+      .rk-stage .focus3d{position:absolute;bottom:12px;left:12px;background:#22211de0;padding:7px 10px;
         border-radius:7px;border-left:3px solid;max-width:calc(100% - 185px);white-space:nowrap;
         text-overflow:ellipsis;overflow:hidden;font:600 13px var(--mono);pointer-events:none}
       .stage .controls .rk-vmode button{min-width:36px}
@@ -545,7 +617,7 @@
         .stage .controls.rk-transport .rk-seg button{min-width:24px;padding:0 5px;font-size:12px}
         .stage .controls.rk-transport .rk-tl{flex-basis:calc(100% - 200px)}
         .rk-theater span{display:none}
-        .rk-stage .focus3d{bottom:7px;left:7px;font-size:11px;padding:5px;max-width:calc(100% - 149px)}
+        .rk-stage .focus3d{bottom:7px;left:7px;font-size:11px;padding:5px;max-width:calc(100% - 185px)}
         .rk-stage .camera-row{right:6px;bottom:6px}
         .rk-stage .camera-row button{font-size:11px;min-height:23px;padding:3px 6px}
       }
@@ -1399,6 +1471,58 @@
     parent.append(details)
   }
 
+  // The board thumbnail and the player use the same circuit and sector boundaries.
+  function circuitMap(layout) {
+    const {path,length}=layout
+    const svg = (tag, attrs) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg',tag)
+      for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v)
+      return el
+    }
+    const xs = path.map(p => p[0]), ys = path.map(p => p[1])
+    const x = Math.min(...xs), y = Math.min(...ys)
+    const w = Math.max(...xs)-x, h = Math.max(...ys)-y
+    const r = Math.max(w,h)/56
+    const map = svg('svg',{viewBox:[x-3*r,y-3*r,w+6*r,h+6*r].join(' '),role:'img','aria-label':'正赛轨迹回放'})
+    const ribbon=svg('g',{fill:'none','stroke-linejoin':'round','stroke-width':1.32*r,class:'rk-ribbon'})
+    const sectorKey=node('div',null,'rk-sectors')
+    const sectorColors=['#e05430','#3174c4','#e7a022']
+    const sectors=layout.sectors
+    if (sectors?.length===3 && sectors.every(v=>Number.isFinite(v)&&v>0)) {
+      let start=0,distance=0
+      sectors.forEach((len,i)=>{
+        distance+=len
+        const end=i===2?path.length:Math.min(path.length,Math.round(distance*path.length/length))
+        const points=path.slice(start,end)
+        points.push(path[end%path.length])
+        start=end
+        ribbon.append(svg('polyline',{points:points.join(' '),stroke:sectorColors[i]}))
+        const key=node('span','S'+(i+1)+' · '+(len/1000).toFixed(3)+' km')
+        key.style.borderColor=sectorColors[i]
+        sectorKey.append(key)
+      })
+    } else {
+      ribbon.append(svg('polygon',{points:path.join(' '),stroke:'#63758a'}))
+    }
+    map.append(ribbon)
+    return {map,sectorKey,r,svg}
+  }
+
+  function latestReplay(ctx,go) {
+    let latest
+    for(const [id,event] of ctx.races) {
+      const layout=ctx.data.layouts?.[event.track]
+      if(event.playback && layout?.path?.length>2) latest={id,event,layout}
+    }
+    if(!latest)return
+    const {id,event,layout}=latest, {map}=circuitMap(layout)
+    map.setAttribute('aria-hidden','true')
+    const link=go('match',id,'','rk-latest')
+    const title=[trackName(event.track)+'站',event.laps && event.laps+' 圈',event.cars.length+' 车'].filter(Boolean).join(' · ')
+    link.append(map,wrap('span','',node('small','最近回放   #'+id),node('strong',title)),node('b','▶'))
+    return link
+  }
+
   function showBoard(section, ctx, state, go, signal) {
     const {board,teams,races,local,data} = ctx
     const items = [...teams.values()]
@@ -1407,8 +1531,10 @@
     head.className = 'rk-board-top'
     const h1 = head.querySelector('h1')
     h1.className = 'rk-h1'
-    head.replaceChildren(wrap('div','',h1,node('p',data.lead || '编写 AI 车手，和其他车队同场发车。点击车队查看版本、交手记录和每场复盘。','rk-lead')))
-    if (data.status) head.append(node('span',data.status,'rk-cap'))
+    head.replaceChildren(wrap('div','',h1,node('p',data.lead || '选择车队，查看车手版本、交手记录和比赛回放。','rk-lead')))
+    if (data.status) head.firstChild.append(node('span',data.status,'rk-cap'))
+    const last=latestReplay(ctx,go)
+    if(last)head.append(last)
     const mine = myTeam(data,board)
     top.append(meRow(ctx,go,mine))
     if (items.length) top.append(distribution(items,go,mine))
@@ -1852,7 +1978,10 @@
     const pace=node('b',null,'rk-kmh')
     const lap=node('span',null,'rk-lap')
     const pos=node('span',null,'rk-pos')
-    const dashboard=wrap('div','rk-dash',pace,node('span','km/h'),pos,lap)
+    const level=node('strong'),flow=node('span')
+    const charge=wrap('div','rk-charge',node('i'),wrap('div','',level,flow))
+    charge.hidden=true
+    const dashboard=wrap('div','rk-dash',pace,node('span','km/h'),pos,lap,charge)
     surface.append(dashboard,flag)
     const throttle=node('b'),brake=node('b')
     function pedal(name,value) {return wrap('div','rk-pedal',node('span',name),node('i'),value)}
@@ -1900,6 +2029,16 @@
       order.sort((j,k)=>t>=frames.at(-1)[0]&&replay.score ? replay.score[k]-replay.score[j] :
         out(j)-out(k)||finish(j)-finish(k)||frames[at][k+1]-frames[at][j+1])
       const p=order.findIndex(j=>j===i || (t>=frames.at(-1)[0] && replay.score && replay.score[i]===replay.score[j]))
+      const draw=get('deployment_kw'),regen=get('regen_kw'),energy=get('energy_kj')
+      const state=get('overtake')?'超车释放':regen>2?'制动回收':draw>1?'电力增压':get('straight')?'直道减阻':'常规'
+      const pct=energy>=800?100:Math.min(99,Math.max(0,Math.round(energy/8)))
+      charge.hidden=!Number.isFinite(energy)
+      if(!charge.hidden){
+        charge.style.setProperty('--level',pct+'%')
+        charge.style.setProperty('--tone',get('overtake')?'#ffce69':regen>2?'#6ff5ff':draw>1?'#ffce69':'#b6e6ff')
+        level.textContent='ERS '+pct+'%'
+        flow.textContent=state
+      }
       pos.textContent='P'+(p+1)
       lap.textContent=Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈'
       const global=replay.flags?.[at]
@@ -1911,6 +2050,9 @@
       const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
         local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
         ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
+      for(const order of replay.giveBack?.[at]||[]){
+        status.push(names[order.seat]+' → '+names[order.other]+' 还位 '+(order.ticks_left/10).toFixed(1)+' s')
+      }
       for(const ticket of get('pending_penalties')||[]){
         if(ticket.type==='TIME')continue
         const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
@@ -1929,9 +2071,7 @@
         el.textContent=pct
         el.parentNode.style.setProperty('--pct',pct==='—'?'0%':pct)
       }
-      const draw=get('deployment_kw'), regen=get('regen_kw'), energy=get('energy_kj')
-      power.textContent=energy==null?'':'ERS '+Math.round(energy/8)+'% · '+Math.round(energy)+' kJ · '+
-        (get('overtake')?'超车释放':regen>0?'制动回收':draw>0?'增压':get('straight')?'直道减阻':'常规')
+      power.textContent=charge.hidden?'':level.textContent+' · '+Math.round(energy)+' kJ · '+state
       ers.textContent=[Number.isFinite(trace[11])?'电机 '+Math.round(trace[11]):'',
         Number.isFinite(draw)?'放电 '+Math.round(draw):'',Number.isFinite(regen)?'回收 '+Math.round(regen):'']
         .filter(Boolean).map(s=>s+' kW').join(' · ')
@@ -1956,15 +2096,18 @@
 
   function sceneSwitch({surface,controls,viewer,replay,trackId,signal,colors,hud,guide,fleet}) {
     const host = node('div',null,'rk-webgl')
+    host.dataset.camera='chase'
     const driver = node('span',null,'focus3d')
     const status = node('span',null,'load3d')
     status.setAttribute('role','status')
     let camera='chase', focus=0, scene, frame, pending=false, requested='2d'
-    const cameras = segments('3D 镜头',[['chase','跟车'],['orbit','环绕'],['air','航拍']],camera,value=>{
+    const cameras = segments('3D 镜头',[['chase','跟车'],['orbit','环绕'],['free','自由'],['air','航拍']],camera,value=>{
       camera=value
+      host.dataset.camera=value
       draw()
     })
     cameras.className='camera-row'
+    cameras.children[2].title='跟随车手，保持观察方向 · 拖动环绕 · 滚轮缩放 · 双击复位'
     surface.prepend(host)
     surface.append(cameras,driver,status)
     const modes = segments('画面',[['2d','2D'],['3d','3D']],'2d',switchTo)
@@ -2028,7 +2171,7 @@
     return {follow,draw,paint(lo,hi,f,rate){frame={lo,hi,f,rate};draw()},
       due:t=>host.hidden||!scene?.due||scene.due(t),
       resetClock:()=>scene?.resetClock?.(),
-      orbiting:()=>!host.hidden && camera==='orbit'}
+      orbiting:()=>!host.hidden && (camera==='orbit'||camera==='free')}
   }
 
   async function unpackRace(replay,signal) {
@@ -2071,19 +2214,7 @@
     const keys=Object.fromEntries((replay.poseKeys||[]).map((key,i)=>[key,i]))
     const duration = frames.at(-1)[0]
     const box = node('div',null,'stage')
-    const svg = (tag, attrs) => {
-      const el = document.createElementNS('http://www.w3.org/2000/svg',tag)
-      for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v)
-      return el
-    }
-    const xs = path.map(p => p[0]), ys = path.map(p => p[1])
-    const x = Math.min(...xs), y = Math.min(...ys)
-    const w = Math.max(...xs)-x, h = Math.max(...ys)-y
-    const r = Math.max(w,h)/56
-    const map = svg('svg',{viewBox:[x-3*r,y-3*r,w+6*r,h+6*r].join(' '),role:'img','aria-label':'正赛轨迹回放'})
-    for (const [stroke,width] of [['#788390',1.7],['#303d49',1.35]]) {
-      map.append(svg('polygon',{points:path.join(' '),stroke,'stroke-width':width*r,fill:'none','stroke-linejoin':'round'}))
-    }
+    const {map,sectorKey,r,svg}=circuitMap(layout)
     const line=svg('g',{'aria-label':'示范赛车线'})
     const geometry=replay.pitLane?.geometry
     const strokes=['#36ff9b','#ffda36','#ff4335'].map(stroke=>{
@@ -2139,18 +2270,22 @@
       text.textContent = i+1
       const marker=svg('g',{})
       marker.append(svg('circle',{r,fill:color,stroke:'#151a20','stroke-width':r*.12}),text)
-      dot.append(marker)
+      const arrow=svg('path',{class:'rk-heading',d:'M '+1.15*r+' '+(-.57*r)+' L '+2.3*r+' 0 L '+1.15*r+' '+.57*r+' Z',
+        fill:'#fff',stroke:'#25231f','stroke-width':.14*r,'stroke-linejoin':'round'})
+      dot.append(marker,arrow)
+      dot.classList.toggle('followed',i===0)
       map.append(dot)
       const label = button(name,() => {
         const clear = surface.dataset.mode==='2d' && label.getAttribute('aria-pressed') === 'true'
         view.follow(clear ? 0 : i)
         dots.forEach((marker,j) => {
-          marker.setAttribute('opacity',clear || i === j ? 1 : .32)
+          marker.classList.toggle('followed',j===(clear?0:i))
+          marker.setAttribute('opacity',clear || i === j ? 1 : .66)
           legend.children[j].setAttribute('aria-pressed',!clear && i === j)
         })
-        map.append(dot)
+        map.append(dots[clear?0:i])
       })
-      label.setAttribute('aria-pressed','false')
+      label.setAttribute('aria-pressed',String(i===0))
       const number = node('b',i+1)
       number.style.color = color
       label.prepend(number)
@@ -2202,6 +2337,8 @@
     }
     controls.append(play,prev,next,track,step,speed)
     const surface = wrap('div','rk-stage',map,node('span',title,'rk-stage-tag'),time)
+    surface.append(sectorKey)
+    map.append(dots[0])
     const tools=node('div',null,'rk-watch')
     box.append(surface,tools,controls)
     const hud=replayHUD(replay,layout,surface,tools,box,jump)
@@ -2266,6 +2403,7 @@
       now = t
       step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
       slider.value = t
+      slider.style.setProperty('--progress',(duration?t/duration*100:0)+'%')
       time.textContent = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
       let lo = 0, hi = frames.length-1
       while (hi-lo > 1) {
@@ -2289,6 +2427,7 @@
         const left=replay.poses?.[lo]?.[i]?.[lateral]??0
         const nextLeft=replay.poses?.[hi]?.[i]?.[lateral]??left
         const dx=to[0]-from[0],dz=to[1]-from[1]
+        if(dot.classList.contains('followed'))dot.lastChild.setAttribute('transform','rotate('+Math.atan2(dz,dx)*180/Math.PI+')')
         const scale=(left+(nextLeft-left)*f)/(Math.hypot(dx,dz)||1)
         dot.setAttribute('transform','translate('+(at(0)+dz*scale)+' '+(at(1)-dx*scale)+')')
       })

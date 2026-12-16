@@ -1,8 +1,28 @@
-import {chaseView,pose as trackPose} from './camera.js'
-import {showGuide} from './motion.js'
+import {displayDrive} from './instruments.js'
+import {chaseView,followRig,orbitNear,pose as trackPose} from './camera.js'
+import {showGuide,sportingFlags} from './motion.js'
 import {Color,Group,Vector3 as V} from 'three'
 import assert from 'node:assert/strict'
 
+assert.deepEqual(displayDrive(0),{gear:1,level:0})
+assert.equal(displayDrive(351).gear,8)
+assert.ok(displayDrive(105).level<displayDrive(104).level)
+assert.equal(displayDrive(500).level,10)
+const high={gear:1,rpm:12000},low={gear:2,rpm:7900}
+assert.deepEqual(displayDrive(100,low),{gear:2,level:4.6})
+assert.equal(displayDrive(0,{gear:1,rpm:3800}).level,0)
+for(const [from,to] of [[high,low],[low,high]]){
+  const mid=displayDrive(105,from,to,.5)
+  assert.equal(mid.gear,from.gear)
+  assert.ok(Math.abs(mid.level-6.9)<1e-8)
+  assert.deepEqual(displayDrive(105,from,to,1),displayDrive(105,to))
+}
+assert.ok(displayDrive(105,{v:28},{v:30},.5).level<displayDrive(100).level)
+assert.deepEqual(displayDrive(100,{gear:1}),displayDrive(100))
+for(const distance of [4,5,12,60]){
+  const near=orbitNear(new V(distance,0,0))
+  assert.ok(near>0 && near<=2.5 && distance-near>=3.25)
+}
 const straight=(_,s)=>({p:new V(0,0,s),forward:new V(0,0,1),left:new V(1,0,0)})
 const turn=(_,s)=>({p:new V(18*Math.sin(s/18),0,18*Math.cos(s/18)),forward:new V(Math.cos(s/18),0,-Math.sin(s/18))})
 const offset=new V(4,2,-8)
@@ -23,6 +43,15 @@ for(const pose of [straight,turn]){
     assert.deepEqual(point.p,pose(null,s).p)
     assert.deepEqual(offset,new V(4,2,-8))
   }
+}
+// The view offset must survive a corner, a seek and a jump to a different car.
+const cam={position:offset.clone()},goal=new V(),lead=new V()
+for(const [s,snap] of [[0,true],[1,false],[20,false],[5100,true],[-8,true]]){
+  const {p,forward}=turn(null,s)
+  followRig(cam,goal,p,forward,120,lead,1/60,snap)
+  assert.ok(cam.position.clone().sub(goal).distanceTo(offset)<1e-9)
+  assert.ok(goal.distanceTo(p)<offset.length()*.2)
+  if(snap)assert.ok(lead.clone().normalize().distanceTo(forward)<1e-8)
 }
 const circuit={root:new Group(),t:{length:100}}
 const path=Array.from({length:20},()=>[0,2])
@@ -45,3 +74,16 @@ for(const [speed,hex] of [[40,0x36ff9b],[49,0xffda36],[60,0xff4335],[40,0x36ff9b
   assert.equal(live.root.children.length,1)
 }
 console.log('Camera and racing line OK')
+
+{
+  const car={race_flag:'GREEN',strikes:0,blue_for:null}
+  const control={incidents:[],reviews:[],give_back:[{seat:1,other:0,ticks_left:32}]}
+  const frame={cars:[car,car],control},penalty={}
+  const draw=()=>sportingFlags(frame,frame,0,i=>['pace','attack'][i],{style:{}},penalty)
+  draw()
+  assert.match(penalty.textContent,/attack → pace.*3\.2 s/)
+  control.give_back=[]
+  control.reviews=[{seat:1,other:0,decision:'returned'}]
+  draw()
+  assert.match(penalty.textContent,/已还位给 pace/)
+}
