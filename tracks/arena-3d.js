@@ -207,10 +207,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
         circuitModel(track,replay.pitLane,true,uhd,scenery,high)
-      if(uhd)lighting.scenery(next,!high,track.id==='abudhabi')
+      if(uhd)lighting.scenery(next,!high,track)
       next.traverse(o=>{
         const m=o.material
-        if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
+        if(o.isMesh&&track.id==='abudhabi'&&uhd&&!high){
+          o.receiveShadow=m.name==='Asphalt'
+          o.castShadow=false
+        }else if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
         if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
       })
       const previous=circuit.model
@@ -239,7 +242,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       scene.add(next)
       quality=canvas.dataset.quality=level
       sky.visible=track.id==='abudhabi'||level!=='standard'&&!film
-      night.select(track)
+      night.select(track,uhd&&!high)
       canvas.dataset.batches=next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
@@ -383,7 +386,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
-      atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
+      if(track.id!=='abudhabi'||quality!=='uhd')atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
       const close=atlas.closeView(mode==='air'?null:eye.distanceTo(target.p))
       if(!film){
         sun.shadow.normalBias=close?.006:.036

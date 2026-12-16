@@ -29,7 +29,11 @@ if(quality==='fuhd'){
 }
 const smooth=quality==='fuhd'&&new URLSearchParams(location.search).get('native')!=='1'
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
-const web=new T.WebGLRenderer({antialias:true,alpha:true})
+// 多重采样在创建上下文时固定。 Select MSAA once, keeping the full UHD drawing buffer.
+const initialTrack=new URLSearchParams(location.search).get('track')??$('nav button')?.dataset.track
+const largeNight=quality==='uhd'&&initialTrack==='abudhabi'&&innerWidth*innerHeight*Math.min(2,Math.max(1.5,devicePixelRatio))**2>4000000
+const antialias=!largeNight||new URLSearchParams(location.search).get('msaa')==='1'
+const web=new T.WebGLRenderer({antialias,alpha:true})
 function fitPixels(){
   let ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
   if(levels[level]){
@@ -66,6 +70,13 @@ const sky=skyDome(T),night=nightLighting(T,scene,sun,sky)
 scene.add(sky)
 const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
 const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky,smooth):null
+function setShadowSize(size){
+  const px=Math.min(size,web.capabilities.maxTextureSize,circuit.baked?1536:Infinity)
+  if(sun.shadow.mapSize.x===px)return
+  sun.shadow.map?.dispose()
+  sun.shadow.map=null
+  sun.shadow.mapSize.setScalar(px)
+}
 function drawScene(frame){
   if(film&&mode!=='map')film.draw(scene,cam,frame)
   else web.render(scene,cam)
@@ -81,7 +92,7 @@ function lightView(s,ahead=[],car,speed){
   const center=chase?cam.getWorldDirection(new V()).multiplyScalar(close?.lead??(film?7:18)).add(cam.position):ctrl.target.clone()
   const span=close?.span??(chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83)))
   const light=sky.material.uniforms.light.value
-  atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
+  if(!circuit.baked)atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
   if(uhd&&!film)uhd.visibility(circuit.model,cam,chase)
   if(uhd)uhd.align(center,span,car,speed)
   sun.position.copy(center).addScaledVector(light,240)
@@ -236,15 +247,16 @@ async function load(id){
     unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
-  if(uhd)uhd.scenery(model,!film,t.id==='abudhabi')
+  if(uhd)uhd.scenery(model,!film,t)
   model.traverse(o=>{
     if(!o.isMesh)return
     const mat=o.material
-    if(!mat.transparent)atlas.receive(mat)
+    const baked=uhd&&!film&&t.id==='abudhabi'
+    if(!mat.transparent&&!baked)atlas.receive(mat)
     if(mat.map)mat.map.anisotropy=Math.min(uhd?uhd.samples(mat):8,web.capabilities.getMaxAnisotropy())
     if(mat.transparent){mat.depthWrite=false;mat.forceSinglePass=true}
-    o.receiveShadow=!mat.transparent
-    o.castShadow=!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
+    o.receiveShadow=baked?mat.name==='Asphalt':!mat.transparent
+    o.castShadow=!baked&&!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
   })
   const stream=film?.scenery(model,atlas,t)
   const ribbon=new T.Group(),box=new T.Box3(),parts=[[],[],[]]
@@ -290,6 +302,8 @@ async function choose(id,custom){
   if(ticket!==request)return
   if(circuit)scene.remove(circuit.root)
   circuit=next;track=next.t;scene.add(circuit.root)
+  circuit.baked=!!uhd&&!film&&id==='abudhabi'
+  if(uhd&&!film)setShadowSize(levels[level][3])
   atlas.reset(circuit)
   while(cache.size>2){
     const [key,old]=cache.entries().next().value
@@ -446,7 +460,7 @@ function view(key){
     if(top)scene.background=null
     else film.illuminate(track.id)
   }
-  night.select(track)
+  night.select(track,circuit.baked)
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -684,9 +698,7 @@ picker.onchange=()=>{
   level=picker.value
   document.body.dataset.quality=level
   const [label,,,size]=levels[level]
-  sun.shadow.map?.dispose()
-  sun.shadow.map=null
-  sun.shadow.mapSize.setScalar(Math.min(size,web.capabilities.maxTextureSize))
+  setShadowSize(size)
   fitPixels()
   showProfile=describeTrack(track,ids.indexOf(track.id)+1,ids.length,label)
   dirty=true

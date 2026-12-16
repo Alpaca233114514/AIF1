@@ -65,7 +65,9 @@ export function detail(T,web,scene,sun,sky){
     }
   }
   const smallParts=new WeakMap()
-  function scenery(model,filterRoad=false,night=false){
+  function scenery(model,filterRoad=false,track=null){
+    const night=filterRoad&&track?.id==='abudhabi'
+    if(night)bakeFloodlights(T,model,track)
     const converted=new Map()
     const parts=[]
     smallParts.set(model,parts)
@@ -75,22 +77,20 @@ export function detail(T,web,scene,sun,sky){
       const distance=({Bolt:80,Tuft:105,RailPost:280,Reflector:230,RailWeb:290,Mesh:360,Shale:240})[m.name]
       if(distance)parts.push([o,o.geometry.boundingBox,distance])
       o.matrixAutoUpdate=false
-      o.renderOrder=({Asphalt:1,Pit:1,Ground:5,Urban:5,Dry:5,Canopy:4,Frond:4,Marble:3,Stucco:3,Roof:2,Glass:3})[m.name]??0
+      o.renderOrder=({Asphalt:1,Pit:1,Ground:5,NightGround:5,Urban:5,Dry:5,Canopy:4,Frond:4,Marble:3,Stucco:3,Roof:2,Glass:3})[m.name]??0
       if(converted.has(m)){o.material=converted.get(m);return}
-      if(['Glass','DarkGlass','Water','Caspian','Guardrail','Alloy','Rib','Trim'].includes(m.name))return
+      if(!night&&['Glass','DarkGlass','Water','Caspian','Guardrail','Alloy','Rib','Trim'].includes(m.name))return
       const options={name:m.name,map:m.map,color:m.color,side:m.side,transparent:m.transparent,alphaTest:m.alphaTest}
       const foliage=m.alphaTest>0
       let next
-      if(foliage||m.transparent){
+      if(night&&o.geometry.attributes.color){
+        options.vertexColors=true
+        next=m.name==='Asphalt'?new T.MeshLambertMaterial(options):new T.MeshBasicMaterial(options)
+      }else if(foliage||m.transparent){
         next=new T.MeshBasicMaterial(options)
         if(foliage)next.alphaToCoverage=true
       }else if(m.name==='Asphalt'||m.name==='Pit'){
         next=new T.MeshPhongMaterial({...options,shininess:17,specular:0x202325})
-        // 远处灯阵保留路面纹理，近灯另算反射。 Preserve distant lit tarmac beyond the local light pool.
-        if(night&&m.name==='Asphalt'){
-          next.emissive.setHex(0x515869)
-          next.emissiveMap=m.map
-        }
         if(filterRoad&&m.name==='Asphalt')next.defines={...next.defines,AIF1_TARMAC:1}
       }else next=new T.MeshLambertMaterial({...options,emissive:m.emissive})
       converted.set(m,next)
@@ -202,13 +202,81 @@ export function detail(T,web,scene,sun,sky){
 }
 
 
-// 只让镜头附近的固定灯位参与逐像素照明。 Reuse a small light pool at fixed floodlight positions.
+// 灯位按平面网格索引，整圈只在加载时计算一次。 Bake the full lap once with a spatial lamp grid.
+function floodlights(T,track){
+  const sites=[]
+  for(let i=0;i<track.samples.length;i+=16){
+    const [s,x,y,z,tx,,tz]=track.samples[i],d=(i%32?1:-1)*(s<550||s>5080?15:12)
+    sites.push(new T.Vector3(x+d*tz,y+16,z-d*tx))
+  }
+  return sites
+}
+
+function bakeFloodlights(T,model,track){
+  const cells=new Map()
+  for(const p of floodlights(T,track)){
+    for(let x=Math.floor((p.x-78)/64);x<=Math.floor((p.x+78)/64);x++)
+      for(let z=Math.floor((p.z-78)/64);z<=Math.floor((p.z+78)/64);z++){
+        const key=x*1024+z
+        if(!cells.has(key))cells.set(key,[])
+        cells.get(key).push(p)
+      }
+  }
+  const passage=track.pitUnderpass
+  const tubes=[]
+  for(let i=0;i<track.samples.length;i+=4){
+    const [s,x,y,z,tx,,tz]=track.samples[i]
+    if(s<passage.portal||s>passage.open)continue
+    const u=T.MathUtils.clamp((s-passage.crossStart)/(passage.crossEnd-passage.crossStart),0,1)
+    const d=13*(2*u**3*(10-15*u+6*u*u)-1)
+    tubes.push(new T.Vector3(x+d*tz,y-passage.drop+4.2,z-d*tx))
+  }
+  const empty=[]
+  model.traverse(o=>{
+    if(!o.isMesh)return
+    const m=o.material
+    if(m.transparent||m.emissive?.getHex()||m.name==='NightGround')return
+    const {position,normal}=o.geometry.attributes
+    const rgb=new Float32Array(position.count*3)
+    const road=m.name==='Asphalt'
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+      const nx=normal.getX(i),ny=normal.getY(i),nz=normal.getZ(i)
+      let value=.14
+      for(const p of cells.get(Math.floor(x/64)*1024+Math.floor(z/64))??empty){
+        const dx=p.x-x,dy=p.y-y,dz=p.z-z,d2=dx*dx+dy*dy+dz*dz
+        if(d2>=6084)continue
+        const incidence=Math.abs(nx*dx+ny*dy+nz*dz)/Math.sqrt(d2)
+        value+=425*incidence*(1-d2/6084)**2/Math.max(100,d2)
+      }
+      let gain=Math.min(1.65,value)*(road?1.52:1)
+      // 地下只接收顶灯，洞口连续过渡。 Blend into ceiling illumination below the deck.
+      if(y<0&&tubes.length){
+        let nearest=Infinity
+        for(const p of tubes)nearest=Math.min(nearest,(x-p.x)**2+(z-p.z)**2)
+        if(nearest<144){
+          const mix=(1-T.MathUtils.smoothstep(nearest,16,144))*T.MathUtils.smoothstep(-y,0,1.6)
+          gain+=mix*(.22+(.18+.46*T.MathUtils.smoothstep(y,-6.4,-1.6))/(1+nearest*.09)-gain)
+        }
+      }
+      rgb[3*i]=gain*(road?1.12:.91);rgb[3*i+1]=gain*(road?1.04:.96);rgb[3*i+2]=gain
+    }
+    o.geometry.setAttribute('color',new T.BufferAttribute(rgb,3))
+  })
+}
+
 export function nightLighting(T,scene,sun,sky){
   const hemi=scene.children.find(o=>o.isHemisphereLight)
-  let saved,halos,sites=[]
-  const lights=Array.from({length:7},()=>new T.PointLight(0xeaf6ff,0,62,2))
-  function select(track){
+  let saved,halos,sites=[],baked
+  const lights=[]
+  function select(track,staticLight=false){
     const active=track.id==='abudhabi'
+    baked=active&&staticLight
+    if(baked&&lights.length)scene.remove(...lights)
+    if(active&&!baked){
+      if(!lights.length)for(let i=0;i<7;i++)lights.push(new T.PointLight(0xeaf6ff,0,62,2))
+      if(!lights[0].parent)scene.add(...lights)
+    }
     sky.material.uniforms.night.value=active
     if(!active){
       if(saved){
@@ -225,12 +293,7 @@ export function nightLighting(T,scene,sun,sky){
     if(!saved){
       saved={key:sun.color.clone(),sun:sun.intensity,fill:hemi.color.clone(),ground:hemi.groundColor.clone(),
         hemi:hemi.intensity,env:scene.environmentIntensity}
-      scene.add(...lights)
-      sites=[]
-      for(let i=0;i<track.samples.length;i+=16){
-        const [s,x,y,z,tx,,tz]=track.samples[i],d=(i%32?1:-1)*(s<550||s>5080?15:12)
-        sites.push(new T.Vector3(x+d*tz,y+16,z-d*tx))
-      }
+      sites=floodlights(T,track)
       // 灯晕在深度测试后叠加，隔墙不可见。 Depth-tested glare stays behind opaque scenery.
       halos=new T.Points(new T.BufferGeometry().setFromPoints(sites),new T.ShaderMaterial({
         transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -255,14 +318,14 @@ export function nightLighting(T,scene,sun,sky){
       }))
       scene.add(halos)
     }
-    sun.color.setHex(0xccdcff);sun.intensity=.43
-    hemi.color.setHex(0x9bb7e5);hemi.groundColor.setHex(0x574d68);hemi.intensity=.32
-    scene.environmentIntensity=.14
+    sun.color.setHex(baked?0xe6eeff:0xccdcff);sun.intensity=baked?3.15:.43
+    hemi.color.setHex(0x9bb7e5);hemi.groundColor.setHex(0x574d68);hemi.intensity=baked?1.12:.32
+    scene.environmentIntensity=baked?.34:.14
     sky.material.uniforms.haze.value.setHex(0x070b14)
     if(scene.fog)scene.fog.color.setHex(0x0a0e16)
   }
   function update(eye,point){
-    if(!saved)return
+    if(!saved||baked)return
     if(point?.passage){
       for(const l of lights)l.intensity=0
       const l=lights[0]
