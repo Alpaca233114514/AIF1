@@ -8,6 +8,7 @@ VERSION = "direct-1"
 
 class Direct:
     direct = True
+    pit_codes = ("0","1","2","3","4")
 
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
@@ -42,7 +43,7 @@ class Direct:
             raise ValueError("expected D pedal steer boost pit [intent]")
         pedal,steer = map(float,parts[1:3])
         if not (-1<=pedal<=1 and -.55<=steer<=.55 and parts[3] in ("0","1")
-                and parts[4] in ("0","1","2","3","4")):
+                and parts[4] in self.pit_codes):
             raise ValueError("invalid pedal, front wheel angle, boost or tyre code")
         action = dict(pedal=pedal,steer=steer,boost=int(parts[3]),pit=int(parts[4]))
         if count==6:

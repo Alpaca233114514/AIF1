@@ -18,6 +18,9 @@ class Driver:
         self.line = [width*min(3.,r[1]-2)*tanh(r[0]*250) for r in rows]
         self.geom = obs.get("car",{}).get("pit",{}).get("geometry",{})
         self.pace = pace
+        if obs.get("surface",{}).get("raining") and plan is None:
+            plan = (6,(7,5))
+            self.pace *= .91
         self.plan = plan or (2,(round(.41*obs.get("total_laps",12)),3))
         self.adaptive = adaptive
         exit_segment = self.k[int(self.geom.get("handoff",0)/self.ds):int(self.geom.get("solid",0)/self.ds)+4]

@@ -1,0 +1,53 @@
+"""Fixed, shared weather for direct 12-lap ladder races."""
+from random import Random
+
+from direct import DirectRace
+from tyres import SPECS, Tyres
+
+VERSION = "surface-1"
+
+
+def draw(seed):
+    # 独立于排位抽签和车手顺序。 Independent of qualifying shuffle and roster.
+    weather = "lasting" if Random(f"weather:{seed}").random()<.5 else "dry"
+    return dict(version=VERSION,weather=weather)
+
+
+class SurfaceRace(DirectRace):
+    pit_codes = DirectRace.pit_codes+("5","6")
+    starting_tyres = (1,2,3,5,6)
+
+    def __init__(self,*args,weather,**kwargs):
+        if weather not in ("dry","lasting") or kwargs.get("mode")!="short" or kwargs.get("legacy_six"):
+            raise ValueError("invalid short race weather")
+        self.weather = weather
+        super().__init__(*args,**kwargs)
+        for stock in self.stock:
+            stock.extend([0,2,2])  # 4 保留取消。 Slot 4 is reserved for cancellation.
+        self.rubber = [self.make_tyre(2) for _ in self.cars]
+
+    def make_tyre(self,kind):
+        # 峰值、寿命、最佳温度、升温时间。 Peak, life, optimum and warm-up.
+        wet = self.weather=="lasting"
+        if kind==5:
+            return Tyres(kind,name="INTER",spec=(.85 if wet else .91,210.,98.,10.))
+        if kind==6:
+            return Tyres(kind,name="WET",spec=(.92 if wet else .80,250.,96.,9.))
+        peak,*params = SPECS[kind-1]
+        return Tyres(kind,spec=(peak*.76 if wet else peak,*params))
+
+    def header(self):
+        return dict(super().header(),surface=dict(version=VERSION,weather=self.weather))
+
+    def conditions(self):
+        wet = self.weather=="lasting"
+        return dict(raining=wet,water=float(wet))
+
+    def frame(self):
+        return dict(super().frame(),surface=self.conditions())
+
+    def _observe(self,i,*,include_preview):
+        obs = super()._observe(i,include_preview=include_preview)
+        obs["surface"] = self.conditions()
+        obs["car"]["available_sets"].update(INTER=self.stock[i][4],WET=self.stock[i][5])
+        return obs

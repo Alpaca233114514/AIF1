@@ -9,6 +9,23 @@
 
 ## 共享排位试验 weekend-1
 
+### 直接驾驶天梯天气 surface-1
+
+默认 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。使用已结算的同榜场次数（从 0 起，即 `qualifying.seed`），独立执行 Python `Random(f"weather:{seed}").random() < .5`。命中为持续雨战，否则全干。同场、重试及相同种子共用结果，不依赖阵容、排位或进站次数。排位、杯赛、单独的 race.py 和旧引导模式沿用原规则。此为本地规则，计时预算不变。
+
+正赛首步起每车观测和每个回放帧均有 `surface`。雨战始终为 `{"raining":true,"water":1.0}`，干地始终为 `{"raining":false,"water":0.0}`。账本事件和回放头的 `surface` 含 `version="surface-1"` 和 `weather="lasting"|"dry"`。旧回放缺少此字段时按原规则复算。
+
+`D pedal steer boost pit` 的最后一列保留 0–4，新增 5 半雨胎和 6 全雨胎。首步可直接选用，省略选择（0 或 4）仍装中性胎，后续按原规则预约，4 取消。每车干湿场均另有 `car.available_sets.INTER` 和 `WET` 各两套。正赛仍须实际使用两种不同配方，雨战可用 WET 换 INTER。回放库存数组按编号减一索引，编号 4 占位为 0。
+
+| 配方 | 干地峰值 | 湿地峰值 | 等效寿命 km | 最佳温度 °C | 升温时间 s |
+| --- | --- | --- | --- | --- | --- |
+| INTER | 0.91 | 0.85 | 210 | 98 | 10 |
+| WET | 0.80 | 0.92 | 250 | 96 | 9 |
+
+光头胎湿地峰值为原值的 76%，干地不变。以上为本地试验参数，实际抓地力继续受温度、磨损和热衰退影响。
+
+### 排位计时
+
 直接驾驶的短赛仍只跑一次 Q。最快有效圈同毫秒时，比较次快有效圈毫秒数，有次快圈优先。两圈都相同或双方都没有次快圈时沿用抽签顺序。无成绩者排在有成绩者之后。排位回放头以 `qualifying.tie_break=second-lap-1` 标识。车手实时排名使用同一规则。旧回放、旧引导模式和大奖赛 Q1–Q3 保留原排序。短赛天梯新旧积分分开，报名沿用。用 `ladder board`、`history` 或 `audit` 的 `--legacy-timing` 查看旧直接驾驶天梯。
 
 本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-16 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、墙钟 120 秒，gp 每段 80 秒、600 秒。车库也要逐步应答。

@@ -23,6 +23,7 @@ from workshop import DB, quote, request
 from qualifying import COUNTBACK, FORMAT
 from direct import DirectSprint, DirectRace, VERSION as DIRECT
 import weekend
+import surface
 
 
 def dump(data):
@@ -108,8 +109,10 @@ def save_replay(folder,replay):
     return str(path)
 
 
-def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False):
+def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None):
     factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
+    if weather is not None:
+        factory = partial(surface.SurfaceRace,mode=mode,weather=weather)
     game = partial(factory,designs=designs,carry=carry,track=track)
     for _ in range(2):
         result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
@@ -168,6 +171,7 @@ class Ladder:
         self.shared = shared or legacy_shared
         self.direct = shared
         self.legacy_timing = False
+        self.legacy_dry = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
         self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
@@ -253,6 +257,8 @@ class Ladder:
             return OLD_VERSION
         if self.shared:
             timing = "-"+COUNTBACK if self.direct and not self.legacy_timing else ""
+            if timing and not self.legacy_dry:
+                timing += "-"+surface.VERSION
             return self.rules if series else LADDER_VERSION+"-"+self.weekend_version+timing
         return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
 
@@ -276,6 +282,7 @@ class Ladder:
 
     def weekend(self,plan,roster,series,prior):
         mode = "sprint" if self.rules==CONSTRUCTOR else ("gp" if series else "short")
+        conditions = surface.draw(prior) if self.direct and mode=="short" else {}
         k = plan["track"]
         teams = plan["teams"]
         q,commands,entries = {},{},{}
@@ -304,13 +311,16 @@ class Ladder:
                 if not grid:
                     raise ValueError("全员未通过排位，没有有效比赛")
             results,replay = measured(k,[commands[t] for t in grid],grid,[equipment(roster[t],k) for t in grid],
-                                      None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct)
+                                      None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct,
+                                      weather=conditions.get("weather"))
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
                 entries[t].update(result,grid=slot,status=status)
         event = dict(track=k,kind=CIRCUITS[k],mode=plan["mode"],distance=mode,time=now(),cars=points(list(entries.values()),mode),
                      file=replay)
+        if conditions:
+            event["surface"] = conditions
         if mode=="short":
             event["laps"] = LADDER_LAPS
         if self.shared:
@@ -485,6 +495,11 @@ def audit(events):
     for event in events:
         race = read(event["file"])
         mode = race["header"].get("mode","sprint")
+        if "surface" in event or "surface" in race["header"]:
+            seed = event.get("qualifying",{}).get("seed")
+            if (type(seed)!=int or event.get("surface")!=surface.draw(seed)
+                    or event["surface"]!=race["header"].get("surface")):
+                raise ValueError("weather draw mismatch")
         if event.get("distance","sprint")!=mode:
             raise ValueError("正赛距离不符")
         if mode=="short" and event.get("laps",6)!=race["header"]["laps"]:
@@ -568,6 +583,7 @@ def main():
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
+            versions.add_argument("--legacy-dry",action="store_true",help="只读天气上线前的直接驾驶天梯")
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
             versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
             versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
@@ -590,6 +606,7 @@ def main():
         p.error("invalid count")
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
     with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
+        league.legacy_dry = getattr(a,"legacy_dry",False)
         league.legacy_timing = getattr(a,"legacy_timing",False)
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)

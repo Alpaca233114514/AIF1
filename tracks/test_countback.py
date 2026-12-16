@@ -47,6 +47,9 @@ class CountbackTests(unittest.TestCase):
     def test_ladder_history(self):
         with TemporaryDirectory() as d, closing(Ladder(Path(d)/"test.db",shared=True)) as league:
             current,cup = league.race_rules(),league.race_rules("cup")
+            league.legacy_dry = True
+            self.assertEqual(current,league.race_rules()+"-surface-1")
+            current = league.race_rules()
             league.legacy_timing = True
             self.assertEqual(current,league.race_rules()+"-"+COUNTBACK)
             self.assertEqual(league.race_rules("cup"),cup)

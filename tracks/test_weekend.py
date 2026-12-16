@@ -200,6 +200,8 @@ class SharedLadderTests(unittest.TestCase):
                     request(t,"build",PRESETS[0],db=db)
                     league.register(t,ROOT/"drivers"/driver)
                 event = league.run(1)["events"][0]
+                self.assertEqual(event["surface"],dict(version="surface-1",weather="lasting"))
+                self.assertEqual([c["used"] for c in event["cars"]],[["WET","INTER"]]*2)
                 self.assertEqual([s["stage"] for s in event["qualifying"]["sessions"]],["Q"])
                 self.assertEqual(audit([event])["replays"],2)
                 self.assertEqual([c["completed"] for c in event["cars"]],[12,12])

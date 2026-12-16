@@ -1,4 +1,4 @@
-"""Deterministic dry tyres. Order is FL, FR, RL, RR. Distances in metres."""
+"""Deterministic tyres. Order is FL, FR, RL, RR. Distances in metres."""
 from math import sqrt
 
 NAMES = ("SOFT", "MEDIUM", "HARD")
@@ -7,9 +7,10 @@ SPECS = ((1.021, 113., 94., 7.), (1., 190., 98., 10.), (.995, 275., 102., 14.))
 
 
 class Tyres:
-    def __init__(self, compound):
+    def __init__(self, compound, *, name=None, spec=None):
         self.kind = compound
-        self.peak, self.km, self.opt, self.tau = SPECS[compound-1]
+        self.name = name or NAMES[compound-1]
+        self.peak, self.km, self.opt, self.tau = spec or SPECS[compound-1]
         self.distance = 0.
         self.life = [1.]*4
         self.skin = [75.]*4
@@ -74,7 +75,7 @@ class Tyres:
         self.refresh()
 
     def state(self):
-        return dict(compound=NAMES[self.kind-1], distance=round(self.distance,2),
+        return dict(compound=self.name, distance=round(self.distance,2),
                     life=[round(v,5) for v in self.life], temperature=[round(v,1) for v in self.skin],
                     core=[round(v,1) for v in self.core], damage=[round(v,5) for v in self.damage],
                     grip=[round(v,5) for v in self.grip])

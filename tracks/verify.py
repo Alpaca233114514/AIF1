@@ -80,7 +80,14 @@ def _verify(doc, expand):
                        aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
     elif "mode" in h:
-        g = (DirectRace if direct else GrandPrix)(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
+        factory = DirectRace if direct else GrandPrix
+        if "surface" in h:
+            from surface import SurfaceRace
+            from functools import partial
+            if not direct or not isinstance(h["surface"],dict):
+                raise ValueError("invalid weather replay")
+            factory = partial(SurfaceRace,weather=h["surface"].get("weather"))
+        g = factory(*args,track=h["track"],carry=h.get("carry"),mode=h["mode"],recovery=recovery,physics=physics,
                       aero_model=h.get("aero_model"),
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_finish_review="finish_review" not in h,
@@ -167,6 +174,7 @@ def _verify(doc, expand):
             if expand:
                 actual["faults"] = frame["faults"]
         if (actual["cars"] != frame["cars"] or actual.get("control") != frame.get("control")
+                or actual.get("surface") != frame.get("surface")
                 or actual.get("telemetry") != frame.get("telemetry") or frame["turn"] != turn):
             raise ValueError(f"state mismatch at {turn}")
     if any(True for _ in snapshots):

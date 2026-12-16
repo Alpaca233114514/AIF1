@@ -2109,7 +2109,7 @@
     tools.append(wrap('label','rk-quality',node('span','画质'),quality))
     box.append(panel,incidents)
     const keys=Object.fromEntries((replay.poseKeys||[]).map((key,i)=>[key,i]))
-    const tyres={SOFT:'软胎',MEDIUM:'中胎',HARD:'硬胎'}
+    const tyres={SOFT:'软胎',MEDIUM:'中胎',HARD:'硬胎',INTER:'半雨胎',WET:'全雨胎'}
     const labels={YELLOW:'黄旗',DOUBLE_YELLOW:'双黄旗',VSC:'虚拟安全车',VSC_ENDING:'VSC 即将结束',
       GREEN:'绿旗',BLACK:'黑旗',BLACK_WHITE:'黑白旗',RETIRED:'退赛',CHEQUERED:'冲线'}
     const causes={wall:'护栏碰撞',contact:'碰撞',slip:'侧滑',traction_recovery:'恢复抓地',pit_brake:'维修区制动',track_limits:'赛道界限'}

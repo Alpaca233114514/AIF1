@@ -220,11 +220,14 @@ class GrandPrix(Game):
             raise ValueError("tyre action must be 0..4")
         return dict(super().decode(i," ".join(parts[:3])),pit=int(parts[-1]))
 
+    starting_tyres = (1,2,3)
+    make_tyre = Tyres
+
     def fit(self,i,kind):
         c = self.cars[i]
         self.stock[i][kind-1] -= 1
-        self.rubber[i] = Tyres(kind)
-        c.update(compound=NAMES[kind-1],age=0,wear=0.)
+        self.rubber[i] = self.make_tyre(kind)
+        c.update(compound=self.rubber[i].name,age=0,wear=0.)
         self.history[i].append(dict(compound=c["compound"],s=c["s"],turn=self.turn))
 
     def prepare(self,active,previous,orders):
@@ -242,7 +245,7 @@ class GrandPrix(Game):
             if self.stewards and p["phase"]=="COMMITTED":
                 continue
             if self.turn==0:
-                self.fit(i,choice if choice in (1,2,3) else 2)
+                self.fit(i,choice if choice in self.starting_tyres else 2)
             elif choice==4:
                 p["request"] = 0
             elif choice and self.stock[i][choice-1]:

@@ -247,6 +247,8 @@ def project(replay, track, names, layouts):
                   track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
                   timings=timings, seed=result.get("seed"), flags=flags, laps=header.get("laps", 1),
                   rules=header.get("rules"), score=result.get("score"))
+    if "surface" in header:
+        output["surface"] = select(header["surface"],["version","weather"])
     if returns:
         output["giveBack"]=returns
     if has_trace:
