@@ -29,6 +29,7 @@ def race_class(mode):
 
 class GrandPrix(Game):
     multi = True
+    lanes = LANES
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
@@ -68,7 +69,7 @@ class GrandPrix(Game):
         self.scale = full/self.laps
         self.max_ticks = 75000 if mode=="gp" else 2500*self.laps
         self.match_ms = budget.policy(mode=mode)["match_ms"]
-        self.entry,self.exit,first,self.side,speed = LANES.get(key,(-220,250,-135,-1,80))
+        self.entry,self.exit,first,self.side,speed = self.lanes.get(key,(-220,250,-135,-1,80))
         if self.kerbs:
             self.set_kerbs((self.entry,self.exit))
         self.boxes = [first+9*i for i in range(n)]

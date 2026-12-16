@@ -82,8 +82,10 @@ def field(job):
     return dict(result,seed=q["seed"])
 
 
-def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=None):
-    g = create(track,[PRESETS[0]]*len(roster),q)
+def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=None, designs=None, factory=create):
+    if designs is not None and len(designs)!=len(roster):
+        raise ValueError("one setup per seat")
+    g = factory(track,designs if designs is not None else [PRESETS[0]]*len(roster),q)
     if not q:
         g.scale *= factor/100
         # 窄通道保留低限速。 Only the standard 80 km/h lane gets the trial limit.
