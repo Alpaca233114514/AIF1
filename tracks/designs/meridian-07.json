@@ -13,7 +13,7 @@
   "floor": {
     "load_pct": 115,
     "cp_offset_mm": 0,
-    "channel_depth": 0.115,
+    "channel_depth": 0.114,
     "diffuser_angle": 12
   },
   "suspension": {
@@ -29,7 +29,7 @@
     "deploy": 100
   },
   "cooling": {
-    "intake_area": 0.107,
+    "intake_area": 0.109,
     "core_depth": 0.09
   }
 }
