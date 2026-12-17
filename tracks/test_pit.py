@@ -319,5 +319,6 @@ class PitTests(unittest.TestCase):
             frame=g.step({1:dict(v=40.,left=winner["left"])})
             self.assertNotIn("contact",frame["telemetry"][1]["reasons"])
         self.assertGreater(g.control.gap(late,winner),0.)
-        self.assertEqual(g.control.reviews,[])
+        self.assertEqual([(r["seat"],r["reason"],r["decision"],r["turn"]) for r in g.control.reviews],
+                         [(1,"slow_driving","warning",10100)])
         self.assertEqual(g.control.penalties,[])

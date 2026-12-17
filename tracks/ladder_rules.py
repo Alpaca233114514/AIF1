@@ -5,35 +5,53 @@ from math import comb
 import random
 from arena import bt
 from race_control import adjusted_time
+from race_formats import race_format
 
 MODES = ("near","near","cross","near","placement","near","near","cross","near","near")
 GRID = 8
 LADDER_GRID = 22
 
 
+def qualifying_grid(results,track_index):
+    if not results:
+        return []
+    # 先轮换全部报名队，排位失败者仍占轮换位置。 Rotate before dropping non-starters.
+    teams = sorted(results)
+    offset = track_index%len(teams)
+    order = teams[offset:]+teams[:offset]
+    def key(team):
+        row = results[team]
+        return row.get("adjusted_time",row["finish"]),row["splits"][1],row["splits"][0]
+    return sorted((t for t in order if results[t]["finish"] is not None),key=key)
+
+
+def classification_key(car, ruleset):
+    if not ruleset.multi and (car.get("classified") or "lap_start" in car):
+        raise ValueError("单圈成绩不能包含多圈分类或过线记录")
+    if car.get("retired") or car.get("status") in ("DSQ", "DNS"):
+        return None
+    if ruleset.multi:
+        return (-car["completed"], adjusted_time(car)) if car.get("classified") else None
+    return adjusted_time(car)
+
+
 def points(cars,mode="sprint"):
-    if mode!="sprint":
-        # 同圈按冲线时间排名，同分平分所占名次积分。 Dead heats share occupied places.
-        scale = (25,18,15,12,10,8,6,4,2,1) if mode=="gp" else (8,7,6,5,4,3,2,1)
-        keys = [(-c["completed"],adjusted_time(c)) if c.get("classified") and
-                not c.get("retired") and c["status"]!="DSQ" else None for c in cars]
-        for c,key in zip(cars,keys):
-            if key is None:
-                c.update(place=None,points=0)
-            else:
-                pos = sum(x is not None and x<key for x in keys)
-                ties = keys.count(key)
-                c.update(place=pos+1,points=sum(scale[pos:pos+ties])/ties)
-        return sorted(cars,key=lambda c:c["place"] or 99)
-    keys = [adjusted_time(c) if not c.get("retired") and c.get("status")!="DSQ" else None for c in cars]
-    times = [t for t in keys if t is not None]
-    for c,t in zip(cars,keys):
-        if t is None:
-            c.update(place=None, points=0)
+    ruleset = race_format(mode)
+    keys = [classification_key(c, ruleset) for c in cars]
+    counts = Counter(k for k in keys if k is not None)
+    awards = {}
+    pos = 0
+    for key in sorted(counts):
+        ties = counts[key]
+        # 并列跨过积分区末位时，区外名次按零分参与平分。 Split occupied places including zero-point slots.
+        awards[key] = pos+1, sum(ruleset.points[pos:pos+ties])/ties
+        pos += ties
+    for car,key in zip(cars,keys):
+        if key is None:
+            car.update(place=None, points=0)
         else:
-            place = 1+sum(x<t for x in times)
-            c.update(place=place, points=9-place-(times.count(t)-1)/2)
-    return sorted(cars,key=lambda c:c["place"] or 99)
+            car["place"], car["points"] = awards[key]
+    return sorted(cars,key=lambda c:c["place"] or len(cars)+1)
 
 
 def championship(events):
@@ -131,7 +149,7 @@ def board(events, roster, catalog, detail=True, samples=0):
 
 
 def signature(track, teams, roster):
-    return (track,tuple(sorted((t,roster[t]["tickets"][track]) for t in teams)))
+    return (track,tuple(sorted((t,roster[t]["version"]) for t in teams)))
 
 
 def schedule(events, roster, catalog, *, classic=False):
@@ -143,7 +161,7 @@ def schedule(events, roster, catalog, *, classic=False):
     pos = {t:i for i,t in enumerate(order)}
     last, met, seen = {},Counter(),set()
     for i,e in enumerate(events):
-        seen.add((e["track"],tuple(sorted((c["team"],c["ticket"]) for c in e["cars"]))))
+        seen.add((e["track"],tuple(sorted((c["team"],c["version"]) for c in e["cars"]))))
         group = sorted(c["team"] for c in e["cars"] if c["team"] in roster
                        and c["version"]==roster[c["team"]]["version"])
         last.update(dict.fromkeys(group,i))

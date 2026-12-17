@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>AIF1 · 直接驾驶实验</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#152c37,#ecf6fa);--muted:light-dark(#50626e,#a3b7c1);--bg:light-dark(#eff3f3,#0c161e);--card:light-dark(#fff,#13232d);--edge:light-dark(#d4dfdf,#29414a);--green:light-dark(#047064,#42dfbf);--blue:light-dark(#21569c,#84b9ff);--red:light-dark(#af3d18,#ff996a)}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);margin:0;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:30px 3vw 50px}
+header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}h1,h2,p{margin:0}h1{font-size:clamp(23px,4vw,38px);letter-spacing:-.04em}h2{font-size:18px}p{color:var(--muted);margin:7px 0 16px}small{color:var(--green);font-size:13px;font-weight:700;letter-spacing:.07em}
+button,select{font:inherit;padding:8px 14px;color:var(--ink);background:var(--card);border-radius:7px;border:1px solid var(--edge);cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:var(--card)}nav{display:flex;flex-wrap:wrap;gap:6px;margin:24px 0 16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,455px),1fr))}
+article{padding:clamp(12px,2vw,24px);border:1px solid var(--edge);background:var(--card);border-radius:13px;min-width:0}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;text-align:right}th,td{padding:8px 7px;border-bottom:1px solid var(--edge);white-space:nowrap}th{font-weight:500;color:var(--muted)}td:first-child,th:first-child{text-align:left}
+.best{color:var(--green);font-weight:700}.bad{color:var(--red)}.bar{width:35%;min-width:70px}.bar i{display:block;height:8px;background:var(--blue);border-radius:4px}footer{color:var(--muted);margin-top:20px;font-size:13px}
+svg{width:100%;display:block;overflow:visible}svg text{font:13px "Segoe UI",sans-serif;fill:var(--muted)}
+</style>
+<main>
+<header><div><small>AIF1　/　DIRECT 01　·　GRIP 17</small><h1>车手与比赛策略</h1></div>
+<label>赛道　<select id="track"></select></label></header>
+<nav id="nav"></nav>
+<section class="grid" id="view" aria-live="polite"></section>
+<footer>模拟成绩 · wing-inlet-1 · 单阶段 Q 与 12 圈正赛。实验车手直接控制踏板和前轮，批量样本不计进程预算。正赛时间含已裁定罚时，Q 只取有效圈。未分类赛车在名次变化中按第 23 名处理。</footer>
+</main>
+<script id="data" type="application/json">LAB_RESULTS</script>
+<script>
+const data=JSON.parse(document.getElementById("data").textContent)
+const tracks={shanghai:"上海",monaco:"摩纳哥",barcelona:"巴塞罗那",miami:"迈阿密",monza:"蒙扎",silverstone:"银石",suzuka:"铃鹿",spa:"斯帕"}
+const plans={early:"中 4 硬",base:"中 5 硬",late:"中 6 硬",reverse:"硬 7 中",two:"软 3 中 7 硬"}
+const styles={centre:"居中",inside:"偏内",outside:"偏外"}
+const setup={angle:"攻角",load_pct:"负荷",cp_offset_mm:"气动中心",stiffness:"刚度",ride_height:"车高",front_weight:"前轴配重",cg_offset_mm:"重心",damping:"阻尼",deploy:"增压"}
+const parts={front_wing:"前翼",rear_wing:"尾翼",floor:"底板",suspension:"悬挂",power_unit:"动力"}
+const track=document.querySelector("#track"), nav=document.querySelector("#nav"),view=document.querySelector("#view")
+let tab=0
+const fixed=(x,n=2)=>x==null?"—":x.toFixed(n)
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length
+const card=(title,desc,inner)=>'<article><h2>'+title+'</h2><p>'+desc+'</p>'+inner+'</article>'
+function table(keys,values){
+ return '<div class="scroll"><table><thead><tr>'+keys.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+values.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+}
+function cell(value,max,text){
+ return '<div style="background:color-mix(in srgb,var(--green) '+(34*value/max)+'%, transparent);padding:3px 6px">'+text+'</div>'
+}
+function chart(rows,k,unit){
+ const w=460,h=180,a=rows.filter(r=>r[k]!=null),lo=Math.min(...a.map(r=>r[k])),hi=Math.max(...a.map(r=>r[k]))
+ const x=r=>58+380*(r.push-94)/(rows.at(-1).push-94),y=r=>14+126*(hi-r[k])/(hi-lo||1)
+ const color=k==='time'?'var(--blue)':'var(--green)'
+ return '<svg role="img" aria-label="'+unit+'" viewBox="0 0 '+w+' '+h+'">'+[0,.5,1].map(p=>'<path d="M58 '+(14+p*126)+'h380" stroke="var(--edge)"/><text x="0" y="'+(18+p*126)+'">'+fixed(hi-p*(hi-lo),1)+'</text>').join('')+'<polyline fill="none" stroke="'+color+'" stroke-width="2.5" points="'+a.map(r=>x(r)+','+y(r)).join(' ')+'"/>'+rows.map(r=>'<text text-anchor="middle" x="'+x(r)+'" y="164">'+r.push+'</text>'+(r[k]==null?'':'<circle fill="'+color+'" cx="'+x(r)+'" cy="'+y(r)+'" r="4"><title>'+fixed(r[k])+' '+unit+'</title></circle>')).join('')+'</svg>'
+}
+function render(){
+ const k=track.value, hold=Object.keys(tracks).indexOf(k)>3
+ const rows=data.solo.filter(r=>r.track===k), base=rows.filter(r=>!r.car&&r.style==="centre"&&!r.setup)
+ const q=base.filter(r=>r.plan===null),rr=base.filter(r=>r.plan==="base").sort((a,b)=>a.push-b.push)
+ const items=rr.map(r=>Object.assign({},r,{qual:q.find(t=>t.push===r.push).q/1000,wearPct:100*r.wear[0]}))
+ nav.querySelectorAll("button").forEach((b,i)=>b.setAttribute("aria-pressed",i===tab))
+ if(tab===0){
+  view.innerHTML=card("正赛时间 · 秒","横轴为 Bot 目标速度比例（%），中胎第 5 圈换硬胎。"+(hold?"保留站只做初始扫描。":"首轮五档后追加五档。"),chart(items,"time","秒"))+
+  card("首套胎最大磨损 · %","按最磨损车轮计算，100% 表示该轮寿命耗尽。",chart(items,"wearPct","%"))+
+  card("排位与正赛","滑移列为裁判记录的滑移或触墙步数。",table(["目标","Q 秒","正赛秒","滑移","罚秒"],items.map(r=>[r.push+"%",r.qual?fixed(r.qual,3):"无有效圈",fixed(r.time),r.slides,r.penalty])))+
+  card("进站圈与用胎","单车 100% 节奏。数字为计划换胎圈，横条显示比本站最快方案慢多少。",(()=>{let a=base.filter(r=>r.push===100&&r.plan).sort((a,b)=>a.time-b.time);return table(["方案","正赛秒","差距",""],a.map(r=>[plans[r.plan],fixed(r.time),fixed(r.time-a[0].time),'<div class="bar" style="width:100%"><i style="width:'+100*(r.time-a[0].time)/(a.at(-1).time-a[0].time||1)+'%"></i></div>']))})())
+ }else if(tab===1){
+  let grid=rows.filter(r=>r.push===100&&!r.setup)
+  function heat(plan){
+   return table(["车手走线","Astra","Swift","Apex"],Object.keys(styles).map(s=>{
+    let a=grid.filter(r=>r.style===s&&r.plan===plan).sort((a,b)=>a.car-b.car).map(r=>plan?r.time:r.q/1000)
+    return [styles[s],...a.map(n=>cell(Math.max(...a)-n,Math.max(...a)-Math.min(...a)||1,fixed(n,3)))]
+   }))
+  }
+  const params=rows.filter(r=>r.setup),names=[...new Set(params.map(r=>r.setup.slice(0,2).join(".")))]
+  view.innerHTML=card("排位最佳圈 · 秒","每行深色为同走线下的最快车型。",heat(null))+card("12 圈正赛 · 秒","三种几何走线共享同一控制器和进站计划。",heat("base"))+
+  card("Astra 调校敏感性","每次仅一项免费调校取合法下限或上限。显示排位相对默认值的秒差，负数更快。",table(["参数","下限","上限"],names.sort().map(n=>{
+   let [p,j]=n.split("."),d=q.find(t=>t.push===100).q
+   return [parts[p]+" · "+setup[j],...params.filter(t=>t.setup.slice(0,2).join(".")===n).sort((a,b)=>a.setup[2]-b.setup[2]).map(t=>t.q==null?"无效":t.setup[2]+" / "+fixed((t.q-d)/1000,3))]
+  })))
+ }else if(tab===2){
+  const a=data.duel.filter(r=>r.track===k),names=Object.keys(plans)
+  if(!a.length){view.innerHTML=card("本项只跑了初始四站","选择上海、摩纳哥、巴塞罗那或迈阿密查看对抗。","");return}
+  view.innerHTML=card("双车对抗 · 行方案胜场","直接交换前后发车位，每对两场。同车同节奏，不计排位。",table(["行 / 列",...Object.values(plans)],names.map(p=>[plans[p],...names.map(t=>{
+   if(p===t)return "—"
+   const n=a.filter(r=>r.roster.includes(t)&&r.cars[0].plan===p).length
+   return cell(n,2,n+" / 2")
+  })])))+card("22 车 · 发车位镜像对照","每种占比包含两个抽签与对应的反向分配。正数表示平均追进名次。",table(["第 4 圈停","方案","平均起步","平均追进","胜场"],[18,11,4].flatMap(n=>["early","base"].map(p=>{
+   let cars=data.field.filter(t=>t.track===k&&t.count===22-n).flatMap(t=>t.cars).filter(c=>c.plan===p)
+   return [n+" / 22",plans[p],fixed(mean(cars.map(c=>c.grid)),1),fixed(mean(cars.map(c=>c.grid-(c.place||23)))),cars.filter(c=>c.place===1).length+" / 4"]
+  }))))
+ }else{
+  view.innerHTML=["feedback","matched"].map((batch,i)=>card(i?"同速同放行 · 109.5%":"固定 106% 对反馈型",i?"同时申请出场，反馈型可根据滑移记忆降速。":"反馈型延后申请出场。两种试验均交换申请优先级。",table(["站名","反馈型杆位","反馈型胜场","平均领先秒"],Object.keys(tracks).map(t=>{
+   const pairs=data[batch].filter(m=>m.track===t&&m.cars.length===2),drivers=pairs.map(m=>m.cars.find(c=>c.pilot==="feedback"))
+   return [t===k?'<strong class="best">'+tracks[t]+'</strong>':tracks[t],drivers.filter(c=>c.grid===1).length+" / 2",drivers.filter(c=>c.place===1).length+" / 2",fixed(mean(pairs.map((m,j)=>m.cars.find(c=>c.pilot==="fixed").time-drivers[j].time)))]
+  })))).join("")
+ }
+}
+track.innerHTML=Object.keys(tracks).map(k=>'<option value="'+k+'">'+tracks[k]+'</option>').join("")
+track.onchange=render
+;["节奏与胎耗","人车适配","策略交锋","反馈车手"].forEach((name,i)=>{let b=document.createElement("button");b.textContent=name;b.onclick=()=>{tab=i;render()};nav.append(b)})
+render()
+</script>
+</html>

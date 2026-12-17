@@ -9,10 +9,11 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from arena import core
+from arena import core, recording
 from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
-from constructor import load_grid
+from constructor import AERO_TRIAL, Machine, load_grid
 from grand_prix import race_class
+from race_formats import FORMATS
 from dynamics import brake_limit, clamp
 from functools import partial
 
@@ -59,6 +60,19 @@ def pedals(keys, previous):
     return dict(keys,left=max(0.,target),right=max(0.,-target),brake=pressure), (raw,pressure,last)
 
 
+def validate_inputs(inputs, humans, multi):
+    if not isinstance(inputs, list) or len(inputs) != humans:
+        raise ValueError("bad controls")
+    for keys in inputs:
+        if (not isinstance(keys, dict) or type(keys.get("boost")) is not bool or
+                not all(isinstance(keys.get(a), (float, int)) and 0 <= keys[a] <= 1
+                        for a in ("gas", "brake", "left", "right"))):
+            raise ValueError("bad controls")
+        pit = keys.get("pit", 0)
+        if multi and (type(pit) is not int or not 0 <= pit <= 4):
+            raise ValueError("bad tyre request")
+
+
 def save(replay):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     RUNS.mkdir(exist_ok=True)
@@ -70,6 +84,8 @@ def save(replay):
 
 class Live:
     def __init__(self, commands, names, humans, seed, designs=None,mode="sprint"):
+        if type(humans) is not int or not 0 <= humans <= 2 or len(commands)+humans != len(names):
+            raise ValueError("one name per occupied seat required")
         self.mode = mode
         self.designs = designs
         self.commands, self.names, self.humans = commands, names, humans
@@ -83,53 +99,42 @@ class Live:
 
     def reset(self, seed):
         self.close()
+        self.limits = core.budget.policy(live=True, mode=self.mode)
         self.controls = [(0.,0.,0.)]*self.humans
         self.game = race_class(self.mode)(len(self.names), seed, self.designs,track=PLAY_TRACKS[seed%len(PLAY_TRACKS)])
-        self.replay = dict(header=self.game.header(), names=self.names, frames=[self.game.frame()])
+        self.recorder = recording.Recorder(self.game, self.names)
+        self.replay = self.recorder.doc
         if self.humans:
             self.replay["human_seats"] = self.humans
-        if self.mode=="gp":
-            self.replay.update(actions=[],stride=10)
         return dict(**self.replay, humans=self.humans)
 
     def tick(self, inputs):
         g = self.game
         if g.done:
             raise ValueError("finished")
-        if len(inputs) != self.humans or not all(isinstance(k, dict) and type(k.get("boost")) is bool and
-                all(isinstance(k.get(a), (float, int)) and 0 <= k[a] <= 1
-                    for a in ("gas", "brake", "left", "right")) for k in inputs):
-            raise ValueError("bad controls")
+        # 全部座位通过校验后再更新操控历史。 Validate every seat before advancing input filters.
+        validate_inputs(inputs, self.humans, g.multi)
         orders = {}
         for i, keys in enumerate(inputs):
             smooth, self.controls[i] = pedals(keys,self.controls[i])
             orders[i] = keyboard(g.cars[i],smooth)
-        if g.multi:
-            for i,k in enumerate(inputs):
-                if type(k.get("pit",0))!=int or not 0<=k.get("pit",0)<=4:
-                    raise ValueError("bad tyre request")
-                orders[i]["pit"] = k.get("pit",0)
+            if g.multi:
+                orders[i]["pit"] = keys.get("pit",0)
                 if g.cars[i]["lane"]!="TRACK":
                     orders[i]["left"] = 0.
         # 等玩家发车再启动 AI。 Keep the pre-race pause outside the startup deadline.
         if not g.turn:
             for cmd, name in zip(self.commands, self.names[self.humans:]):
-                self.bots.append(core.Bot(cmd, name, getattr(g,"match_ms",None)))
+                self.bots.append(core.Bot(cmd, name, self.limits["match_ms"]))
         frame = core.play_turn(g, self.bots, orders, self.humans)
-        if self.mode=="gp":
-            self.replay["actions"].append(frame["actions"])
-            if g.done or not g.turn%10:
-                self.replay["frames"].append(frame)
-            self.last_frame = frame
-        else:
-            self.replay["frames"].append(frame)
+        self.recorder.append(frame, g.turn, g.done)
         out = dict(frame=frame, done=g.done)
         if g.done:
             for bot in self.bots:
                 bot.close()
             self.replay["result"] = core.replay_result(dict(
                 **g.result(), names=self.names, bots=[b.report() for b in self.bots],
-                limits=core.budget.policy(live=True,mode=self.mode)))
+                limits=self.limits))
             out["file"] = save(self.replay).name
             out["score"] = self.replay["result"]["score"]
             self.bots.clear()
@@ -163,10 +168,10 @@ def serve(live, port, html, auto_open):
                 if not 0 < size <= 2048:
                     raise ValueError()
                 data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    raise ValueError("expected request object")
                 if self.path in ("/session", "/replay"):
-                    out = live.replay.copy()
-                    if live.mode=="gp" and live.game.turn%10 and not live.game.done:
-                        out["frames"] = [*out["frames"],live.last_frame]
+                    out = live.recorder.live_snapshot()
                     if self.path == "/replay":
                         if data.get("track") != out["header"]["track"] or data.get("turn") != live.game.turn:
                             return self.send_error(409)
@@ -204,30 +209,40 @@ def serve(live, port, html, auto_open):
             pass
 
 
-def qualify(commands, names, seed, designs):
+def qualify(commands, names, seed, designs, *, sprint=Game):
     results = []
     for i, design in enumerate(designs):
-        result, replay = core.run_match(partial(Game, designs=[design],track=PLAY_TRACKS[seed]), [commands[i]], [names[i]], seed)
+        result, replay = core.run_match(partial(sprint, designs=[design],track=PLAY_TRACKS[seed]), [commands[i]], [names[i]], seed)
         path = save(replay)
         car = result["stats"]["cars"][0]
         bot = result["bots"][0]
         if result["match_wall_exceeded"] or bot["dead"] or bot["faults"] or car["finish"] is None:
             raise RuntimeError(f"排位未有效完赛，请检查 {path}")
         results.append(dict(entry=i, driver=names[i], car=design["car_name"], finish=car["finish"],
+                            adjusted_time=car.get("adjusted_time",car["finish"]),
                             carry=carry_over(car), replay=str(path)))
-    return sorted(results, key=lambda r:r["finish"])
+    return sorted(results, key=lambda r:r["adjusted_time"])
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--track", choices=PLAY_TRACKS, default=PLAY_TRACKS[0])
-    parser.add_argument("--mode",choices=["sprint","short","gp"],default="sprint")
+    parser.add_argument("--mode",choices=tuple(FORMATS),default="sprint")
     entries = parser.add_mutually_exclusive_group()
     entries.add_argument("--car", type=Path, action="append", help="one design per seat, humans first")
     entries.add_argument("--team", action="append", help="frozen team entry per seat")
     parser.add_argument("--db", type=Path, help="constructor ledger for --team")
     parser.add_argument("--live", action="store_true")
-    parser.add_argument("--weekend", action="store_true", help="solo qualifying then hot-start sprint")
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
+    formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
+    parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
+    parser.add_argument("--soft-range",action="store_true",help="experimental softer dry short race range")
+    parser.add_argument("--recharge",action="store_true",help="short race lap recovery limit")
+    parser.add_argument("--energy",action="store_true",help="share a deployment allowance between Q and race")
+    parser.add_argument("--tread",action="store_true",help="fixed wet short race with groove wear")
+    parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
+    parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
@@ -261,7 +276,22 @@ def main():
     args = parser.parse_args()
     if args.db and not args.team:
         parser.error("--db requires --team")
+    if args.aero_trial and ((args.mode != "sprint" and not args.shared) or args.live or args.humans or not (args.car or args.team)):
+        parser.error("--aero-trial requires an AI sprint or --shared weekend and --car or --team without --live")
+    direct = not (args.live or args.humans or args.legacy_guided)
+    if direct:
+        from direct import DirectSprint, DirectRace
+    if args.soft_range and (not direct or args.mode!="short" or args.weekend or args.tread):
+        parser.error("--soft-range requires a dry direct short race without legacy qualifying")
+    if args.recharge and (not direct or args.mode!="short" or args.weekend or args.energy):
+        parser.error("--recharge requires a fresh direct short race without --energy")
+    if args.energy and (not direct or args.mode!="short" or not args.shared):
+        parser.error("--energy requires a shared direct short race")
+    if args.tread and (not direct or args.mode!="short" or args.weekend):
+        parser.error("--tread requires direct short without legacy weekend")
     drivers = args.players
+    if not drivers and direct:
+        drivers = [ROOT/"drivers"/"free.py"]*2
     if not drivers and args.humans < 2:
         drivers = [ROOT/"drivers"/"vector.py"]
         if not args.humans:
@@ -270,15 +300,23 @@ def main():
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):
         parser.error("driver file missing")
+    sprint = DirectSprint if direct else Game
     try:
         designs = load_grid(args.car, len(drivers)+args.humans)
         if args.team:
             from workshop import frozen_grid
             designs = frozen_grid(args.team, len(drivers)+args.humans, args.track, args.db)
+        if args.aero_trial:
+            # 先验完整阵容，避免部分车手已跑完排位。 Validate all entries before qualifying.
+            for design in designs:
+                Machine(design, aero_model=AERO_TRIAL)
+            sprint = partial(sprint, aero_model=AERO_TRIAL)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.weekend and (args.live or args.humans or not designs):
         parser.error("--weekend requires AI drivers and --car or --team entries")
+    if args.shared and (args.live or args.humans or args.mode=="sprint" or len(drivers)<2):
+        parser.error("--shared requires --mode short or gp and 2–22 AI drivers")
     commands = [core.command_for(p.resolve(), RUNS/"build") for p in drivers]
     names = [f"P{i+1}" for i in range(args.humans)] + [p.stem for p in drivers]
     seed = PLAY_TRACKS.index(args.track)
@@ -292,14 +330,38 @@ def main():
             live.close()
     else:
         grid, carry = None, None
-        if args.weekend:
-            grid = qualify(commands, names, seed, designs)
+        if args.shared:
+            from weekend import qualify as shared_qualify
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,energy=args.energy,
+                                  aero_model=AERO_TRIAL if args.aero_trial else None)
+            order = grid["grid"]
+            commands = [commands[i] for i in order]
+            names = [names[i] for i in order]
+            if designs:
+                designs = [designs[i] for i in order]
+        elif args.weekend:
+            grid = qualify(commands, names, seed, designs, sprint=sprint)
             order = [r["entry"] for r in grid]
             commands = [commands[i] for i in order]
             names = [names[i] for i in order]
             designs = [designs[i] for i in order]
             carry = [r["carry"] for r in grid]
-        result, replay = core.run_match(partial(race_class(args.mode), designs=designs, carry=carry,track=args.track), commands, names, seed)
+        race = sprint if args.mode == "sprint" else race_class(args.mode)
+        if direct and args.mode!="sprint":
+            race = partial(DirectRace,mode=args.mode)
+        if args.tread:
+            from surface_lab import TreadRace
+            race = partial(TreadRace,mode="short",weather="lasting")
+        if args.soft_range:
+            from nomination import NominationRace
+            race = partial(NominationRace,mode="short",weather="dry")
+        if args.recharge:
+            race = partial(race,recharge=True)
+        if args.energy:
+            race = partial(race,allowance=[grid["entries"][i]["allowance_kj"] for i in order])
+        if args.shared and args.aero_trial:
+            race = partial(race, aero_model=AERO_TRIAL)
+        result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)
         if grid:
             result["qualifying"] = grid
         result["replay"] = str(save(replay))

@@ -16,6 +16,8 @@ import {existsSync} from 'node:fs'
   assert.deepEqual(mapState({lane:'TRACK'},true,false,true),['VSC','warn'])
   assert.deepEqual(mapState({lane:'SERVICE',pit:{serving:8}},true),['停罚','warn'])
   assert.deepEqual(mapState({flag:'RETIRED'},true,true),['退赛','out'])
+  assert.deepEqual(mapState({flag:'RETIRED',reason:'race_time_limit'},true,true),['时间到','out'])
+  assert.deepEqual(mapState({flag:'BLACK_WHITE',reason:'slow_driving'},true),['慢驶警告','warn'])
   assert.deepEqual(mapState({finish:90,classified:true},true,true),['完赛','done'])
   assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
   assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
@@ -63,6 +65,11 @@ assert.deepEqual(interventions({scrub:.15,reasons:['slip']}),['轮胎侧滑'])
   sportingFlags(frame,frame,0,String,signal,penalty)
   assert.equal(signal.hidden,true)
   assert.equal(penalty.hidden,true)
+  for(const [flag,reason,text] of [['BLACK_WHITE','slow_driving','黑白旗 · 持续慢驶'],
+    ['BLACK','slow_driving','黑旗 · 持续慢驶'],['RETIRED','race_time_limit','比赛时间到 · 未完赛']]){
+    sportingFlags({...frame,cars:[{...car,flag,reason},car]},frame,0,String,signal,penalty)
+    assert.equal(penalty.textContent,'0　'+text)
+  }
 }
 {
   const old={lane:'TRACK',s:32469.376,v:95.005/3.6,strikes:0,penalty_s:0,race_flag:'GREEN'}
@@ -156,7 +163,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -274,13 +281,13 @@ if(process.argv[2]){
     if(!file.endsWith('.json.gz'))continue
     const {header,names,result,frames}=JSON.parse(gunzipSync(await readFile(dir+file)))
     const id=header.track
-    assert.ok(['sprint-4','sprint-5','sprint-6'].includes(header.rules))
+    assert.ok(['sprint-4','sprint-5','sprint-6','sprint-7'].includes(header.rules))
     for(const [i,bot] of result.bots.entries()){
       assert.ok(!bot.dead&&!bot.faults.length)
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

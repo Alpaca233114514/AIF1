@@ -1,4 +1,4 @@
-"""Deterministic dry tyres. Order is FL, FR, RL, RR. Distances in metres."""
+"""Deterministic tyres. Order is FL, FR, RL, RR. Distances in metres."""
 from math import sqrt
 
 NAMES = ("SOFT", "MEDIUM", "HARD")
@@ -6,10 +6,15 @@ NAMES = ("SOFT", "MEDIUM", "HARD")
 SPECS = ((1.021, 113., 94., 7.), (1., 190., 98., 10.), (.995, 275., 102., 14.))
 
 
+RACE_SPECS = ((1.04, 119., 94., 7.), SPECS[1], (.976, 275., 102., 14.))
+
+
 class Tyres:
-    def __init__(self, compound):
+    def __init__(self, compound, *, name=None, spec=None, balanced=False):
         self.kind = compound
-        self.peak, self.km, self.opt, self.tau = SPECS[compound-1]
+        self.name = name or NAMES[compound-1]
+        self.peak, self.km, self.opt, self.tau = spec or (RACE_SPECS if balanced else SPECS)[compound-1]
+        self.slick_peak = None
         self.distance = 0.
         self.life = [1.]*4
         self.skin = [75.]*4
@@ -23,7 +28,9 @@ class Tyres:
             delta = .62*self.skin[i]+.38*self.core[i]-self.opt
             heat = min(.19, .00013*delta**2)
             loss = .045*(1-life)+.45*max(0., .36-life)**1.65+.82*max(0., .15-life)
-            self.grip[i] = self.peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
+            # 残余沟深决定排水能力。 Worn grooves approach slick contact on the same wet road.
+            peak = self.peak if self.slick_peak is None else self.slick_peak+(self.peak-self.slick_peak)*life
+            self.grip[i] = peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
         self.brake = min(1.04, .33*sum(self.grip[:2])+.17*sum(self.grip[2:]))
         self.drive = min(1.04, sum(self.grip[2:])*.5)
         # 弯中外侧承重更多。 Outside tyres carry more load in corners.
@@ -43,10 +50,13 @@ class Tyres:
             brake = min(1.2, forces.braking/32)
             power = min(1.3, forces.drive/16)
         self.distance += ds
+        total_load = sum(loads) if loads is not None else None
+        base_heat = 35+min(1.,speed/22)*31
+        slip_heat = min(.42,.08*ds) if progressive else 1.1
         for i in range(4):
             sliding = slide[i//2] if isinstance(slide,tuple) else slide
             if loads is not None:
-                load = 4*loads[i]/sum(loads)
+                load = 4*loads[i]/total_load
             else:
                 outside = (i%2 == 1) == (curve > 0)
                 load = 1+(.32 if outside else -.32)*min(lateral,1.)
@@ -59,8 +69,7 @@ class Tyres:
             # 滑磨生热取决于滑行距离，重载时接地面积增加，单位面积温升趋缓。
             # Slip heating scales with travel. A loaded contact patch spreads heat over more area.
             heat = stress-.38*max(0.,stress-1.15) if progressive else stress
-            target = 35+min(1.,speed/22)*31+35*(heat-.48)+.16*speed
-            slip_heat = min(.42,.08*ds) if progressive else 1.1
+            target = base_heat+35*(heat-.48)+.16*speed
             self.skin[i] += (target-self.skin[i])*.1/self.tau + slip_heat*sliding*load
             self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
             hot = max(0., self.skin[i]-self.opt-14)
@@ -72,7 +81,7 @@ class Tyres:
         self.refresh()
 
     def state(self):
-        return dict(compound=NAMES[self.kind-1], distance=round(self.distance,2),
+        return dict(compound=self.name, distance=round(self.distance,2),
                     life=[round(v,5) for v in self.life], temperature=[round(v,1) for v in self.skin],
                     core=[round(v,1) for v in self.core], damage=[round(v,5) for v in self.damage],
                     grip=[round(v,5) for v in self.grip])

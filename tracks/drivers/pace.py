@@ -179,7 +179,17 @@ def drive(factor):
             left = line_offset if "total_laps" in obs else car["left"]
             boost = int(factor > .95 and car["v"] < 65 and safe > car["v"]+12)
         pit = []
-        if "total_laps" in obs:
+        if "qualifying" in obs:
+            # 快车连续冲刺，稳健车等首批离开、有余量再冷却。 Bank early or wait for clear air.
+            q = obs["qualifying"]
+            intent = 1
+            if factor <= .95:
+                if car["lane"]=="GARAGE" and obs["turn"]<120:
+                    intent = 0
+                elif car["lap_type"]=="FLY" and q["remaining_ms"]>150000:
+                    intent = 0
+            pit = [int(car["lane"]=="GARAGE"), intent]
+        elif "total_laps" in obs:
             if not modern:
                 safe = min(safe,car["traffic_speed"])
             laps, lap = obs["total_laps"], obs["lap"]
@@ -200,6 +210,10 @@ def drive(factor):
                 if abs(other["left"]-car["left"]) < (other["width"]+car["width"])/2:
                     gap = distance - (other["length"]+car["length"])/2
                     safe = min(safe, max(0., other["v"] + .6*(gap - 1.5 - .2*car["v"])))
+        for order in obs.get("control",{}).get("give_back",()):
+            if order["seat"]==obs["seat"]:
+                safe = min(safe,max(5.,obs["cars"][order["other"]]["v"]-6.))
+                boost = 0
         print(min(96, safe), left, boost, *pit, flush=True)
 
 

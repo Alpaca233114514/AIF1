@@ -19,7 +19,9 @@ LONGITUDINAL_WEIGHT = .35  # 循迹辅助优先转向。 Guided steering retains
 
 
 def clamp(x, lo, hi):
-    return max(lo, min(hi, x))
+    # 保持与 max(lo, min(hi, x)) 相同的相等边界。 Match the original tie order, including signed zero.
+    bounded = x if x < hi else hi
+    return bounded if bounded > lo else lo
 
 
 def reset_turn(c):
@@ -57,7 +59,7 @@ def tyres(c, v, beta, front, rear, h, longitudinal=0., geometry=STANDARD):
     return fa, ra, abs(fa)>=front, abs(ra)>=rear
 
 
-def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0., guidance=None, geometry=STANDARD):
+def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0., guidance=None, geometry=STANDARD, limit_gain=False, direct_steer=None):
     share, a, b = geometry.front, geometry.a, geometry.b
     if v < .1:
         c.update(yaw=0.,yaw_rate=0.,steer=0.,fy_front=0.,fy_rear=0.)
@@ -68,31 +70,35 @@ def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False,
     speed = max(2. if combined else 6.,v)
     course = asin(clamp(side/v,-1.,1.))
     beta = course-c["yaw"]
-    # 跟踪目标走线，前馈补偿转向建立时间。 Preview curvature during turn-in.
-    limit = min(front/share, rear/(1-share))
-    response = min(.24*v, 6.1-.014*v)
-    effect = c["fy_front"]+c["fy_rear"]-v*v*curvature
-    predicted = side+.095*effect
-    cap = min(.95*limit, 21.)
-    # 小幅输入减小反馈增益，避免持续打舵时左右振荡。 Reduce hunting near the requested line.
-    dynamic = "wheel_load" in c
-    gain = 5.+2.*clamp(abs(error)-1.5,0.,1.) if dynamic else 8.
-    desired = clamp(error*2.7,-response,response)
-    if guidance is not None:
-        # 引导只给出参考横向速度和加速度，轮胎仍限制实际转向。 Feed forward the path, never the pose.
-        velocity,acceleration = guidance
-        desired = clamp(velocity+2.7*error,-.65*v,.65*v)+acceleration/gain
-    request = cap*tanh((desired-predicted)*gain/cap)
-    demand = clamp(v*v*ahead+request,-limit,limit)
-    rate = demand/speed
-    wheel = atan(WHEELBASE*rate/speed) + demand*(share/front-(1-share)/rear)/15
-    target_beta = b*rate/speed-demand*(1-share)/rear/15
-    if dynamic:
-        slip_error = beta-target_beta
-        recovery = clamp((abs(slip_error)-.025)*14.,0.,1.)
-        wheel += (.065+.08*recovery)*(rate-c["yaw_rate"])+(.24+.76*recovery)*slip_error
+    if direct_steer is not None:
+        wheel = direct_steer
     else:
-        wheel += .105*(rate-c["yaw_rate"])+.46*(beta-target_beta)
+        # 跟踪目标走线，前馈补偿转向建立时间。 Preview curvature during turn-in.
+        limit = min(front/share, rear/(1-share))
+        response = min(.24*v, 6.1-.014*v)
+        effect = c["fy_front"]+c["fy_rear"]-v*v*curvature
+        predicted = side+.095*effect
+        cap = min(.95*limit, 21.)
+        # 小幅输入减小反馈增益，避免持续打舵时左右振荡。 Reduce hunting near the requested line.
+        dynamic = "wheel_load" in c
+        span = clamp(response/2.7-1.5,.3,1.) if limit_gain else 1.
+        gain = 5.+2.*clamp((abs(error)-1.5)/span,0.,1.) if dynamic else 8.
+        desired = clamp(error*2.7,-response,response)
+        if guidance is not None:
+            # 引导只给出参考横向速度和加速度，轮胎仍限制实际转向。 Feed forward the path, never the pose.
+            velocity,acceleration = guidance
+            desired = clamp(velocity+2.7*error,-.65*v,.65*v)+acceleration/gain
+        request = cap*tanh((desired-predicted)*gain/cap)
+        demand = clamp(v*v*ahead+request,-limit,limit)
+        rate = demand/speed
+        wheel = atan(WHEELBASE*rate/speed) + demand*(share/front-(1-share)/rear)/15
+        target_beta = b*rate/speed-demand*(1-share)/rear/15
+        if dynamic:
+            slip_error = beta-target_beta
+            recovery = clamp((abs(slip_error)-.025)*14.,0.,1.)
+            wheel += (.065+.08*recovery)*(rate-c["yaw_rate"])+(.24+.76*recovery)*slip_error
+        else:
+            wheel += .105*(rate-c["yaw_rate"])+.46*(beta-target_beta)
     angle = clamp(wheel,-.55,.55)
     c["steer"] += clamp((angle-c["steer"])*h/(.034+h),-1.7*h,1.7*h)
     rolling = v if combined else speed

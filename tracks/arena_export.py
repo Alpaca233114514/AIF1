@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 CAR = ("team version car grid place status qualifying finish adjusted_time penalty_s finish_adjustment_s "
        "completed classified lap_start stops best_lap peak_kmh flag retired strikes reason").split()
 ENTRY = "team version rank rating provisional races opponents tracks bootstrap_95".split()
-POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish "
+POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish reason "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
 RULINGS = dict(no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
@@ -73,7 +73,8 @@ def race_records(replay, event, leaders):
             elapsed = adjusted_time(car)
             if elapsed and elapsed > 0:
                 finishes.append((elapsed, car["lap_start"], seat))
-        penalties_at = [p["turn"] * header["dt"] for p in penalties if p["seat"] == seat]
+        # 罚时和过线统一到微秒。 Match the precision of official crossings at lap boundaries.
+        penalties_at = [round(p["turn"] * header["dt"], 6) for p in penalties if p["seat"] == seat]
         lap, start, limits = 0, 0, 0
         for frame in replay["frames"]:
             c = frame["cars"][seat]
@@ -123,12 +124,17 @@ def playback(folder, event, layouts, race=None, leaders=None):
     return output
 
 
+def live_leader(cars):
+    eligible = (i for i, car in enumerate(cars) if car.get("flag") not in ("BLACK", "RETIRED"))
+    return max(eligible, key=lambda i: cars[i]["s"], default=None)
+
+
 def project(replay, track, names, layouts):
     header = replay["header"]
     if (header["format"] != "AIF1/1" or header["track"] != track or names != replay["names"]
             or track not in read(ROOT / "circuits.json")):
         raise ValueError("赛道或发车名单与回放不符，轨迹仅支持天梯目录内的赛道")
-    if replay.get("stride") in (0, 10):
+    if replay.get("stride", 1) != 1:
         from verify import verify
         verify(replay, expand=True)
     if track not in layouts:
@@ -174,17 +180,23 @@ def project(replay, track, names, layouts):
         frames.append([t, *(round(c["s"], 2) for c in cars)])
         poses.append([[round(v, 5) if isinstance(v, float) else v
                        for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)] for car in cars])
-        first = max(range(len(cars)), key=lambda i: cars[i]["s"])
+        first = live_leader(cars)
         if previous is not None:
-            if first != leader and previous[leader].get("finish") is None:
-                moments.append(dict(time=t, label=names[first] + " · 取得领先"))
+            if (first is not None and leader is not None and first != leader
+                    and previous[leader].get("finish") is None):
+                moments.append(dict(time=t, label=names[first] + " · 取得领先", seat=first))
             for i, (name, car, last) in enumerate(zip(names, cars, previous)):
                 if car.get("stops", 0) > last.get("stops", 0):
                     moments.append(dict(time=t, label=name + " · 进站换胎", seat=i))
                 if car.get("penalty_s", 0) < last.get("penalty_s", 0):
                     moments.append(dict(time=t, label=name + " · 已执行罚时", seat=i, kind="control"))
                 if car.get("flag") in ("BLACK", "RETIRED") and car.get("flag") != last.get("flag"):
-                    moments.append(dict(time=t, label=name + (" · 黑旗" if car["flag"] == "BLACK" else " · 退赛"),
+                    if car.get("reason") == "slow_driving":
+                        continue
+                    label = "黑旗" if car["flag"] == "BLACK" else "退赛"
+                    if car.get("reason") == "race_time_limit":
+                        label = "比赛时间到 · 未完赛"
+                    moments.append(dict(time=t, label=name + " · " + label,
                                         seat=i, kind="control"))
         previous, leader = cars, first
     result = replay.get("result", {})
@@ -202,6 +214,8 @@ def project(replay, track, names, layouts):
             r["reason"], "比赛接触 · 不处罚")
         verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
                    "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
+        if r["reason"] == "slow_driving":
+            verdict = "持续慢驶 · " + ("黑旗" if r["decision"]=="disqualified" else "黑白旗警告")
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
                             seat=seat, kind="review"))
     for event in stats.get("pit_events",[]):
@@ -233,13 +247,15 @@ def project(replay, track, names, layouts):
                   track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
                   timings=timings, seed=result.get("seed"), flags=flags, laps=header.get("laps", 1),
                   rules=header.get("rules"), score=result.get("score"))
+    if "surface" in header:
+        output["surface"] = select(header["surface"],["version","weather"])
     if returns:
         output["giveBack"]=returns
     if has_trace:
         output["telemetry"] = traces
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry", "limit"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 18)}:
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 19)}:
         from constructor import FIELDS
         output["designs"] = [
             dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})

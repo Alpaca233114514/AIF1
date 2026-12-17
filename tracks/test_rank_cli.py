@@ -53,8 +53,11 @@ class RankClientTests(unittest.TestCase):
         return json.loads(err.getvalue() if code==2 else out.getvalue())
 
     def test_flags_never_turn_local_into_an_upload(self):
+        self.assertEqual(self.cli("--local","games")["games"][0]["seats_per_match"],22)
         for args in (("--local","spec"),("spec","--local")):
-            self.assertEqual(self.cli(*args)["laps"],12)
+            spec = self.cli(*args)
+            self.assertEqual((spec["laps"], spec["seats_per_match"]), (12,22))
+        self.assertEqual(len(self.cli("--local","opponents")["opponents"]),7)
         self.cli("--local","submit",self.src,"--db",self.root/"absent.db",code=2)
         self.assertEqual(self.calls,[])
 

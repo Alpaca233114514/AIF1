@@ -13,6 +13,16 @@ from verify import verify
 
 
 class GrandPrixTests(unittest.TestCase):
+    def test_probe_uses_the_requested_grid_size(self):
+        from gp_probe import probe_grid
+        for size in (2, 8, 9, 22):
+            names, drivers, designs = probe_grid(size)
+            self.assertEqual((len(set(names)), len(drivers), len(designs)), (size,)*3)
+            self.assertTrue(all((ROOT/"drivers"/file).is_file() for file in drivers))
+        for size in (1, 23):
+            with self.assertRaises(ValueError):
+                probe_grid(size)
+
     def test_grid_encoding_matches_protocol(self):
         from game import Game
         g = GrandPrix(22,0,track="shanghai",mode="short")
@@ -20,6 +30,26 @@ class GrandPrixTests(unittest.TestCase):
             for i in range(22):
                 self.assertEqual(g.encode(i),Game.encode(g,i))
             g.step({})
+
+    def test_wire_preview_wraps_without_caching_live_limits(self):
+        from game import Game
+        for track in ("shanghai", "monaco", "spa"):
+            with self.subTest(track=track):
+                g = GrandPrix(2,0,track=track,mode="short")
+                g.turn = 40
+                for car in g.cars:
+                    car["s"] = g.length - .25
+                g.rubber[1].life = [.2]*4
+                g.rubber[1].refresh()
+                for seat in (0,1,0):
+                    self.assertEqual(g.encode(seat),Game.encode(g,seat))
+                self.assertNotEqual(g.observe(0)["limits"],g.observe(1)["limits"])
+                preview = g.observe(0)["preview"]
+                preview[0][0] = 12345
+                self.assertEqual(g.encode(1),Game.encode(g,1))
+                g.step({})
+                for seat in (0,1):
+                    self.assertEqual(g.encode(seat),Game.encode(g,seat))
 
     def test_new_grids_and_boxes(self):
         for track,turns in (("monza",11),("silverstone",18),("suzuka",18),("spa",19)):

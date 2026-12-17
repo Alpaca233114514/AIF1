@@ -1,0 +1,62 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from arena.recording import Recorder
+from direct import DirectQ, DirectRace, DirectSprint, VERSION
+from drivers.free import Driver
+from workshop import PRESETS
+from verify import verify
+
+
+class DirectTests(unittest.TestCase):
+    def test_no_advice_on_wire(self):
+        for cls,opts in [(DirectSprint,{}),(DirectQ,dict(stage="Q")),(DirectRace,dict(mode="short"))]:
+            game = cls(2,0,PRESETS[:2],track="shanghai",**opts)
+            with patch("dynamics.brake_capacity",side_effect=AssertionError), patch.object(
+                    game,"preview_limits",side_effect=AssertionError):
+                frame = json.loads(game.encode(0))
+            self.assertEqual(frame["driving"],VERSION)
+            self.assertEqual(frame,game.observe(0))
+            self.assertTrue(all(len(row)==2 for row in frame["layout"]))
+            self.assertFalse({"limits","brake","brake_grip"} & frame.keys())
+            car = frame["car"]
+            self.assertFalse({"traffic_speed","wheel_grip","line_target"} & car.keys())
+            self.assertFalse({"target_left","guide","blocked","merge"} & car.get("pit",{}).keys())
+            self.assertNotIn("grip",car.get("tyres",{}))
+            Driver(frame).drive(frame)
+
+    def test_steering_is_not_a_path_target(self):
+        g = DirectSprint(1,0,track="shanghai")
+        c = g.cars[0]
+        c.update(v=20.,s=max(g.rows,key=lambda r:abs(r[8]))[0])
+        c["passed"] = sum(gate["s"]<=c["s"] for gate in g.checkpoints)
+        with patch("steering.atan",side_effect=AssertionError):
+            g.step({0:g.decode(0,"D 0 0 0 0")})
+            self.assertEqual(c["steer"],0.)
+            g.step({0:g.decode(0,"D 0 0.3 0 0")})
+            self.assertGreater(c["steer"],0.)
+            self.assertLessEqual(c["steer"],.17+1e-8)
+
+    def test_decode(self):
+        g = DirectQ(2,0,track="shanghai",stage="Q")
+        for cmd in ("96 0 0 1 1","D 0 0 1 1","D 1 .56 1 1 1","D nan 0 0 0 1",
+                    "D 1.01 0 0 0 1","D 1 0 1 5 1","D 1 0 1 0 3"):
+            with self.assertRaises(ValueError):
+                g.decode(0,cmd)
+        with self.assertRaises(ValueError):
+            g.step({0:dict(v=50.,left=2.)})
+        self.assertEqual(g.decode(0,"D -1 -.55 0 2 1"),dict(pedal=-1.,steer=-.55,boost=0,pit=2,q=1))
+
+    def test_replay_and_fault(self):
+        g = DirectRace(2,0,PRESETS[:2],track="shanghai",mode="short")
+        g.sample_stride = 0
+        rec = Recorder(g,["A","B"],actions_only=True)
+        while not g.done:
+            frame = g.step({i:g.decode(i,"D -1 0 0 2") for i in range(2) if g.driver_active(i)})
+            rec.append(frame,g.turn,g.done)
+        rec.doc["result"] = g.result()
+        self.assertEqual(verify(rec.doc),g.turn)
+        rec.doc["actions"][0][0]["left"] = 0.
+        with self.assertRaises(ValueError):
+            verify(rec.doc)

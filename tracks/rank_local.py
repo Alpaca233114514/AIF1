@@ -10,7 +10,7 @@ from constructor import normalize
 from game import IDS, PHYSICS, ROOT
 from grand_prix import GrandPrix, LADDER_LAPS, LADDER_VERSION
 from ladder import Ladder, equipment
-from ladder_rules import GRID
+from ladder_rules import LADDER_GRID
 from workshop import DB, PRESETS
 
 DRIVERS = ROOT/"drivers"
@@ -20,7 +20,7 @@ OPPONENTS = {"ai:aif1:"+Path(name).stem:DRIVERS/name for name in
 
 def local_test(args, save):
     ids = args.opp or ["ai:aif1:vector"]
-    if len(ids)>=GRID or len(set(ids))!=len(ids) or any(k not in OPPONENTS for k in ids):
+    if len(ids)>len(OPPONENTS) or len(set(ids))!=len(ids) or any(k not in OPPONENTS for k in ids):
         raise ValueError("请从 --local opponents 中选择最多七名不同对手")
     if args.file.suffix.lower() not in (".cpp",".cc",".cxx",".py"):
         raise ValueError("本地试跑需要可信的 C++17 或 Python 源文件")
@@ -119,10 +119,10 @@ def ledger(args, league, save, output_path):
 
 def run(args, save, output_path):
     if args.cmd=="games":
-        return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=GRID)])
+        return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=LADDER_GRID)])
     if args.cmd=="spec":
         return dict(local=True,game_id="aif1",physics=PHYSICS,rules=LADDER_VERSION,laps=LADDER_LAPS,
-                    tracks=IDS,seats_per_match=GRID,limits=budget.policy(mode="short"))
+                    tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
         return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in OPPONENTS.items()
                                          if args.q.casefold() in k.casefold()])

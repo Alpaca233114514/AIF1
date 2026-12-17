@@ -1,3 +1,6 @@
+import gzip
+import json
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -6,7 +9,7 @@ from pathlib import Path
 
 from game import CIRCUITS, IDS, ROOT, read_circuits
 from ladder import Ladder, admission, audit
-from ladder_rules import MODES, board, championship, points, schedule
+from ladder_rules import MODES, board, championship, points, schedule, qualifying_grid
 from workshop import request, PRESETS
 
 
@@ -72,7 +75,9 @@ class RatingTests(unittest.TestCase):
             r["tickets"]["new"]="base"
         self.assertEqual(schedule(events,roster,dict(CIRCUITS,new="speed"))["track"],"new")
         roster["0"]["tickets"][IDS[0]]="different"
-        self.assertEqual(schedule(events,roster,CIRCUITS)["track"],IDS[0])
+        self.assertIsNone(schedule(events,roster,CIRCUITS))
+        roster["0"]["version"]+=1
+        self.assertIsNotNone(schedule(events,roster,CIRCUITS))
 
     def test_close_cutoff(self):
         roster = entries(9)
@@ -89,10 +94,37 @@ class RatingTests(unittest.TestCase):
         result=board(races,roster,CIRCUITS,samples=40)
         self.assertTrue(all(len(r["bootstrap_95"])==2 for r in result))
 
+    def test_grid_rotation_and_splits(self):
+        results = {t:dict(finish=90,splits=[30,60]) for t in "DCBA"}
+        results["B"] = dict(finish=None,splits=[])
+        self.assertEqual(qualifying_grid(results,2),list("CDA"))
+        results["A"]["splits"] = [31,59]
+        results["D"]["splits"] = [29,60]
+        self.assertEqual(qualifying_grid(results,2),list("ADC"))
+
     def test_cup_points(self):
         cars=points([dict(team=str(i),finish=x) for i,x in enumerate([77,77,88,None])])
         self.assertEqual([r["points"] for r in cars],[7.5,7.5,6,0])
         self.assertEqual([r["rank"] for r in championship([dict(cars=cars)])],[1,1,3,4])
+
+    def test_score_cutoff_never_creates_negative_points(self):
+        for mode, cutoff, total in (("sprint",8,36), ("short",8,36), ("gp",10,101)):
+            with self.subTest(mode=mode):
+                cars = []
+                for seat in range(22):
+                    t = 90 + (cutoff-1 if seat == cutoff else seat)
+                    car = dict(finish=t, status="OK")
+                    if mode != "sprint":
+                        car.update(classified=True, completed=12, lap_start=t)
+                    cars.append(car)
+                ranked = points(cars,mode)
+                self.assertEqual(sum(c["points"] for c in ranked), total)
+                self.assertEqual([c["points"] for c in ranked[cutoff-1:cutoff+1]], [.5,.5])
+                self.assertTrue(all(c["points"]==0 for c in ranked[cutoff+1:]))
+
+    def test_unknown_scoring_format_cannot_fall_back_to_short(self):
+        with self.assertRaises(ValueError):
+            points([], "typo")
 
     def test_catalog(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +135,50 @@ class RatingTests(unittest.TestCase):
             (p/"circuits.json").write_text('{"../new":"technical"}')
             with self.assertRaises(ValueError):
                 read_circuits(p)
+
+
+class CircuitLedgerTests(unittest.TestCase):
+    def test_first_open_race(self):
+        for changed in (False,True):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"first.db"
+
+                class DelayedConnection(sqlite3.Connection):
+                    def execute(self,sql,*args):
+                        # 在首次插入前让另一连接完成初始化。 Let the other opener commit first.
+                        if sql.startswith("INSERT INTO circuits") and not self.in_transaction:
+                            winner = Ladder(path)
+                            try:
+                                if changed:
+                                    with winner.db:
+                                        winner.db.execute("UPDATE circuits SET geometry='{}' WHERE track=?",(IDS[0],))
+                            finally:
+                                winner.close()
+                        return super().execute(sql,*args)
+
+                first = sqlite3.connect(path,factory=DelayedConnection)
+                second = sqlite3.connect(path)
+                try:
+                    with patch("ladder.sqlite3.connect",side_effect=[first,second]):
+                        if changed:
+                            with self.assertRaisesRegex(ValueError,"改变赛道"):
+                                Ladder(path)
+                        else:
+                            Ladder(path).close()
+                finally:
+                    first.close()
+                    second.close()
+
+    def test_existing_catalog_needs_no_write_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"existing.db"
+            writer = Ladder(path)
+            try:
+                writer.db.execute("BEGIN IMMEDIATE")
+                with patch("ladder.sqlite3.connect",return_value=sqlite3.connect(path,timeout=0)):
+                    Ladder(path).close()
+            finally:
+                writer.close()
 
 
 class LocalTests(unittest.TestCase):
@@ -136,6 +212,32 @@ class LocalTests(unittest.TestCase):
         self.assertFalse(self.ladder.roster()["A"]["setups"])
         self.assertEqual(self.ladder.register("A",ROOT/"drivers"/"reserve.py")["version"],3)
 
+    def test_workshop_changed_during_preflight(self):
+        before = self.ladder.roster()["A"]
+        car = deepcopy(before["design"])
+        car["rear_wing"]["angle"] = 20
+        driver = ROOT/"drivers"/"reserve.py"
+        with patch("ladder.preflight", side_effect=lambda *_: request("A","tune",car,db=self.db)):
+            with self.assertRaisesRegex(ValueError,"车队记录"):
+                self.ladder.register("A",driver)
+        self.assertEqual(self.ladder.roster()["A"],before)
+        self.ladder.register("A",driver)
+        self.assertEqual(self.ladder.roster()["A"]["design"],car)
+
+    def test_concurrent_change_during_unchanged_registration(self):
+        other = Ladder(self.db,classic=True)
+        self.addCleanup(other.close)
+
+        def read_then_replace():
+            snapshot = other.roster()
+            other.register("A",ROOT/"drivers"/"reserve.py")
+            return snapshot
+
+        with patch.object(self.ladder,"roster",side_effect=read_then_replace):
+            with self.assertRaisesRegex(ValueError,"报名版本"):
+                self.ladder.register("A")
+        self.assertEqual(self.ladder.roster()["A"]["version"],2)
+
     def test_weekend(self):
         race=self.ladder.run(1)["events"][0]
         self.assertEqual(audit([race])["replays"],3)
@@ -149,12 +251,46 @@ class LocalTests(unittest.TestCase):
         altered["cars"][0]["points"]=0
         with self.assertRaises(ValueError):
             audit([altered])
-        for field, value in (("grid", 99), ("status", "DNS"), ("faults", 99), ("splits", []),
+        with self.assertRaisesRegex(ValueError,"赛道类别"):
+            audit([dict(race,kind="wrong")])
+        altered=deepcopy(race)
+        winner, runner = altered["cars"]
+        runner.update(classified=True,lap_start=0,place=1,points=8)
+        winner.update(place=2,points=7)
+        altered["cars"].reverse()
+        with self.assertRaisesRegex(ValueError,"单圈成绩"):
+            audit([altered])
+        for field, value in (("peak_kmh",9999), ("q_faults",99), ("grid", 99), ("status", "DNS"), ("faults", 99), ("splits", []),
                              ("penalty_s", 99), ("adjusted_time", 0)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 altered=deepcopy(race)
                 altered["cars"][0][field]=value
                 audit([altered])
+
+    def test_penalty_changes_qualifying_order(self):
+        from ladder_rules import qualifying_grid
+        results = {"A":dict(finish=90.,adjusted_time=95.,splits=[30.,60.]),
+                   "B":dict(finish=91.,adjusted_time=91.,splits=[31.,61.])}
+        self.assertEqual(qualifying_grid(results,0),["B","A"])
+
+    def test_audit_checks_tied_qualifying_order(self):
+        race = self.ladder.run(1)["events"][0]
+        first,second = sorted(race["cars"],key=lambda c:c["grid"])
+        self.assertEqual(first["qualifying"],second["qualifying"])
+        with gzip.open(race["file"],"rt",encoding="utf-8") as f:
+            replay = json.load(f)
+        # 正赛和榜单同时换名，只有排位轮换能发现。 Swap both records to isolate the tie-break.
+        replay["names"].reverse()
+        replay["result"]["names"].reverse()
+        for bot,name in zip(replay["result"]["bots"],replay["names"]):
+            bot["name"] = name
+        for key in ("team","q_file","q_faults"):
+            first[key],second[key] = second[key],first[key]
+        race["file"] = self.db.parent/"swapped.gz"
+        with gzip.open(race["file"],"wt",encoding="utf-8",compresslevel=1) as f:
+            json.dump(replay,f)
+        with self.assertRaisesRegex(ValueError,"排位发车顺序"):
+            audit([race])
 
     def test_grid_blocker_gets_no_points(self):
         driver = self.db.parent/"stall.py"

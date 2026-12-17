@@ -8,15 +8,21 @@ root = Path(__file__).resolve().parents[1]
 files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
 files += ["tracks/"+name for name in (
+    "nomination.py","nomination_probe.py","sport_probe.py","lock_probe.py","stint_probe.py","sport_report.py","test_sport_report.py","test_sport_format.py","SPORT-FORMAT.md",
+    "energy_probe.py","energy_report.py","test_energy_weekend.py","ENERGY.md",
+    "surface_lab.py","test_tread.py","wet_probe.py","tread_report.py","TREAD.md","surface.py","test_surface.py","multi_probe.py","multi_report.py","MULTI.md","test_countback.py",
+    "race_formats.py","slow_driving.py","test_slow_driving.py","test_finish_review.py","test_recording.py","test_verify.py","test_tournament.py",
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","gearbox.py","test_gearbox.py","duels.py","test_duels.py","dynamics.py","physics.py","pit.py","pit_control.py","pit_probe.py","pit_probe.html","pit_replay.py","test_pit_control.py","test_pit.py","bench.py","legacy_physics.py","contacts.py","test_physics.py","steering.py","suspension.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
+    "test_flag_passes.py","test_review.py","test_balance.py","arena-aero.js",
     "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
     "circuits.json","series.json","ladder.py","ladder_rules.py","test_ladder.py","LADDER.md",
+    "DIRECT.md","DIRECT-RESULTS.md","strategy_lab.py","direct_report.html","direct_report.py","direct.py","direct_mirror.py","test_direct.py","drivers/free.py","drivers/feedback.py","feedback_lab.py","direct_lab.py","direct_match.py","pass_diagnosis.py","pit_diagnosis.py","pass_demo.py","diagnosis_report.py","diagnosis_report.html","PIT-PASS.md","short_lab.py","short_report.py","test_short_lab.py","traffic_lab.py","traffic_report.py","traffic_report.html","TRAFFIC-LAB.md","regulation_lab.py","regulation_report.py","test_regulation_lab.py","dominance_probe.py","dominance_report.py","test_dominance_probe.py","DOMINANCE.md","DOMINANCE-RESULTS.md","neutral_lab.py","neutral_report.py","neutral_weekend.py","test_neutral_lab.py","NEUTRAL.md","NEUTRAL-RESULTS.md","seat_probe.py","seat_report.py","fleet_probe.py","test_seat_probe.py","SEAT-PROBE.md","SEAT-RESULTS.md","REGULATION-LAB.md","REGULATION-RESULTS.md","test_traffic_lab.py","SHORT-LAB.md","SHORT-RESULTS.md","drivers/passer.py","test_strategy_diagnosis.py","qualifying.py","weekend.py","weekend_probe.py","weekend_aero_probe.py","weekend_tyre_probe.py","test_weekend.py","WEEKEND.md","WEEKEND-TRIAL.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",
-    "arena/bt.py","arena/core.py","arena/budget.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
+    "arena/bt.py","arena/core.py","arena/budget.py","arena/recording.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
 files += ["tracks/"+track+".json" for track in IDS]
 target = Path(sys.argv[1]) if len(sys.argv)>1 else root/"AIF1-Ladder-Kit-12L.zip"
 for name in files:

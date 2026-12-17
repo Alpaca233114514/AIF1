@@ -102,6 +102,8 @@ export function startingGrid(cars){
 
 export function mapState(c,gp,atEnd,vsc){
   if(c.flag==='BLACK')return ['黑旗','out']
+  if(c.flag==='RETIRED'&&c.reason==='race_time_limit')return ['时间到','out']
+  if(c.flag==='BLACK_WHITE'&&c.reason==='slow_driving')return ['慢驶警告','warn']
   if(c.flag==='RETIRED')return ['退赛','out']
   if(gp&&atEnd&&!c.classified)return ['未分类','out']
   if(c.finish)return ['完赛','done']
@@ -116,8 +118,8 @@ export function mapState(c,gp,atEnd,vsc){
   return ['赛道上','green']
 }
 
-export const compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff'}
-const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎'}
+export const compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff',INTER:'#45cf78',WET:'#439aff'}
+const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎',INTER:'半雨胎',WET:'全雨胎'}
 
 export function mountStrategy(root){
   root.innerHTML=`

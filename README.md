@@ -1,5 +1,7 @@
 # AIF1 · AI 方程式赛车
 
+> 本分支为赛制合测分支。接手请先看 [交接说明与复测入口](HANDOFF.md)。
+
 在本机设计赛车、编写车手、跑排位和正赛。八站天梯包括上海、摩纳哥、巴塞罗那、迈阿密和[蒙扎、银石、铃鹿、斯帕](tracks/GP-CIRCUITS.md)。九站 UHD 回放与本地驾驶另含巴库。Python 裁判按 0.1 秒步长推进比赛，支持逐步复算。Go 命令行管理车队和天梯，浏览器提供造车、实时驾驶和离线回放。
 
 ## 非官方声明与知识产权
@@ -24,7 +26,7 @@ cd AIF1
 python -X utf8 quicktest.py
 ```
 
-Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让 Attack 和 [Vector](tracks/drivers/vector.py) 在上海跑一圈，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
+Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让 Attack 和 [Vector](tracks/drivers/vector.py) 在上海跑一圈，再用两辆 [Free](tracks/drivers/free.py) 验证默认直接驾驶，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
 
 ### 观看 Vector 从第三位发车
 
@@ -33,7 +35,7 @@ Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `pyt
 Windows 双击 [AIF1-Play.cmd](AIF1-Play.cmd) 选 4，可实时观看三位车手驾驶统一规格车跑 12 圈日常赛。下面两条命令分别跑上海 12 圈和八站单圈换位赛。
 
 ```powershell
-python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py
+python -X utf8 tracks/race.py --legacy-guided --mode short --track shanghai tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py
 python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py --workers 3
 ```
 

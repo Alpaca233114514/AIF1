@@ -9,6 +9,19 @@ from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_slow_driving_not_reported_as_contact(self):
+        names = ["A", "B"]
+        rows = [[dict(s=0),dict(s=0)], [dict(s=10,flag="BLACK_WHITE",reason="slow_driving"),dict(s=11)],
+                [dict(s=20,flag="BLACK",reason="slow_driving"),dict(s=23,flag="RETIRED",reason="race_time_limit")]]
+        reviews = [dict(turn=i,seat=0,reason="slow_driving",decision=d)
+                   for i,d in enumerate(("warning","disqualified"),1)]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=names,
+                   frames=[dict(turn=i, cars=row) for i,row in enumerate(rows)], result=dict(stats=dict(reviews=reviews)))
+        labels = [m["label"] for m in project(doc,"shanghai",names,{})["moments"]]
+        self.assertEqual([s for s in labels if "持续慢驶" in s],["A · 持续慢驶 · 黑白旗警告","A · 持续慢驶 · 黑旗"])
+        self.assertIn("B · 比赛时间到 · 未完赛",labels)
+        self.assertFalse(any("撞击" in s for s in labels))
+
     def test_record_cycles_and_penalties(self):
         leaders = {}
         def race(physics="grip-17", laps=2, penalty=5):
@@ -33,6 +46,15 @@ class ArenaExportTests(unittest.TestCase):
         self.assertFalse(total["current"])
         self.assertTrue(second["current"])
         self.assertEqual(len(race("grip-18")),3)
+
+    def test_penalty_exactly_on_crossing_invalidates_ending_lap(self):
+        event = dict(track="shanghai", distance="short", cars=[dict(team="A", status="OK", classified=True)])
+        replay = dict(header=dict(physics="grip-17", rules="short", dt=.1, laps=3), names=["A"],
+                      frames=[dict(cars=[dict(completed=1, lap_start=100.3, last_lap=100.3)]),
+                              dict(cars=[dict(completed=2, lap_start=201.3, last_lap=101)])],
+                      result=dict(stats=dict(penalties=[dict(seat=0, turn=1003)])))
+        race_records(replay, event, {})
+        self.assertEqual([r["lap"] for r in event["records"]], [2])
 
     def test_meow_panels_and_driverless_web_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -146,6 +168,20 @@ class ArenaExportTests(unittest.TestCase):
         self.assertIn("不处罚",race["moments"][0]["label"])
         self.assertIn("疑似主动撞击",race["moments"][1]["label"])
         self.assertEqual(race["flags"],["GREEN","GREEN"])
+
+    def test_live_leader_excludes_retired_and_disqualified(self):
+        names = ["A", "B", "C"]
+        frames = [
+            [dict(s=30), dict(s=20), dict(s=10)],
+            [dict(s=40, flag="RETIRED"), dict(s=35), dict(s=20)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=30)],
+            [dict(s=40, flag="RETIRED"), dict(s=39, flag="BLACK"), dict(s=35, flag="RETIRED")],
+        ]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1), names=names,
+                   frames=[dict(turn=i, cars=row) for i, row in enumerate(frames)])
+        moments = project(doc, "shanghai", names, {})["moments"]
+        self.assertEqual([(m["time"], m.get("seat"), m["label"]) for m in moments if "取得领先" in m["label"]],
+                         [(.1, 1, "B · 取得领先"), (.2, 2, "C · 取得领先")])
 
     def test_full_race_signals(self):
         doc = dict(header=dict(format="AIF1/1", track="shanghai", dt=.1, physics="grip-11", laps=12),

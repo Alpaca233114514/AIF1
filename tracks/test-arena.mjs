@@ -133,6 +133,36 @@ try {
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')
+  await panel.evaluate((el,data)=>{
+    data.events[1].records[2].time=1.5
+    data.events[1].cars[1].place=1
+    data.events[1].playback={
+      names:data.events[1].playback.names,laps:2,
+      frames:[[0,0,-5,-10],[1,800,795,805],[2,800,800,810],[3,800,800,810]],
+      poseKeys:['completed','finish'],score:[10,10,5],
+      poses:[[[0,null],[0,null],[0,null]],[[2,.8],[1,null],[1,.9]],
+        [[2,.8],[2,1.1],[1,.9]],[[2,.8],[2,1.1],[1,.9]]]
+    }
+    el.data=data
+  },fixture)
+  await pick('.rk-runner[data-seat="1"]').click()
+  for (const t of [1,2,3,1]) {
+    await slider.fill(String(t))
+    assert.equal(await pick('.rk-pos').textContent(),'P2')
+    assert.equal(await pick('.rk-runner[aria-pressed=true] b').textContent(),'P2')
+    assert.deepEqual(await order(),['0','1','2'])
+    if (t===2) {
+      assert.match(await pick('.wr-flash').innerText(),/单圈/)
+      await slider.fill('1.8')
+      assert.equal(await pick('.rk-runner[data-seat="0"] .wr').isVisible(),false)
+      await slider.fill('1.95')
+      assert.equal(await pick('.rk-runner[data-seat="0"] .wr').isVisible(),true)
+    }
+  }
+  await pick('.rk-tower').getByRole('button',{name:'最终成绩'}).click()
+  assert.equal(await pick('.rk-pos').textContent(),'P1')
+  await visit('实时排名')
+  assert.equal(await pick('.rk-pos').textContent(),'P2')
   await page.reload()
   await pick('.stage').waitFor()
   await visit('排位总榜')

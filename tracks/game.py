@@ -6,7 +6,8 @@ import legacy_physics
 from physics import PhysicsEngine
 import re
 from pathlib import Path
-from arena import budget
+from arena import budget, recording
+from race_formats import FORMATS
 from constructor import Machine
 from race_control import RaceControl, running, adjusted_time, SPRINT, CONSTRUCTOR
 from sporting import SportingControl
@@ -34,8 +35,8 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-17"
-SYNC_VERSIONS = ("grip-16",PHYSICS)
+PHYSICS = "grip-18"
+SYNC_VERSIONS = ("grip-16","grip-17",PHYSICS)
 GEAR_VERSIONS = ("grip-15",*SYNC_VERSIONS)
 PIT_VERSIONS = ("grip-14",*GEAR_VERSIONS)
 AERO_VERSIONS = ("grip-13",*PIT_VERSIONS)
@@ -55,9 +56,11 @@ class Game:
 
     legacy_circuits = FIRST_SEASON
     multi = False
+    replay_stride = FORMATS["sprint"].replay_stride
+    finish_review = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
-                 classic=False, penalties=True, recovery=True, physics=PHYSICS):
+                 classic=False, penalties=True, recovery=True, physics=PHYSICS, legacy_limits=False, aero_model=None):
         key = IDS[seed % len(IDS)] if track is None else track
         if key not in PLAY_TRACKS:
             raise ValueError("unknown circuit")
@@ -87,16 +90,20 @@ class Game:
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
         self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
+        self.balanced = self.axles and physics=="grip-18"
         self.suspended = self.axles and physics in SUSPENSION_VERSIONS
         self.combined = self.suspended and physics in ("grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
         self.rules = RULES
         self.carry = carry
         self.by_seat = [self.limits]*n
+        self.aero_model = aero_model
+        if aero_model is not None and (designs is None or physics not in ("grip-17","grip-18") or not self.axles):
+            raise ValueError("aero trial requires a grip-17 or grip-18 constructor race")
         if designs is not None:
             if not isinstance(designs, list) or len(designs) != n:
                 raise ValueError("one design per seat required")
             self.rules = "constructor-1" if legacy else DESIGN_RULES
-            self.machines = [Machine(d, legacy, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
+            self.machines = [Machine(d, legacy, balanced=self.balanced, aero_model=aero_model, adjustable=self.axles and physics in AERO_VERSIONS) for d in designs]
             # 用约 12 米内的坡度变化近似起伏。 Grade variation is a roughness proxy.
             bumps = [min(1., abs(r[5]-self.rows[j-6][5])*85) for j,r in enumerate(self.rows)]
             self.bumps = bumps
@@ -118,6 +125,8 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
+        self.race_limits = self.physics in ("grip-17","grip-18") and not legacy_limits
+        self.max_ticks = 3000
         self.sporting = self.physics in SPORTING_VERSIONS
         self.aero_energy = self.physics in AERO_VERSIONS
         self.separate_reviews = self.physics in ("grip-12",*AERO_VERSIONS)
@@ -135,7 +144,7 @@ class Game:
                     self.right_walls[j]-=4*dynamics.clamp((75-abs(r[0]-4801))/45,0.,1.)
         self.record_telemetry = self.recovery
         self.control = None
-        if n > 1 and not (legacy or ghost):
+        if (n > 1 or self.balanced) and not (legacy or ghost):
             self.rules = "constructor-3" if self.machines else "sprint-4"
             self.control = (SportingControl(self,penalties) if self.sporting else
                             RaceControl(self.cars, self.machines, penalties=penalties and not self.classic))
@@ -143,7 +152,8 @@ class Game:
         if not self.classic:
             self.rules = "constructor-4" if self.machines else "sprint-5"
             if self.control and penalties:
-                self.rules = CONSTRUCTOR if self.machines else SPRINT
+                self.rules = (CONSTRUCTOR if self.machines else SPRINT) if self.balanced else (
+                    "constructor-5" if self.machines else "sprint-6")
             dynamics.setup(self)
         self.current_physics = self.physics in ("grip-9",*PROGRESSIVE_VERSIONS)
         self.progressive_grip = self.physics in PROGRESSIVE_VERSIONS
@@ -158,10 +168,13 @@ class Game:
 
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
+                    **(dict(race_limits=1) if self.race_limits else {}),
                     **(dict(physics=self.physics) if self.recovery else {}),
-                    **(dict(stewarding="contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
+                    **(dict(aero_model=self.aero_model) if self.aero_model else {}),
+                    **(dict(stewarding="contact-3" if self.balanced and self.control.duels else "contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
+                    **(dict(flag_passes=3 if self.balanced else 2) if self.sporting and self.control and self.control.pass_at_crossing else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),
                     laps=1, sectors=self.track["sectors"], axes=self.track["axes"],
@@ -201,29 +214,37 @@ class Game:
         p=int(u)
         return self.bounds[p]+(u-p)*(self.bounds[(p+1)%len(self.rows)]-self.bounds[p])
 
+    def track_preview(self, p):
+        rows = self.rows
+        return [[r[8], r[7], r[5]] for r in (rows[(p+j) % len(rows)] for j in range(0,155,5))]
+
     def observe(self, i):
+        return self._observe(i, include_preview=True)
+
+    def _observe(self, i, *, include_preview):
         c = self.cars[i]
         # 各车按前方限速规划制动。 Preview the lowest speed in each 10 m interval.
         p = self.index(c["s"])
-        limits = self.preview_limits(i,p)
-        ahead = [self.rows[(p+j) % len(self.rows)] for j in range(0, 155, 5)]
+        direct = getattr(self,"direct",False)
+        limits = None if direct else self.preview_limits(i,p)
         frame = self.public_frame() if self.multi else self.frame()
         cars = frame["cars"]
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
         brake_grip = self.rubber[i].brake if self.engine and not self.multi else 1.
         return dict(**(dict(physics=self.physics) if self.engine else {}),turn=self.turn, seat=i, track=self.track["id"], length=self.length,
-                    **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", CONSTRUCTOR) else {}),
+                    **(dict(aero_model=self.aero_model) if self.aero_model else {}),
+                    **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", "constructor-5", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
-                    **({} if self.classic else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
-                    **(dict(brake_grip=brake_grip) if self.axles else {}),
-                    dt=DT, car=cars[i], limits=limits, stride=5*self.ds, cars=cars,
+                    **({} if self.classic or direct else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
+                    **(dict(brake_grip=brake_grip) if self.axles and not direct else {}),
+                    dt=DT, car=cars[i], **({} if direct else dict(limits=limits)), stride=5*self.ds, cars=cars,
                     halfWidth=self.rows[p][7], curvature=self.rows[p][8],
                     checkpointCount=len(self.checkpoints),
                     nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=self.gate_limit(gate)) if gate else None,
-                    **(dict(layout=[[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
+                    **(dict(layout=[[r[8],r[7]] for r in self.rows] if direct else [[r[8],round(bound,4),round(limit,4)] for r,bound,limit in
                                     zip(self.rows,self.bounds,self.by_seat[i])])
                        if not self.turn and self.kerbs else {}),
-                    preview=[[r[8], r[7], r[5]] for r in ahead], gates=list(self.gates), rules=self.rules,
+                    preview=self.track_preview(p) if include_preview else None, gates=list(self.gates), rules=self.rules,
                     step_ms=budget.STEP_MS, first_ms=budget.FIRST_MS, match_ms=budget.MATCH_MS)
 
     def speed_limit(self, i, span):
@@ -288,9 +309,9 @@ class Game:
     def driver_active(self,i):
         return not self.current_physics or running(self.cars[i])
 
-    def retire(self,i):
+    def retire(self,i,reason="driver_retired"):
         if self.current_physics and running(self.cars[i]):
-            self.cars[i].update(flag="RETIRED",reason="driver_retired",ghost=True)
+            self.cars[i].update(flag="RETIRED",reason=reason,ghost=True)
             if getattr(self,"stewards",None):
                 self.stewards.finish(i)
             if self.control:
@@ -323,19 +344,24 @@ class Game:
                 gearbox.publish(car)
                 trace.update(gear=car["gear"],rpm=car["rpm"],shift_ms=car["shift_ms"])
         self.turn += 1
-        self.done = self.turn >= getattr(self,"max_ticks",3000) or not any(map(running, self.cars))
+        expired = self.turn >= self.max_ticks
+        if expired and self.race_limits:
+            for i in range(len(self.cars)):
+                self.retire(i, "race_time_limit")
+        self.done = expired or not any(map(running, self.cars))
         if self.current_physics:
             for i,c in enumerate(self.cars):
                 if c["finish"] is not None and i not in self.finish_records:
                     # 计分、周末赛继承只读冲线帧。 Freeze results and carry before the cooldown.
                     self.finish_records[i] = dict(self.frame()["cars"][i],
                         s=c.get("completed",1)*self.length)
-            if not any(map(running,self.cars)) and self.engine.parking:
+            # 到达上限后不因收车延长比赛。 Cooldown must not extend the hard race deadline.
+            if not (expired and self.race_limits) and not any(map(running,self.cars)) and self.engine.parking:
                 self.done = False
         if self.done and self.multi and self.current_pits:
             self.stewards.settle_classified()
         # 跳过中间回放快照，超时结算仍取完整状态。 Only thin tick output, never the result.
-        skip = self.multi and not self.done and (not self.sample_stride or self.turn%self.sample_stride)
+        skip = self.multi and not recording.sample_turn(self.turn, self.done, self.sample_stride)
         frame = dict(turn=self.turn) if skip else self.frame()
         if self.record_telemetry and not skip:
             for old,c,trace in zip(previous,self.cars,traces):
@@ -361,6 +387,8 @@ class Game:
     def result(self):
         score = [self._score(c) for c in self.cars]
         stats = dict(track=self.track["id"], cars=self.frame()["cars"])
+        if self.aero_model:
+            stats["aero_model"] = self.aero_model
         for i,record in self.finish_records.items():
             stats["cars"][i] = dict(record)
         if self.control and self.separate_reviews:

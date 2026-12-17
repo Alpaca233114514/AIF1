@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -144,7 +144,8 @@ const causes={
 
 const rulings={collision_loss:'碰撞致损',repeat_contact:'重复撞击',no_return:'未按时还位',rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
-  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压'}
+  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压',
+  slow_driving:'持续慢驶',race_time_limit:'比赛时间到 · 未完赛',driver_retired:'车手程序终止'}
 
 function pitSpeedLabel(prior,recent,i,lane){
   if(!Number.isFinite(lane?.limit))return '维修区超速'
@@ -192,7 +193,9 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
   cars.forEach((car,i)=>{
     const old=prior.cars[i]
     if(car.flag==='BLACK'&&old.flag!=='BLACK')alerts.push(name(i)+'　黑旗 · '+rulings[car.reason])
-    else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　停车退赛')
+    else if(car.flag==='RETIRED'&&old.flag!=='RETIRED')alerts.push(name(i)+'　'+(rulings[car.reason]||'退赛'))
+    else if(car.flag==='BLACK_WHITE'&&car.reason==='slow_driving'&&(i===focus||old.reason!==car.reason))
+      alerts.push(name(i)+'　黑白旗 · 持续慢驶')
     else if(car.strikes>old.strikes){
       const reason=car.reason==='pit_speed'?pitSpeedLabel(prior,recent,i,lane):rulings[car.reason]||'罚时'
       const ticket=car.pending_penalties?.find(t=>t.type!=='TIME'&&!old.pending_penalties?.some(a=>a.id===t.id))

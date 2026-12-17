@@ -33,7 +33,7 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 | status | revision、phase、budget、tests、upgrades、registered、locked、last | 无 |
 | edit | 输出可提交的纯设计 JSON。适合管道或保存到新文件 | 无 |
 | preview | design、card、quote 与当前 state。quote.price 是按当前登记设计计算的费用 | 无 |
-| test | result 返回单圈秒数 finish、累计分段 splits、极速 km/h、最高温度 °C、降功率秒数、失控与漏门次数、终态 carry | 单圈 1 次，--weekend 两圈 2 次 |
+| test | result 返回单圈罚后秒数 finish、原始累计分段 splits、极速 km/h、最高温度 °C、降功率秒数、失控与漏门次数、终态 carry | 单圈 1 次，--weekend 两圈 2 次 |
 | search | 按 --grid 的笛卡尔积试跑。candidates 从快到慢，含完整设计、报价、留电量、各站 laps 和 mean_s。未完赛排末位 | 组合数 × 站数 × 圈数，整批成功才扣 |
 | build | 先制造，后续按变更的结构部件整件计价。charge 为本次费用，quote 是再次提交该设计的费用 | 首次扣制造费，后续结构变更另扣 1 次升级 |
 | tune | 只接受已制造赛车的免费调校，改动结构会失败 | 0 |
@@ -52,7 +52,9 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack
 
 grip-13 可用 `aif1 edit --set suspension.front_weight=49 --set suspension.cg_offset_mm=-15 --set floor.cp_offset_mm=-80 --set floor.load_pct=106` 生成设计。字段范围、气流和电量模型见[选手协议](tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。重心和气动中心都从前轴向后量，性能卡给出 `cg_mm`、`cg_height_mm` 和 200 km/h 时的 `cp_mm`。调校不会改写已封存的分站设计。
 
-统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，峰值不超过 800 kW，含电机。这里的范围是 FM 游戏规则。
+统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，power_kw 不超过 800 kW，以 100 kW 电机作为标定基准。这里的范围是 FM 游戏规则。
+
+grip-18 按参考电机分配功率，发动机基准为 `power_kw − 100`，实际用电另计。通道深度相对于 0.08 m 的倍数记为 d，扩散角相对于 10° 的倍数为 a，底板负荷相对于 100% 的倍数为 l，散热芯厚度相对于 0.055 m 的倍数为 c。新增等效阻力面积为 `0.35 d a (l² − 1) + 0.12 max(0, c − 1)²`。重心下调 40 mm 时起伏压缩项增加 6 mm，较小下调量按平方缩放。底板与动力单元分项成本分别增加 `26 max(0, d − 1)²` 和 `5 (max(0, power_kw − 750) / 50)²` 百万。Nova 预设改为 775 kW。现行价格用于新造车和竞技报名，旧账本不自动扣款。
 
 阻力和下压力都由动压乘等效面积得到。底板离地间隙受气动压缩与路面起伏影响，起伏用约 12 米内的坡度变化近似。grip-5 起将相同的路面起伏和悬挂抓地修正用于比赛子步。前后翼产生的有符号气动偏差分配到两轴，弯速预估按先饱和的一轴计算。直道减阻、尾流和损伤影响实际载荷。胎耗随里程、横向加速度和负载不平衡累积。热模型按输出和迎风散热积分，108°C 起降功率，最高降 45%。物理与费用公式见 [constructor.py](tracks/constructor.py)。性能卡是固定工况的归一化指标，不用于判定比赛胜负。
 

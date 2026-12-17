@@ -6,8 +6,8 @@ export function airflow(kmh,gap,offset) {
   return gap>0 ? [ramp((55-gap)/42),0] : [0,ramp((18+gap)/12)]
 }
 
-export function battery(kw) {
-  const draw=kw*(1+.0025*Math.max(0,kw-100))
+export function battery(kw,rating=100) {
+  const draw=kw*(1+.0025*Math.max(0,kw*100/rating-100))
   return {draw,seconds:800/draw}
 }
 
@@ -36,7 +36,8 @@ export function simulate(d,kmh,front=d.front_wing.angle,rear=d.rear_wing.angle,h
   const clean = q*wings+floorLoad
   const down = clean*(1-.12*draft)
   const drag = q*(.76+fd+rd+.135*d.cooling.intake_area/.12+.04*d.cooling.core_depth/.055+
-    .055*sensitivity*load**2)*(1-.14*draft)*(1-.025*relief)
+    .055*sensitivity*load**2+.35*sensitivity*(load**2-1)+
+    .12*Math.max(0,d.cooling.core_depth/.055-1)**2)*(1-.14*draft)*(1-.025*relief)
   const moment = q*bias-(d.floor.cp_offset_mm??0)/3400*floorLoad
   const f = Math.min(1,Math.max(0,.48+(clean?moment/clean:0)))
   const fraction = f*(1-.12*draft*(1-f))
@@ -181,8 +182,8 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
     controls.querySelector('.axle').textContent = '前 / 后轴 '+Math.round(current.frontN)+' / '+Math.round(current.rearN)+
       ' N　1 g 制动前移 '+Math.round(current.transfer)+' N'
     const motor = car.power_unit.boost_kw*car.power_unit.deploy/100
-    const attack = battery(motor*1.65)
-    controls.querySelector('.electric').textContent = 'ERS 满电 '+battery(motor).seconds.toFixed(1)+' s　超车 '+
+    const attack = battery(motor*1.65,car.power_unit.boost_kw)
+    controls.querySelector('.electric').textContent = 'ERS 满电 '+battery(motor,car.power_unit.boost_kw).seconds.toFixed(1)+' s　超车 '+
       attack.draw.toFixed(1)+' kW / '+attack.seconds.toFixed(1)+' s'
     metrics.forEach(([key,,unit,precision],i)=>{
       const target = controls.querySelector('[data-metric="'+key+'"]')

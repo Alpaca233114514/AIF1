@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIF1 · 超车和停站实验</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10181e;color:#edf4f7;margin:0;font:15px/1.6 system-ui,"Microsoft YaHei";font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:32px 4vw 60px}
+h1,h2,h3,p{margin:0 0 8px}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:20px}h3{font-size:16px}
+small,b{color:#5aeaC8}p{color:#adbfca}article{background:#18252e;border:1px solid #30424e;border-radius:14px;padding:20px;margin:18px 0}
+header,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:22px;margin:20px 0}
+svg{width:100%;display:block;margin-bottom:8px}
+input{width:100%;accent-color:#58e3c7}button,select{background:#253744;color:#eef9fe;border:1px solid #526575;font:inherit;border-radius:6px;padding:7px 12px;cursor:pointer}
+output{font-size:19px;color:#5aeac8}.track{color:#fbba68}.back{color:#abc3cf}
+table{width:100%;font-size:14px;border-collapse:collapse;white-space:nowrap;text-align:right}
+th,td{padding:8px 6px;border-bottom:1px solid #35444c}th{font-weight:400;color:#a8bdcb}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto}
+@media(max-width:600px){main{padding:16px 3vw}article{padding:13px}.cols{gap:14px}button{padding:7px}table{font-size:13px}}
+</style>
+<main>
+<small>AIF1　/　DIRECT 01　　策略实验</small>
+<h1>能追上，为什么超不过去？</h1>
+<p>巴塞罗那 · 两台 Astra · 12 圈 · 起步均为中胎，第 5 圈换硬胎。前车目标 100%，后车 106%。两场只替换后车的车流判断。</p>
+<article>
+<header><h2>首圈 · 超车现场</h2><output id="clock"></output></header>
+<p>固定橙色前车为参照，绿色为第二位起跑的车。横轴沿赛道向右，纵轴为横向位置，弯道已展开。数据来自两场子进程回放。</p>
+<div class="cols" id="panels"></div>
+<input type="range" id="time" aria-label="比赛时间" min="0" max="600" step="1" value="376">
+<div class="actions"><button id="play">播放</button><button data-t="300">30 秒 · 接近</button><button data-t="356">35.6 秒 · 换位</button><button data-t="376">37.6 秒 · 拉开</button></div>
+</article>
+<article><h2>快车从第二位起跑 · 八站</h2><p>领先为正，落后为负。赛道超越要求领先持续至少 2 秒且车身完全分离，排除起步、进出站、旗区和接触附近的换位。</p>
+<div class="scroll"><table><thead><tr><th>赛道</th><th>旧版后车 / 秒</th><th>新版后车 / 秒</th><th>新版后车赛道超越</th><th>接触步数</th></tr></thead><tbody id="margin"></tbody></table></div></article>
+<article><header><h2>两停的时间花在哪里？</h2><select id="track" aria-label="赛道"></select></header>
+<p>单车，旧 Bot，固定 100%。一停用中、硬胎，两停用软、中、硬胎。按赛程等比例安排停站。净差 = 进站相关路段多耗 − 其他路段追回 + 额外罚时。负值表示两停更快。</p>
+<div class="scroll"><table><thead><tr><th>赛程</th><th>多耗 / 秒</th><th>追回 / 秒</th><th>两停净差 / 秒</th></tr></thead><tbody id="cost"></tbody></table></div><p id="detail"></p>
+</article>
+<p>24、36 圈仅为离线对照。GP 以实际收旗圈数统计。正赛差值含处罚，横向示意图不用于判责。此页的强制发车位实验不计入天梯。</p>
+</main>
+<script>
+const d=RACE_DATA
+const by=id=>document.getElementById(id)
+const names={shanghai:"上海",monaco:"摩纳哥",barcelona:"巴塞罗那",miami:"迈阿密",monza:"蒙扎",silverstone:"银石",suzuka:"铃鹿",spa:"斯帕"}
+const tags=["original","passing"]
+const car=(x,y,color)=>'<g transform="translate('+x+' '+y+') scale(.825)"><rect x="-17" y="-6" width="34" height="12" rx="3" fill="'+color+'"/><rect x="-16" y="-8" width="6" height="16" fill="'+color+'"/><rect x="13" y="-7" width="3" height="14" fill="'+color+'"/><rect x="-5" y="-3" width="9" height="6" rx="3" fill="#10181e"/></g>'
+by("panels").innerHTML=tags.map((k,i)=>'<div><h3>'+(i?"改进 · 保持超车侧":"原版 · 回到基准线")+'</h3><svg viewBox="0 0 420 115" id="'+k+'"></svg><div id="'+k+'Text"></div></div>').join("")
+function update(){
+ const t=Number(by("time").value)
+ by("clock").textContent=(t/10).toFixed(1)+" 秒"
+ for(const k of tags){
+  const [,gap,x,y,v,w]=d[k][t]
+  by(k).innerHTML='<rect width="420" height="115" rx="8" fill="#0d171e"/><path stroke="#657481" stroke-dasharray="12 10" d="M0 57.5H420"/>'+car(252,57.5-5.2*x,"#fbba68")+car(252-gap*5.2,57.5-5.2*y,"#5aeac8")
+  by(k+"Text").innerHTML='<b>'+(gap>0?"落后 ":"领先 ")+Math.abs(gap).toFixed(2)+' 米</b>　后车 '+(w*3.6).toFixed(1)+' km/h'
+ }
+}
+let timer
+function pause(){ clearInterval(timer);timer=null;by("play").textContent="播放" }
+by("play").onclick=()=>{if(timer){pause();return}if(+by("time").value===600)by("time").value=0;by("play").textContent="暂停";timer=setInterval(()=>{by("time").stepUp();update();if(+by("time").value===600)pause()},100)}
+by("time").oninput=update
+document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{pause();by("time").value=b.dataset.t;update()})
+function signed(n){return (n>0?"+":"")+n.toFixed(2)}
+by("margin").innerHTML=d.margin.map(r=>'<tr><td>'+names[r.track]+'</td><td>'+signed(r.old)+'</td><td class="'+(r.new>0?"":"track")+'"><strong>'+signed(r.new)+'</strong></td><td>'+r.passes+'</td><td>'+r.contacts+'</td></tr>').join("")
+by("track").innerHTML=Object.keys(names).map(k=>'<option value="'+k+'">'+names[k]+'</option>').join("")
+function select(){
+ const k=by("track").value,c=d.cost[k]
+ by("cost").innerHTML=["short","24","36","gp"].filter(t=>c[t]).map(t=>'<tr><td>'+(t==="gp"?"GP · ":"")+c[t].laps+' 圈</td><td>'+c[t].zone.toFixed(2)+'</td><td>'+c[t].recovered.toFixed(2)+'</td><td><strong class="'+(c[t].net>0?"track":"")+'">'+signed(c[t].net)+'</strong></td></tr>').join("")
+ by("detail").textContent="12 圈测试中，7 套两停里最快的方案比 4 套一停里最快的慢 "+c.short.best_gap.toFixed(2)+" 秒。"+(d.gp[k]?"完整 GP 交换发车位后，两停用旧 Bot 赢 "+d.gp[k][0]+"/2，双方都换超车逻辑后赢 "+d.gp[k][1]+"/2。":"本站未试长距离。")
+}
+by("track").onchange=select;select();update()
+</script></html>
