@@ -101,6 +101,7 @@ class Live:
         self.close()
         self.limits = core.budget.policy(live=True, mode=self.mode)
         self.controls = [(0.,0.,0.)]*self.humans
+        self.held_lines = [None]*self.humans
         self.game = race_class(self.mode)(len(self.names), seed, self.designs,track=PLAY_TRACKS[seed%len(PLAY_TRACKS)])
         self.recorder = recording.Recorder(self.game, self.names)
         self.replay = self.recorder.doc
@@ -117,7 +118,17 @@ class Live:
         orders = {}
         for i, keys in enumerate(inputs):
             smooth, self.controls[i] = pedals(keys,self.controls[i])
-            orders[i] = keyboard(g.cars[i],smooth)
+            car = g.cars[i]
+            orders[i] = keyboard(car,smooth)
+            if smooth["left"] != smooth["right"] or car.get("lane","TRACK") != "TRACK":
+                self.held_lines[i] = None
+            else:
+                # 松杆锁定当前走线，抑制横漂。 Hold the release line and damp lateral drift.
+                if self.held_lines[i] is None:
+                    self.held_lines[i] = car["left"]
+                limit = min(9.,g.bounds[g.index(car["s"])])
+                self.held_lines[i] = clamp(self.held_lines[i],-limit,limit)
+                orders[i]["left"] = clamp(self.held_lines[i]-.24*car["lateral_v"],-limit,limit)
             if g.multi:
                 orders[i]["pit"] = keys.get("pit",0)
                 if g.cars[i]["lane"]!="TRACK":
