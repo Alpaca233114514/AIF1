@@ -13,7 +13,7 @@ class SportingControl(RaceControl):
         self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
-        self.duels=DuelReview(self) if game.physics in ("grip-17","grip-18") and penalties else None
+        self.duels=DuelReview(self) if game.physics in ("grip-17","grip-18","grip-19") and penalties else None
         self.reviews=[]
         self.tick_reviews=[]
         self.last_rear_end={}
@@ -26,7 +26,7 @@ class SportingControl(RaceControl):
         self.ending=0
         self.delta={}
         self.vsc_penalised=set()
-        self.pass_at_crossing=game.physics in ("grip-17","grip-18") and penalties
+        self.pass_at_crossing=game.physics in ("grip-17","grip-18","grip-19") and penalties
         self.yellow_entries={}
         self.limit_ticks={}
         self.slow_debt=[0]*len(game.cars)

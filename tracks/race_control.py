@@ -1,7 +1,7 @@
 """Deterministic traffic and flag rules in centre-line coordinates."""
 
-SPRINT = "sprint-7"
-CONSTRUCTOR = "constructor-6"
+SPRINT = "sprint-8"
+CONSTRUCTOR = "constructor-7"
 PENALTY_SECONDS = {"missed_gate": 5, "squeeze": 5, "rear_end": 10, "obstruction": 10}
 VSC_SPEED = 22.
 MIN_TICKS = 30

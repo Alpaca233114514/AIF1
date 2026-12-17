@@ -176,6 +176,7 @@ class Ladder:
         """)
         self.shared = shared or legacy_shared
         self.direct = shared
+        self.short_version = LADDER_VERSION
         self.legacy_timing = False
         self.legacy_dry = False
         self.energy = False
@@ -276,8 +277,8 @@ class Ladder:
                     timing += "-recharge-1"
                 if self.energy:
                     timing += "-"+ENERGY
-            return self.rules if series else LADDER_VERSION+"-"+self.weekend_version+timing
-        return self.rules if series or self.rules==CONSTRUCTOR else LADDER_VERSION
+            return self.rules if series else self.short_version+"-"+self.weekend_version+timing
+        return self.rules if series or self.rules in (CONSTRUCTOR,"constructor-6") else self.short_version
 
     def events(self,series="",*,six=False):
         return [dict(json.loads(raw),id=num) for num,raw in self.db.execute(
@@ -634,6 +635,7 @@ def main():
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
         versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
         if name in ("board","history","audit"):
+            sub.add_argument("--grip18",action="store_true",help="读取 Grip-18 赛季")
             sub.add_argument("--legacy-surface",action="store_true",help="读取旧双配方天气天梯")
             versions.add_argument("--legacy-dry",action="store_true",help="只读天气上线前的直接驾驶天梯")
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
@@ -658,6 +660,13 @@ def main():
         p.error("invalid count")
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
     with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
+        if getattr(a,"grip18",False):
+            if a.six:
+                p.error("--grip18 cannot be combined with --six")
+            # 只切换历史查询键，不迁移报名。 Select archived keys without migrating entries.
+            league.rules = "constructor-6" if a.classic else "constructor-gp-10"+(
+                "-"+league.weekend_version if league.shared else "")
+            league.short_version = "constructor-gp-10-short12"
         league.energy = getattr(a,"energy",False)
         league.recharge = getattr(a,"recharge",False)
         league.legacy_surface = getattr(a,"legacy_surface",False)

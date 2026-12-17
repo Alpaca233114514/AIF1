@@ -16,6 +16,8 @@ class TestTrack:
     bounds = [19.]*8
 
     def __init__(self,machine,curve=0.,bump=0.,speed=0.):
+        self.strategy = machine.strategy
+        self.range_top = 4 if self.strategy else None
         self.aero_energy = machine.adjustable
         self.machines = [machine]
         self.bumps = [bump]

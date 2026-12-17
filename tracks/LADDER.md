@@ -1,5 +1,7 @@
 # AIF1 · 本地资格天梯和大奖赛
 
+Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用 board、history、audit 加 --grip18，按原赛制组合天气与计时选项。见 [协议](PROTOCOL.md#grip-19-规则周期)。
+
 [赛制更新](SPORT-FORMAT.md) 雨战实际使用雨胎后免除两种配方要求。旧版天气榜通过 board、history 或 audit 加 --legacy-surface 读取，可与 --energy 组合。逐圈回收实验加 --recharge 访问独立短赛榜，与 --energy 互斥。
 
 [共享放电额度天梯](ENERGY.md) 沿用直接驾驶报名和天气抽签。用 `run --energy`、`next --energy`、`watch --energy`、`board --energy`、`history --energy`、`audit --energy` 访问独立赛程与积分。普通天梯和杯赛不变。
