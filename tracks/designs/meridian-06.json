@@ -1,0 +1,35 @@
+{
+  "car_name": "Meridian 06",
+  "front_wing": {
+    "width": 1.88,
+    "chord": 0.36,
+    "angle": 15
+  },
+  "rear_wing": {
+    "width": 1.2,
+    "chord": 0.48,
+    "angle": 18
+  },
+  "floor": {
+    "load_pct": 115,
+    "cp_offset_mm": 0,
+    "channel_depth": 0.11,
+    "diffuser_angle": 14
+  },
+  "suspension": {
+    "stiffness": 65,
+    "ride_height": 0.044,
+    "front_weight": 48.0,
+    "cg_offset_mm": -25,
+    "damping": 0.6
+  },
+  "power_unit": {
+    "power_kw": 780,
+    "boost_kw": 60,
+    "deploy": 100
+  },
+  "cooling": {
+    "intake_area": 0.115,
+    "core_depth": 0.088
+  }
+}
