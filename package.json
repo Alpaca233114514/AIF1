@@ -10,13 +10,18 @@
     "test:tracks": "node tracks/test.mjs",
     "test:studio": "node tracks/test-studio.mjs",
     "pack:show": "node pack-show.mjs",
+    "pack:garage": "node garage/pack.mjs",
+    "test:garage": "node garage/test.mjs",
     "test:show": "node test-show.mjs"
   },
   "dependencies": {
     "mediabunny": "1.66.7",
-    "three": "0.180.0"
+    "three": "0.180.0",
+    "three-gpu-pathtracer": "0.0.24",
+    "three-mesh-bvh": "0.9.3"
   },
   "devDependencies": {
+    "esbuild-wasm": "0.28.2",
     "playwright-core": "1.56.1"
   }
 }
