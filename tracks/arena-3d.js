@@ -14,6 +14,7 @@ import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera
 import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
+import {bindDetail,updateDetail} from './car-detail.js'
 import {paintAtlas,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
@@ -81,16 +82,14 @@ async function sidePanel(src,signal) {
 
 function makeCar(base,color,design,atlas,map,contact) {
   const car=base.clone()
-  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',color:map?'white':color,map,metalness:.19,roughness:.32})
+  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',side:T.DoubleSide,color:map?'white':color,map,metalness:.19,roughness:.32})
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
-    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT'||(map&&o.material.name==='EXT_PAINT_SECONDARY'))o.material=paint
-    else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
-    else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
-    else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
+    if(o.material.name==='AIF1_Wrap')o.material=paint
     atlas.receive(o.material)
   })
+  bindDetail(car)
   rig(car,design)
   car.add(contact.clone())
   return car
@@ -153,6 +152,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     atlas?.dispose()
     for(const car of cars){
       pitGhost(car,null,null,false)
+      for(const {mesh,near} of car.detailParts)mesh.geometry=near
       releaseCar(car)
     }
     stream?.dispose()
@@ -253,9 +253,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         if(liveries.some(t=>t.layout==='autumn')){
           // Only split seams on the optional car. Stock meshes stay shared.
           autumnCar=base.clone()
-          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o,autumn)})
+          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o,autumn)})
         }
-        base.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o)})
+        base.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o)})
         let i=0
         for(const t of unique.values()){
           const img=images[i++]
@@ -396,6 +396,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus]:null,state.speed)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
+      updateDetail(cars,cam)
       stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
       else web.render(scene,cam)

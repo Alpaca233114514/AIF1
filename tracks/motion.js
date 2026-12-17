@@ -275,7 +275,7 @@ export function carIndex(name,seat,owner){
 
 export function defaultDriver(replay,search=globalThis.location?.search){
   if(replay.humans||replay.human_seats)return 0
-  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver
+  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver??Object.values(globalThis.special??{}).find(name=>replay.names.includes(name))
   if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector

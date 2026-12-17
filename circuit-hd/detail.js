@@ -128,10 +128,10 @@ export function detail(T,web,scene,sun,sky){
   }
   function bindShadows(car){
     car.traverse(o=>{
-      const range=ranges.get(o.geometry)
+      const geometry=o.geometry,range=ranges.get(geometry)
       if(!range)return
-      o.onBeforeShadow=()=>{if(car!==tracked)o.geometry.setDrawRange(...range)}
-      o.onAfterShadow=()=>o.geometry.setDrawRange(0,range[0])
+      o.onBeforeShadow=()=>{if(car!==tracked&&o.geometry===geometry)geometry.setDrawRange(...range)}
+      o.onAfterShadow=()=>geometry.setDrawRange(0,range[0])
     })
   }
   function batchParts(root){

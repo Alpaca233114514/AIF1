@@ -29,6 +29,7 @@ MODULES = {
     "temporal.js": HD / "temporal.js",
     "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
+    "car-detail.js": ROOT / "car-detail.js",
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
     "instruments.js": ROOT / "instruments.js",
@@ -69,7 +70,7 @@ def sources():
 
 
 def assets():
-    yield "chassis.glb", (ROOT.parent / "assets/chassis.glb").read_bytes()
+    yield "chassis.glb", (ROOT.parent / "assets/chassis-low.glb").read_bytes()
     for track in json.loads((ROOT / "circuits.json").read_text("utf8")):
         yield track + ".json", (ROOT / (track + ".json")).read_bytes()
 

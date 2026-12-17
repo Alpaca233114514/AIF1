@@ -2,8 +2,10 @@ import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,sta
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver,carIndex} from 'motion'
+import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
+import {loadFleet} from './fleet.js'
+import {updateDetail} from './car-detail.js'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
@@ -72,6 +74,7 @@ function drawScene(frame){
 }
 function lightView(s,ahead=[],car,speed){
   if(mode==='map')return
+  updateDetail(vehicles,cam)
   const chase=following(mode)
   const close=atlas.closeView(!studio.busy&&chase&&car?cam.position.distanceTo(car.position):null)
   if(!film){
@@ -95,19 +98,7 @@ const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filte
 const loader=new GLTFLoader(),cache=new Map()
 let showProfile
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
-const skin=['04-gemini','06-gpt','03-claude']
-if(window.liveryDriver)skin.push('featured-car')
-const fleet=await Promise.all(skin.map(async name=>{
-  const car=(await loader.parseAsync(await unpack(name),'')).scene
-  if(film)seatDriver(car)
-  car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
-  if(uhd){uhd.car(car);film?.paint(car,atlas);return car}
-  const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
-  contact.name='GroundShadow'
-  contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
-  car.add(contact)
-  return car
-}))
+const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,uhd,film,film?seatDriver:null)
 let circuit,track,replay,mode='model',playing=false,now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
@@ -322,12 +313,12 @@ async function choose(id,custom){
   grid=startingGrid(replay.frames[0].cars)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
-    const car=fleet[carIndex(name,i,window.liveryDriver)].clone()
+    const car=makeCar(name,i)
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
         const wheel=car.getObjectByName('WHEEL_'+pos)
-        for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
+        for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
       }
     }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
@@ -747,7 +738,8 @@ if(live){
   await startLive()
 }else{
   const params=new URLSearchParams(location.search)
-  const initial=params.get('view')??(window.liveryDriver?'orbit':null)
+  const featured=window.liveryDriver||Object.keys(window.special).length
+  const initial=params.get('view')??(featured?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
-  await choose(ids.includes(params.get('track'))?params.get('track'):window.liveryDriver?'shanghai':'baku')
+  await choose(ids.includes(params.get('track'))?params.get('track'):featured?'shanghai':'baku')
 }
