@@ -90,7 +90,13 @@ try{
           analog.frames.at(-1).turn)
         const brakingFrames=(await check()).frames,braked=brakingFrames.at(-1)
         assert.ok(braked.cars[0].v<analog.frames.at(-1).cars[0].v)
-        assert.equal(braked.actions[0].left,brakingFrames.at(-2).cars[0].left)
+        const release=brakingFrames.findIndex(f=>f.actions?.[0]?.pedal<0)
+        assert.ok(release>0)
+        const held=brakingFrames[release-1].cars[0].left
+        for(let i=release;i<brakingFrames.length;i++){
+          const previous=brakingFrames[i-1].cars[0]
+          assert.ok(Math.abs(brakingFrames[i].actions[0].left-(held-.24*previous.lateral_v))<1e-6)
+        }
         assert.ok(Math.abs(braked.cars[0].lateral_v)<Math.abs(analog.frames.at(-1).cars[0].lateral_v))
         await page.evaluate(()=>{window.simPads[0]=null})
         await page.waitForFunction(()=>document.querySelector('#keys').textContent.includes('断开'))

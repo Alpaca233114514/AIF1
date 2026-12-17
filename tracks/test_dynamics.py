@@ -110,6 +110,31 @@ class DynamicsTests(unittest.TestCase):
             self.assertLess(c["yaw_rate"],0)
             self.assertGreater(c["lateral_v"],0)
 
+    def test_live_stick_release_holds_line_until_next_input(self):
+        for speed in (30,100,200,300):
+            for direction in (-1,1):
+                live = Live([],["P1"],1,0)
+                car = live.game.cars[0]
+                car.update(s=3700.,left=0.,v=speed/3.6,passed=39)
+                def step(axis):
+                    keys = dict(gas=0.,brake=0.,left=max(axis,0.),right=max(-axis,0.),boost=False)
+                    return live.tick([keys])["frame"]["actions"][0]
+                for _ in range(5):
+                    step(direction*.5)
+                held = car["left"]
+                self.assertGreater(direction*held,.2)
+                for _ in range(20):
+                    step(0.)
+                    self.assertLess(abs(car["left"]-held),.35)
+                self.assertAlmostEqual(car["left"],held,delta=.02)
+                before = car.copy()
+                action = step(-direction*.5)
+                self.assertLess(direction*(action["left"]-before["left"]),0.)
+                self.assertIsNone(live.held_lines[0])
+                step(0.)
+                live.reset(1)
+                self.assertEqual(live.held_lines,[None])
+
     def test_live_digital_turn_and_trail_brake(self):
         offsets = []
         for speed in (100,200,300):
