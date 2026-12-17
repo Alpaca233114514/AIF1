@@ -1,5 +1,6 @@
 """Swept track-space contact constraints, shared by the simulator and archived replays."""
 from dataclasses import dataclass
+from math import sqrt
 from race_control import EPS, IMPACT_SPEED, running
 
 
@@ -60,7 +61,12 @@ class Contacts:
             clear_fault=(abs(start)<width-.2 and abs(after["left"]-lead["left"])<.1 and
                          old["v"]-lead["v"]>=IMPACT_SPEED and lead["v"]>2 and
                          after["finish"] is None and j not in self.control.zones)
-            self.report(i,j,old["s"]+room,"rear_end" if clear_fault else "contact")
+            reason = "rear_end" if clear_fault else "contact"
+            if self.control.game.balanced and self.control.duels:
+                reason = self.control.duels.longitudinal(i,j,start,end,width)
+                if "contact" in traces[j]["reasons"] and reason=="rear_end":
+                    reason = "contact"
+            self.report(i,j,old["s"]+room,reason)
             traces[i]["reasons"].add("contact")
             traces[j]["reasons"].add("contact")
             ds=room
@@ -91,6 +97,8 @@ class Contacts:
                 candidate=self.control.squeeze_pair(*pair,moves)
                 if candidate:
                     self.control.candidates.append(candidate)
+        modern = getattr(self.control.game,"balanced",False)
+        free = {i:moves[i].left for i in self.active} if modern and pairs else {}
         for _ in range(len(pairs)+1):
             changed=False
             for i,j,width in pairs:
@@ -116,3 +124,35 @@ class Contacts:
                 self.report(i,j,self.previous[i]["s"],"contact")
             if not changed:
                 break
+        if free:
+            self.pack(pairs,bounds,moves,states,free,traces)
+
+    def pack(self,pairs,bounds,moves,states,free,traces):
+        # Side constraints form a DAG ordered by the initial lateral positions.
+        # Propagate the available width from both walls before accepting a squeeze.
+        if bounds and any(moves[i].left-moves[j].left<w-EPS for i,j,w in pairs):
+            order = sorted(pairs,key=lambda p:(self.previous[p[0]]["left"],p[0]),reverse=True)
+            hi = {i:b[1] for i,b in bounds.items()}
+            for i,j,w in order:
+                hi[j]=min(hi[j],hi[i]-w)
+            for i,j,w in sorted(pairs,key=lambda p:(self.previous[p[1]]["left"],p[1])):
+                if hi[j]<bounds[j][0]-EPS:
+                    # A narrowing may have less space than the group at tick start.
+                    # Hold the trailing car at the last valid section, never reverse it.
+                    rear = j if self.gap(self.previous[i],self.previous[j])>=0 else i
+                    moves[rear].speed = moves[rear].distance = 0.
+                    moves[rear].left = self.previous[rear]["left"]
+                    traces[rear]["reasons"].add("queue")
+                    continue
+                moves[j].left = min(moves[j].left,hi[j])
+                moves[i].left = max(moves[i].left,moves[j].left+w)
+        for i in self.active:
+            m=moves[i]
+            shift = abs(m.left-free[i])
+            if shift<=EPS:
+                continue
+            state = states[i]
+            state["lateral_v"]=0.
+            state["yaw_rate"]*=max(0.,1.-shift)
+            # Separation cannot create additional longitudinal travel.
+            m.distance = sqrt(max(0.,m.distance*m.distance-shift*shift))

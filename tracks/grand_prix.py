@@ -12,7 +12,7 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-9"
+VERSION = "constructor-gp-10"
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -34,7 +34,7 @@ class GrandPrix(Game):
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
-                 aero_model=None,legacy_clock=False):
+                 aero_model=None,legacy_clock=True):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
@@ -43,9 +43,9 @@ class GrandPrix(Game):
                          aero_model=aero_model)
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
-        self.finish_review = self.physics == "grip-17" and not legacy_finish_review
-        self.leader_clock = mode=="gp" and self.finish_review and not legacy_clock
-        self.time_laps = None
+        self.finish_review = self.physics in ("grip-17","grip-18") and not legacy_finish_review
+        # 原版 Grip-18 已按领跑车计时。 Original Grip-18 used this clock before the replay marker.
+        self.leader_clock = mode=="gp" and (self.balanced or (self.finish_review and not legacy_clock))
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
         if self.physics not in PIT_VERSIONS and self.rules==VERSION:
@@ -58,6 +58,8 @@ class GrandPrix(Game):
             self.rules = "constructor-gp-7"
         elif self.physics=="grip-16" and self.rules==VERSION:
             self.rules = "constructor-gp-8"
+        elif self.physics=="grip-17" and self.rules==VERSION:
+            self.rules = "constructor-gp-9"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -99,6 +101,8 @@ class GrandPrix(Game):
         self.peak = [0.]*n
         self.sample_stride = 1
         self.winner = None
+        self.time_laps = None
+        self.withdrawn = set()
         self.cached = None
         self.encoded_preview = {}
         # 预计算左右弯最低弯速，在线只应用当前抓地力。 Cache each side's minimum before grip.
@@ -121,7 +125,7 @@ class GrandPrix(Game):
 
     def header(self):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
-                    **(dict(leader_clock=1) if self.leader_clock else {}),
+                    **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
@@ -145,7 +149,7 @@ class GrandPrix(Game):
             self.encoded_cars = None
             if self.stewards:
                 for i,(car,p) in enumerate(zip(self.cached["cars"],self.pits)):
-                    if p["phase"] in PROTECTED:
+                    if p["phase"] in PROTECTED and not (self.balanced and p["phase"]=="CLEARED"):
                         car.update(phase=p["phase"],corridor="EXIT" if p["phase"]=="EXIT_LANE" else "ENTRY",
                                    corridor_left=self.stewards.guide(i,car["s"]),
                                    corridor_range=([p["line"]+self.exit,p["line"]+self.stewards.solid]
@@ -224,7 +228,9 @@ class GrandPrix(Game):
         return dict(super().decode(i," ".join(parts[:3])),pit=int(parts[-1]))
 
     starting_tyres = (1,2,3)
-    make_tyre = Tyres
+
+    def make_tyre(self,kind):
+        return Tyres(kind,balanced=self.balanced)
 
     def fit(self,i,kind):
         c = self.cars[i]
@@ -244,9 +250,7 @@ class GrandPrix(Game):
             start = min(previous[i]["lap_start"] for i in active if previous[i]["completed"]==leader)
             self.time_laps = leader+(1 if start>=7200 else 2)
             if self.stewards:
-                for tickets in self.stewards.tickets:
-                    for ticket in tickets:
-                        self.stewards.convert(ticket)
+                self.stewards.final_window()
         self.crossings = []
         self.cached = None
         road = []
@@ -369,6 +373,8 @@ class GrandPrix(Game):
                 permitted = False
         if (permitted and (self.sporting or i not in self.control.incidents)
                 and fraction is not None):
+            if self.balanced:
+                self.control.entry_at[i]=fraction
             c["lane"] = "IN"
             if self.guided_exit:
                 c["ghost"] = True
@@ -452,6 +458,13 @@ class GrandPrix(Game):
         return c["completed"] >= self.finish_laps or (
             not self.leader_clock and self.mode == "gp" and when-c["last_lap"] >= 7200 and c["completed"] == leader_laps)
 
+    def retire(self,i,reason="driver_retired"):
+        # A process withdrawal is distinct from a classified mechanical stop.
+        if self.balanced and running(self.cars[i]):
+            self.withdrawn.add(i)
+            self.cars[i]["classified"] = False
+        super().retire(i,reason)
+
     def complete_tick(self,previous,yellow,traces=None):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]
         for i in sorted(queue,key=lambda i:self.cars[i]["s"]-self.pits[i]["line"],reverse=True):
@@ -460,6 +473,9 @@ class GrandPrix(Game):
         provisional = []
         first_flag = self.finish_review and self.winner is None
         deadline = self.max_ticks
+
+        if self.balanced and self.stewards and self.crossings and leader_laps>=self.finish_laps-3:
+            self.stewards.final_window()
         for when,i in sorted(self.crossings):
             c = self.cars[i]
             if self.stewards:
@@ -485,7 +501,7 @@ class GrandPrix(Game):
                 if not self.tyre_eligible(c):
                     c.update(flag="BLACK",reason="tyre_rule")
                 else:
-                    if self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
+                    if not self.balanced and self.stewards and c["lane"]!="TRACK" and self.pits[i]["purpose"]!=NORMAL:
                         self.pits[i]["finish_at"] = when
                         c.update(lap=c["completed"]+1,passed=0,splits=[])
                     else:
@@ -502,8 +518,8 @@ class GrandPrix(Game):
             return deadline, provisional
 
     def classify(self):
-        for c in self.cars:
-            c["classified"] = (self.winner is not None and c["flag"]!="BLACK" and self.tyre_eligible(c)
+        for i,c in enumerate(self.cars):
+            c["classified"] = (i not in self.withdrawn and self.winner is not None and c["flag"]!="BLACK" and self.tyre_eligible(c)
                                and c["completed"]>=floor(.9*self.winner))
 
     def confirm_finish(self,deadline,crossings):

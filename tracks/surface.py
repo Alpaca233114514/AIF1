@@ -2,7 +2,7 @@
 from random import Random
 
 from direct import DirectRace
-from tyres import SPECS, Tyres
+from tyres import RACE_SPECS, SPECS, Tyres
 
 LEGACY = "surface-1"
 VERSION = "surface-2"
@@ -42,7 +42,7 @@ class SurfaceRace(DirectRace):
             return Tyres(kind,name="INTER",spec=(.85 if wet else .91,210.,98.,10.))
         if kind==6:
             return Tyres(kind,name="WET",spec=(.92 if wet else .80,250.,96.,9.))
-        peak,*params = SPECS[kind-1]
+        peak,*params = (RACE_SPECS if self.balanced else SPECS)[kind-1]
         return Tyres(kind,spec=(peak*.76 if wet else peak,*params))
 
     def header(self):

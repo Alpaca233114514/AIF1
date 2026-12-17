@@ -1,6 +1,6 @@
 """Local nomination of a softer dry range. Keep the original S as the softest option."""
 from surface import SurfaceRace
-from tyres import SPECS, Tyres
+from tyres import RACE_SPECS, SPECS, Tyres
 
 
 class NominationRace(SurfaceRace):
@@ -12,7 +12,8 @@ class NominationRace(SurfaceRace):
     def make_tyre(self,kind):
         if self.weather=="dry" and kind in (2,3):
             # 相邻胎的中点，所有车使用同一份配方。 Same half-step range for the whole grid.
-            spec = tuple((a+b)/2 for a,b in zip(SPECS[kind-1],SPECS[kind-2]))
+            specs = RACE_SPECS if self.balanced else SPECS
+            spec = tuple((a+b)/2 for a,b in zip(specs[kind-1],specs[kind-2]))
             return Tyres(kind,spec=spec)
         return super().make_tyre(kind)
 

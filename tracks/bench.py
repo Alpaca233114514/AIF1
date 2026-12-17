@@ -7,6 +7,7 @@ from steering import WHEELBASE
 
 class TestTrack:
     multi = False
+    balanced = True
     progressive_grip = True
     control = None
     suspended = combined = axles = recovery = sporting = True
@@ -19,7 +20,7 @@ class TestTrack:
         self.machines = [machine]
         self.bumps = [bump]
         self.rows = [[0.,0.,0.,0.,0.,0.,0.,20.,curve]]*8
-        self.cars = [dict(s=0.,left=0.,v=speed,finish=None,temperature=80.,slides=0)]
+        self.cars = [dict(s=0.,left=0.,v=speed,finish=None,temperature=80.,slides=0,width=machine.width)]
         setup(self)
         self.engine = PhysicsEngine(self)
         self.cars[0].update(yaw_rate=speed*curve,steer=atan(WHEELBASE*curve))

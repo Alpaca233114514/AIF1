@@ -122,7 +122,7 @@ def run(args, save, output_path):
         return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=LADDER_GRID)])
     if args.cmd=="spec":
         return dict(local=True,game_id="aif1",physics=PHYSICS,rules=LADDER_VERSION,laps=LADDER_LAPS,
-                    tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short"))
+                    tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
         return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in OPPONENTS.items()
                                          if args.q.casefold() in k.casefold()])

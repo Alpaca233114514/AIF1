@@ -75,7 +75,9 @@ class RatingTests(unittest.TestCase):
             r["tickets"]["new"]="base"
         self.assertEqual(schedule(events,roster,dict(CIRCUITS,new="speed"))["track"],"new")
         roster["0"]["tickets"][IDS[0]]="different"
-        self.assertEqual(schedule(events,roster,CIRCUITS)["track"],IDS[0])
+        self.assertIsNone(schedule(events,roster,CIRCUITS))
+        roster["0"]["version"]+=1
+        self.assertIsNotNone(schedule(events,roster,CIRCUITS))
 
     def test_close_cutoff(self):
         roster = entries(9)
@@ -264,6 +266,12 @@ class LocalTests(unittest.TestCase):
                 altered=deepcopy(race)
                 altered["cars"][0][field]=value
                 audit([altered])
+
+    def test_penalty_changes_qualifying_order(self):
+        from ladder_rules import qualifying_grid
+        results = {"A":dict(finish=90.,adjusted_time=95.,splits=[30.,60.]),
+                   "B":dict(finish=91.,adjusted_time=91.,splits=[31.,61.])}
+        self.assertEqual(qualifying_grid(results,0),["B","A"])
 
     def test_audit_checks_tied_qualifying_order(self):
         race = self.ladder.run(1)["events"][0]

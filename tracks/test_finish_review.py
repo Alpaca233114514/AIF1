@@ -21,9 +21,9 @@ class FinishReviewTests(unittest.TestCase):
     def test_monaco_leader_clock(self):
         for leader in (0,1):
             for gap in (.000001,1.,5.):
-                for legacy in (False,True):
-                    with self.subTest(leader=leader,gap=gap,legacy=legacy):
-                        g = GrandPrix(2,0,track="monaco",mode="gp",legacy_clock=legacy)
+                for physics,legacy in (("grip-17",True),("grip-17",False),("grip-18",False)):
+                    with self.subTest(leader=leader,gap=gap,legacy=legacy,physics=physics):
+                        g = GrandPrix(2,0,track="monaco",mode="gp",physics=physics,legacy_clock=legacy)
                         g.turn = 73000
                         for i,c in enumerate(g.cars):
                             c.update(completed=71,lap=72,lap_start=7200-gap if i==leader else 7200+gap,

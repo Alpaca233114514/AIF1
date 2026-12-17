@@ -21,7 +21,7 @@ def qualifying_grid(results,track_index):
     order = teams[offset:]+teams[:offset]
     def key(team):
         row = results[team]
-        return row["finish"],row["splits"][1],row["splits"][0]
+        return row.get("adjusted_time",row["finish"]),row["splits"][1],row["splits"][0]
     return sorted((t for t in order if results[t]["finish"] is not None),key=key)
 
 
@@ -149,7 +149,7 @@ def board(events, roster, catalog, detail=True, samples=0):
 
 
 def signature(track, teams, roster):
-    return (track,tuple(sorted((t,roster[t]["tickets"][track]) for t in teams)))
+    return (track,tuple(sorted((t,roster[t]["version"]) for t in teams)))
 
 
 def schedule(events, roster, catalog, *, classic=False):
@@ -161,7 +161,7 @@ def schedule(events, roster, catalog, *, classic=False):
     pos = {t:i for i,t in enumerate(order)}
     last, met, seen = {},Counter(),set()
     for i,e in enumerate(events):
-        seen.add((e["track"],tuple(sorted((c["team"],c["ticket"]) for c in e["cars"]))))
+        seen.add((e["track"],tuple(sorted((c["team"],c["version"]) for c in e["cars"]))))
         group = sorted(c["team"] for c in e["cars"] if c["team"] in roster
                        and c["version"]==roster[c["team"]]["version"])
         last.update(dict.fromkeys(group,i))

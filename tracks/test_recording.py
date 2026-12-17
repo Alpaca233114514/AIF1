@@ -13,6 +13,7 @@ class ScriptedDriver:
     def __init__(self, command, name, match_ms):
         self.name, self.match_ms = name, match_ms
         self.faults, self.dead = [], None
+        self.bad_actions = 0
 
     def send(self, text):
         self.observation = json.loads(text)
@@ -109,10 +110,22 @@ class RecordingTests(unittest.TestCase):
     @patch.object(core, "Bot", ScriptedDriver)
     def test_gp_clock_replay_versions(self):
         for legacy in (False,True):
-            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp",legacy_clock=legacy),
+            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp",physics="grip-17",legacy_clock=legacy),
                                    [["stub"]],["Driver"],0,record="actions")
             self.assertEqual("leader_clock" in doc["header"],not legacy)
             self.assertEqual(verify(doc),13)
+
+    @patch.object(core, "Bot", ScriptedDriver)
+    def test_grip18_clock_cannot_be_disabled_by_removing_marker(self):
+        _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp"),
+                               [["stub"]],["Driver"],0,record="actions")
+        self.assertEqual(verify(doc),13)
+        del doc["header"]["leader_clock"]
+        with self.assertRaises(ValueError):
+            verify(doc)
+        original = GrandPrix(1,0,mode="gp",legacy_finish_review=True,legacy_limits=True)
+        self.assertTrue(original.leader_clock)
+        self.assertNotIn("leader_clock",original.header())
 
     @patch.object(core, "Bot", ScriptedDriver)
     def test_old_finish_order_replays_without_marker(self):
