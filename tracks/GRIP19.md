@@ -60,3 +60,30 @@ python tracks/grip19_field.py
 ## 现实参照
 
 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_05_-_2026-02-27.pdf#page=62) 提供按车速限制电功率的依据。[倍耐力分站选胎](https://press.pirelli.com/no-surprises-for-the-compounds-for-spain-austria-and-great-britain/) 展示高负载赛道选较硬胎的做法。[蒙扎 2024](https://press.pirelli.com/art-history-and-speed-monza-gets-ever-more-special/) 和[西班牙 2021](https://press.pirelli.com/2021-spanish-grand-prix---sunday/) 可用于检查不同策略为何能赢。AIF1 的电量、胎寿命、选胎、冷却和翼面系数均是本地近似值，没有用真实遥测标定。
+
+## 扩展验证
+
+单独使用 Astra 和 PackPilot 106%，八站各两场，每场 22 车，奇偶发车位分别用 MH-5、MHM-4-8 后整组互换。16 场 352 车次均完成 12 圈，全部按计划停站。全部由一停车获胜。这比上面的双车择优对照更容易收敛，因为这里固定了两套策略、底盘和车手，不能把一停胜率外推到自由设计的比赛。
+
+|赛道|确认超车，原顺序|互换后|
+|---|---:|---:|
+|上海|9|9|
+|摩纳哥|1|1|
+|巴塞罗那|21|24|
+|迈阿密|6|4|
+|蒙扎|50|54|
+|银石|10|10|
+|铃鹿|14|14|
+|斯帕|26|20|
+
+银石单独恢复跟车时的清洁气流散热，超车仍为 10、10。保留 Grip-19 空气动力学、散热和能量，只将干胎配方、磨耗和负载响应一起恢复至 Grip-18，超车变为 19、27。原始 Grip-18 为 19、22。这一组说明轮胎机制的影响明显，尚未将配方、磨耗曲线和额外负载三者分离。蒙扎有降功率，不能把银石的散热结论泛化到所有站。
+
+迈阿密和蒙扎各一场固定全程雨战，22 辆车全部完成 12 圈，均为 WET 起步第 7 圈换 INTER 的方案获胜，处罚记录分别为 2、3。采用 wet_probe 的混合胎序和 98% 节奏，不和干地直接比较速度。
+
+外部进程验证包括蒙扎 51 圈 GP（Attack、Pace），上海共享排位及正赛（Free、Passer），均无故障或墙钟中止，回放复算通过。标准四站观赛页已构建，Chrome 无头 live 测试覆盖 0、1、2 人、模拟手柄和三车 AI 场次。未进行 UHD 画质或帧率验收。
+
+~~~powershell
+python tracks/grip19_field.py --extended
+python tracks/grip19_field.py --swap
+python tracks/grip19_field.py --old-tyres
+~~~
