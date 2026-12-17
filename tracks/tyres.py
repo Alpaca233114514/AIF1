@@ -6,11 +6,14 @@ NAMES = ("SOFT", "MEDIUM", "HARD")
 SPECS = ((1.021, 113., 94., 7.), (1., 190., 98., 10.), (.995, 275., 102., 14.))
 
 
+RACE_SPECS = ((1.04, 119., 94., 7.), SPECS[1], (.976, 275., 102., 14.))
+
+
 class Tyres:
-    def __init__(self, compound, *, name=None, spec=None):
+    def __init__(self, compound, *, name=None, spec=None, balanced=False):
         self.kind = compound
         self.name = name or NAMES[compound-1]
-        self.peak, self.km, self.opt, self.tau = spec or SPECS[compound-1]
+        self.peak, self.km, self.opt, self.tau = spec or (RACE_SPECS if balanced else SPECS)[compound-1]
         self.slick_peak = None
         self.distance = 0.
         self.life = [1.]*4

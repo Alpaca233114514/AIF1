@@ -17,14 +17,21 @@ MAX_STDERR = 16_384
 MULTI_LIMITS = {"short": (13000, 120000), "gp": (80000, 600000)}
 
 
-def policy(live=False, mode=None):
-    if mode in (None, "sprint"):
-        cpu, wall = MATCH_MS, MATCH_WALL_MS
-    elif mode in MULTI_LIMITS:
-        cpu, wall = MULTI_LIMITS[mode]
-    else:
+def driver_wall_ms(cpu):
+    return {13000: 40_000, 80000: 200_000}.get(cpu,15_000)
+
+
+def policy(live=False, mode=None, seats=1):
+    if mode not in (None,"sprint") and mode not in MULTI_LIMITS:
         raise ValueError(f"unknown race mode: {mode}")
-    return dict(first_ms=FIRST_MS, step_ms=STEP_MS, match_ms=cpu,
+    cpu, wall = MULTI_LIMITS.get(mode,(MATCH_MS,MATCH_WALL_MS))
+    # More cars require more integrations, observations and contact pairs.
+    # The individual CPU and response limits do not grow with the grid.
+    if mode in ("short","gp"):
+        wall += max(0,seats-2)*driver_wall_ms(cpu)
+    else:
+        wall += max(0,seats-8)*5_000
+    return dict(driver_wall_ms=driver_wall_ms(cpu), first_ms=FIRST_MS, step_ms=STEP_MS, match_ms=cpu,
                 max_timeouts=MAX_TIMEOUTS, first_wall_ms=FIRST_WALL_MS,
                 step_wall_ms=STEP_WALL_MS, match_wall_ms=None if live else wall,
                 max_line=MAX_LINE, max_stdout=MAX_STDOUT, max_stderr=MAX_STDERR)

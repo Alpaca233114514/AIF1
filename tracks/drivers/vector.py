@@ -183,7 +183,7 @@ class Vector:
         # 在相邻抓地档的速度平方间插值。 Interpolate squared speed between adjacent grip profiles.
         t = clamp(grip * 10 - 5, 0., len(self.profiles) - 1)
         index = min(int(t), len(self.profiles) - 2)
-        pos = p + obs["dt"] * speed / (self.ds * clamp(1 - left * obs["curvature"], .8, 1.2))
+        pos = p + obs["dt"] * speed / (self.ds * clamp(1 - left * obs["curvature"], .8, 2.5))
         a = sample(self.profiles[index], pos)
         b = sample(self.profiles[index + 1], pos)
         target = sqrt(a + (t - index) * (b - a))
@@ -200,6 +200,9 @@ class Vector:
         if c["s"] < 16:
             line = left
         target, line = self.traffic(obs, target, line, room)
+        for order in obs.get("control",{}).get("give_back",()):
+            if order["seat"]==obs["seat"]:
+                target = min(target,max(5.,obs["cars"][order["other"]]["v"]-6.))
         lane = c.get("pit",{})
         if lane.get("phase") and c["lane"]=="TRACK":
             d = lane["entry_distance"]

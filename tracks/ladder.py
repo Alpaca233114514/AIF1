@@ -222,12 +222,16 @@ class Ladder:
         d = current["registered"]
         if not d:
             raise ValueError("请先通过 build 登记赛车")
+        # A previous rules cycle may have priced the same components lower.
+        machine = Machine(d)
+        if machine.cost>100_000_000:
+            raise ValueError("按现行价格整车超过一亿预算，请重新选车")
         roster = self.roster()
         old = roster.get(team)
         if not old and not driver:
             raise ValueError("首次报名需提供 --driver")
         files = source(driver) if driver else old["files"]
-        changed = not old or files!=old["files"] or quote(Machine(d),old["design"])["parts"]
+        changed = not old or files!=old["files"] or quote(machine,old["design"])["parts"]
         if track and changed:
             raise ValueError("先登记驾驶程序及硬件，再提交分站调校")
         v = (old["version"] if old else 0)+int(bool(changed))
@@ -323,7 +327,7 @@ class Ladder:
                 if not self.shared:
                     q[t],hit = self.qualifying(t,e,k,commands[t])
                 entries[t]=dict(team=t,version=e["version"],revision=e["revision"],ticket=ticket(e,k),
-                    car=locked[t]["car_name"],qualifying=q[t]["finish"],q_file=q[t]["file"],
+                    car=locked[t]["car_name"],qualifying=q[t].get("adjusted_time",q[t]["finish"]) if q[t]["finish"] is not None else None,q_file=q[t]["file"],
                     cached=hit,q_faults=q[t]["faults"],grid=None,finish=None,slides=0,status="DNS")
             if not self.shared:
                 grid = qualifying_grid(q,IDS.index(k))
@@ -496,7 +500,8 @@ def audit_grid(event,race,read):
         return replay,session["file"]
 
     expected = weekend.weekend(event["track"],event["distance"],names,[cars[t] for t in names],report["seed"],run,
-                                direct=race["header"].get("driving")==DIRECT,energy="energy_rule" in event)
+                                direct=race["header"].get("driving")==DIRECT,energy="energy_rule" in event,
+                                physics=race["header"]["physics"])
     if "energy_rule" in event:
         start = [expected["entries"][i]["allowance_kj"] for i in expected["grid"]]
         if event["energy_rule"]!=ENERGY or race["header"].get("energy_rule")!=dict(version=ENERGY,start_kj=start):
@@ -562,15 +567,16 @@ def audit(events):
             qualifying = {}
             for c in event["cars"]:
                 q = read(c["q_file"])
-                if q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]:
-                    raise ValueError("排位身份或赛道不符")
+                if (q["names"]!=[c["team"]] or q["header"]["track"]!=event["track"]
+                        or q["header"]["physics"]!=race["header"]["physics"]):
+                    raise ValueError("排位身份、赛道或物理版本不符")
                 if q["header"].get("mode") or q["header"].get("carry") is not None:
                     raise ValueError("排位必须使用冷车单圈")
                 car = q["result"]["stats"]["cars"][0]
                 driver = q["result"]["bots"][0]
                 if driver["name"]!=c["team"] or c["q_faults"]!=len(driver["faults"]):
                     raise ValueError("排位车手或故障记录不符")
-                finish = None if driver["dead"] else car["finish"]
+                finish = None if driver["dead"] else car.get("adjusted_time",car["finish"])
                 qualifying[c["team"]] = dict(finish=finish,splits=car["splits"])
                 if finish!=c["qualifying"] or (finish is None)!=(c["grid"] is None):
                     raise ValueError("排位成绩不符")

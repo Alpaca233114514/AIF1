@@ -34,7 +34,7 @@ def collision_drops(stats,entrants,stage,previous):
     return penalties
 
 
-def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False, energy=False):
+def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False, energy=False, physics=PHYSICS):
     if energy and (mode!="short" or not direct):
         raise ValueError("shared energy requires a direct short weekend")
     n = len(names)
@@ -51,7 +51,7 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
             replay, path = run(stage, entrants, fallback)
             h, result = replay["header"], replay["result"]
             expected = [designs[i] for i in entrants] if designs else None
-            if (h.get("driving")!=(DIRECT if direct else None) or h.get("aero_model")!=aero_model or h["track"]!=track or h["mode"]!=mode or h["physics"]!=PHYSICS
+            if (h.get("driving")!=(DIRECT if direct else None) or h.get("aero_model")!=aero_model or h["track"]!=track or h["mode"]!=mode or h["physics"]!=physics
                     or h["qualifying"]["stage"]!=stage or h["qualifying"]["fallback"]!=fallback
                     or h.get("designs")!=expected or replay["names"]!=[names[i] for i in entrants]):
                 raise ValueError("排位阵容、赛道或阶段不符")

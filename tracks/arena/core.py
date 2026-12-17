@@ -132,6 +132,9 @@ class Bot:
         self.faults = []
         self.timeouts = self.stdout_bytes = 0
         self.cpu_ms = 0.
+        self.wall_ms = 0.
+        self.wall_limit = budget.driver_wall_ms(self.match_ms)
+        self.bad_actions = 0
         self.samples = []
         self.stderr = bytearray()
         self.requests = queue.SimpleQueue()
@@ -199,7 +202,11 @@ class Bot:
             return
         first = not self.samples
         start = self.launched if first else time.perf_counter()
-        self.deadline = start + (budget.FIRST_WALL_MS if first else budget.STEP_WALL_MS) / 1000
+        self.sent = start
+        remaining = self.wall_limit-self.wall_ms
+        step = budget.FIRST_WALL_MS if first else budget.STEP_WALL_MS
+        self.wall_reason = "driver_wall_limit" if remaining<=step else "wall_timeout"
+        self.deadline = start + min(step,remaining)/1000
         self.requests.put(text.encode("utf-8"))
 
     def receive(self, turn, match_deadline):
@@ -217,7 +224,8 @@ class Bot:
             except queue.Empty:
                 if time.perf_counter() >= end:
                     if end == self.deadline:
-                        self.retire(turn, "wall_timeout")
+                        self.wall_ms += (self.deadline-self.sent)*1000
+                        self.retire(turn,self.wall_reason)
                     return None
                 try:
                     cpu = self.read_cpu()
@@ -228,8 +236,10 @@ class Bot:
                     return self.retire(turn, "match_cpu_limit")
         if arrived > end:
             if end == self.deadline:
-                self.retire(turn, "wall_timeout")
+                self.wall_ms += (self.deadline-self.sent)*1000
+                self.retire(turn,self.wall_reason)
             return None
+        self.wall_ms += max(0.,arrived-self.sent)*1000
         if error:
             return self.retire(turn, error)
         if cpu < self.cpu_ms:
@@ -277,7 +287,7 @@ class Bot:
 
     def report(self):
         steps = sorted(self.samples[1:])
-        return dict(name=self.name, dead=self.dead, faults=self.faults, cpu_clock=self.clock_name,
+        return dict(name=self.name, response_wall_ms=round(self.wall_ms,3), dead=self.dead, faults=self.faults, cpu_clock=self.clock_name,
                     first_ms=round(self.samples[0], 3) if self.samples else None,
                     avg_ms=round(sum(steps)/max(1, len(steps)), 3),
                     p99_ms=round(steps[(99*len(steps)-1)//100], 3) if steps else None,
@@ -291,9 +301,11 @@ def play_turn(game, bots, orders, humans=0, match_deadline=float("inf")):
     turn = game.turn
     active = [(i,bot) for i,bot in enumerate(bots,humans)
               if not hasattr(game,"driver_active") or game.driver_active(i)]
-    for i, bot in active:
-        if not bot.dead:
-            bot.send(game.encode(i))
+    # Serialize the whole grid before starting any response clock. Otherwise
+    # early seats pay for the judge encoding the following seats on every tick.
+    requests = [(bot,game.encode(i)) for i,bot in active if not bot.dead]
+    for bot,message in requests:
+        bot.send(message)
     faults = []
     for i, bot in active:
         line = bot.receive(turn, match_deadline)
@@ -302,6 +314,10 @@ def play_turn(game, bots, orders, humans=0, match_deadline=float("inf")):
                 orders[i] = game.decode(i, line)
             except ValueError as exc:
                 bot.faults.append((turn, f"bad_action: {str(exc)[:150]}"))
+                bot.bad_actions += 1
+                if bot.bad_actions>=budget.MAX_TIMEOUTS:
+                    bot.dead = "too_many_bad_actions"
+                    bot.close()
         if bot.faults and bot.faults[-1][0] == turn:
             faults.append(dict(team=i, reason=bot.faults[-1][1]))
     # 整局截止时不结算半步。 Discard the entire incomplete tick at the match deadline.
@@ -331,7 +347,7 @@ def run_match(game_cls, commands, names, seed, record=True):
         game.sample_stride = recorder.stride if recorder else recording.ACTIONS_ONLY
     bots = []
     start = time.perf_counter()
-    limits = budget.policy(mode=getattr(game,"mode",None))
+    limits = budget.policy(mode=getattr(game,"mode",None),seats=len(commands))
     deadline = start + limits["match_wall_ms"] / 1000
     try:
         for cmd, name in zip(commands, names):

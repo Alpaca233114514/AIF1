@@ -50,6 +50,21 @@ class NovaTests(unittest.TestCase):
         self.assertLess(slow["v"], 35)
         self.assertFalse(slow["boost"])
 
+    def test_hairpin_preview_and_sideways_recovery(self):
+        g=Game(1,0,track="monza")
+        start=g.observe(0)
+        g.turn=10
+        c=g.cars[0]
+        c.update(s=90.,v=60.,left=0.)
+        turn=g.observe(0)
+        turn["limits"][:3]=[96.,96.,18.]
+        c.update(v=2.,yaw=1.7)
+        recover=g.observe(0)
+        _,brake,stop=self.orders(g,start,turn,recover)
+        self.assertLess(brake["v"],30.)
+        self.assertEqual(stop["v"],0.)
+        self.assertFalse(stop["boost"])
+
     def test_short_pit_entry(self):
         for grid, lap in ((None, 5), (nova_grid(), 4)):
             with self.subTest(lap=lap):

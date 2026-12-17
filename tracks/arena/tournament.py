@@ -135,6 +135,8 @@ def play(game_path, commands, g, replay_dir):
         path.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(replay, f, ensure_ascii=False, separators=(",", ":"))
+    if result["match_wall_exceeded"]:
+        raise RuntimeError(f"比赛 {g['id']} 超过整场墙钟，保留回放，不计分")
     return {"id": g["id"], "size": g["size"], "map_seed": g["map_seed"], "seats": g["seats"],
             "score": result["score"], "turns": result.get("turns"), "seconds": round(time.time() - t, 2),
             "faults": {b["name"]: b["dead"] or len(b["faults"]) for b in result["bots"] if b["faults"] or b["dead"]},
@@ -188,7 +190,7 @@ def _run_locked(out, workers):
     done = set()
     prefix = ""
     for row in read_results(done_file, doc["games"], allow_missing=True):
-        if row.get("limits") != core.budget.policy():
+        if row.get("limits") != core.budget.policy(seats=row["size"]):
             raise SystemExit("已有比赛采用不同计时规则，请用新目录排赛。")
         done.add(row["id"])
     if done_file.exists():
@@ -249,9 +251,12 @@ def rate(outs):
         if anchor not in (None, doc["anchor"]):
             raise SystemExit("合并计分的几个赛事目录，基准必须相同")
         anchor = doc["anchor"]
-        rows += part
+        rows += [r for r in part if not r.get("match_wall_exceeded")]
         names |= {bt.base(n) for n in doc["players"]}
-    if rows and any(r.get("limits") != rows[0].get("limits") for r in rows):
+    if not rows:
+        raise SystemExit("没有可计分的完整比赛。")
+    if any(r.get("limits") != rows[0].get("limits") for r in rows) and not all(
+            r.get("limits")==core.budget.policy(seats=r["size"]) for r in rows):
         raise SystemExit("不同计时规则的赛事请分别计分。")
     names = sorted(names)
     doc = {"anchor": anchor}

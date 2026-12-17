@@ -255,7 +255,7 @@ def project(replay, track, names, layouts):
         output["telemetry"] = traces
     if header.get("pit_lane"):
         output["pitLane"] = select(header["pit_lane"], ["entry", "exit", "side", "boxes", "geometry", "limit"])
-    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 18)}:
+    if header.get("designs") and header.get("physics") in {f"grip-{i}" for i in range(5, 19)}:
         from constructor import FIELDS
         output["designs"] = [
             dict(select(d, ["car_name"]), **{part: select(d.get(part, {}), keys) for part, keys in FIELDS.items()})

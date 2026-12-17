@@ -46,16 +46,18 @@ class SportTests(unittest.TestCase):
 
     def test_nomination_replay(self):
         from nomination import NominationRace
-        g = NominationRace(1,0,mode="short",track="miami",weather="dry")
-        self.assertEqual(g.make_tyre(2).km,151.5)
-        self.assertEqual(g.make_tyre(3).km,232.5)
-        g.sample_stride = 0
-        rec = Recorder(g,["test"],actions_only=True)
-        while not g.done:
-            frame = g.step({0:g.decode(0,"D -1 0 0 1")} if g.driver_active(0) else {})
-            rec.append(frame,g.turn,g.done)
-        rec.doc["result"] = g.result()
-        self.assertEqual(verify(rec.doc),g.turn)
+        for physics,medium_km in (("grip-17",151.5),("grip-18",154.5)):
+            with self.subTest(physics=physics):
+                g = NominationRace(1,0,mode="short",track="miami",weather="dry",physics=physics)
+                self.assertEqual(g.make_tyre(2).km,medium_km)
+                self.assertEqual(g.make_tyre(3).km,232.5)
+                g.sample_stride = 0
+                rec = Recorder(g,["test"],actions_only=True)
+                while not g.done:
+                    frame = g.step({0:g.decode(0,"D -1 0 0 1")} if g.driver_active(0) else {})
+                    rec.append(frame,g.turn,g.done)
+                rec.doc["result"] = g.result()
+                self.assertEqual(verify(rec.doc),g.turn)
 
     def test_setup_and_recharge_audit(self):
         from contextlib import closing
@@ -79,6 +81,11 @@ class SportTests(unittest.TestCase):
             race = read(e["file"])
             self.assertEqual(race["header"]["lap_recharge_kj"],RECHARGE)
             q = read(e["qualifying"]["sessions"][0]["file"])
+            self.assertEqual(q["header"]["physics"],"grip-18")
+            q["header"]["physics"] = "grip-17"
+            with self.assertRaisesRegex(ValueError,"排位阵容"):
+                audit_grid(e,race,lambda path:q)
+            q["header"]["physics"] = "grip-18"
             q["header"]["qualifying"].pop("tie_break")
             with self.assertRaisesRegex(ValueError,"countback qualifying"):
                 audit_grid(e,race,lambda path:q)

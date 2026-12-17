@@ -135,6 +135,7 @@ class Balance(unittest.TestCase):
         cases = []
         for _ in range(120):
             d = design(rng.randrange(88,105)/2,rng.randint(-40,40),rng.randint(-40,40)*5,rng.randint(85,115))
+            d["power_unit"]["boost_kw"] = rng.randrange(60,161,5)
             d["front_wing"]["angle"] = rng.randint(0,35)
             d["rear_wing"]["angle"] = rng.randint(0,40)
             d["floor"].update(channel_depth=rng.randint(40,120)/1000,diffuser_angle=rng.randint(4,16))
@@ -145,14 +146,14 @@ class Balance(unittest.TestCase):
           import {simulate,battery} from './arena-aero.js'
           import fs from 'node:fs'
           const rows=JSON.parse(fs.readFileSync(0,'utf8'))
-          console.log(JSON.stringify(rows.map(([d,v,g,o])=>[simulate(d,v,undefined,undefined,undefined,g,o),battery(v)])))
+          console.log(JSON.stringify(rows.map(([d,v,g,o])=>[simulate(d,v,undefined,undefined,undefined,g,o),battery(v,d.power_unit.boost_kw)])))
         """
         result = subprocess.run(["node","--input-type=module","-e",script],cwd=ROOT,input=json.dumps(cases),
                                 capture_output=True,text=True,check=True)
         for (d,v,g,o),(sim,ers) in zip(cases,json.loads(result.stdout),strict=True):
             m = Machine(d)
             drag,down,f = forces(m,v/3.6,g,o)
-            self.assertAlmostEqual(ers["draw"],battery_draw(v))
+            self.assertAlmostEqual(ers["draw"],m.motor/100*battery_draw(v*100/m.motor))
             for k,n in dict(down=down,drag=drag,front=100*f/down,cp=3400*(1-f/down),cg=1000*m.cg_height,
                             x=1000*m.geometry.a,frontN=m.mass*9.81*m.geometry.front+f,
                             transfer=m.mass*9.81*m.cg_height/3.4).items():

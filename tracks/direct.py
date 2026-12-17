@@ -15,8 +15,8 @@ class Direct:
 
     def __init__(self,*args,allowance=None,**kwargs):
         super().__init__(*args,**kwargs)
-        if self.physics != PHYSICS or (self.multi and not self.current_pits):
-            raise ValueError("direct driving requires current physics and pit rules")
+        if self.physics not in ("grip-17",PHYSICS) or (self.multi and not self.current_pits):
+            raise ValueError("direct driving requires grip-17 or grip-18 and current pit rules")
 
         self.allowance = None
         if allowance is not None:

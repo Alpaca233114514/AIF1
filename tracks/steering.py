@@ -59,7 +59,7 @@ def tyres(c, v, beta, front, rear, h, longitudinal=0., geometry=STANDARD):
     return fa, ra, abs(fa)>=front, abs(ra)>=rear
 
 
-def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0., guidance=None, geometry=STANDARD, direct_steer=None):
+def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False, longitudinal=0., guidance=None, geometry=STANDARD, limit_gain=False, direct_steer=None):
     share, a, b = geometry.front, geometry.a, geometry.b
     if v < .1:
         c.update(yaw=0.,yaw_rate=0.,steer=0.,fy_front=0.,fy_rear=0.)
@@ -81,7 +81,8 @@ def turn(c, v, side, error, curvature, ahead, front, rear, h, *, combined=False,
         cap = min(.95*limit, 21.)
         # 小幅输入减小反馈增益，避免持续打舵时左右振荡。 Reduce hunting near the requested line.
         dynamic = "wheel_load" in c
-        gain = 5.+2.*clamp(abs(error)-1.5,0.,1.) if dynamic else 8.
+        span = clamp(response/2.7-1.5,.3,1.) if limit_gain else 1.
+        gain = 5.+2.*clamp((abs(error)-1.5)/span,0.,1.) if dynamic else 8.
         desired = clamp(error*2.7,-response,response)
         if guidance is not None:
             # 引导只给出参考横向速度和加速度，轮胎仍限制实际转向。 Feed forward the path, never the pose.
