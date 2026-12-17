@@ -6,6 +6,7 @@ import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircu
 import * as T from 'three'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
+import {applyNumber,startTime} from './showcase.js'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome} from 'detail'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
@@ -323,6 +324,7 @@ async function choose(id,custom){
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const car=fleet[carIndex(name,i,window.liveryDriver)].clone()
+    if(!custom&&replay.showcase)applyNumber(car,name,i,carColors[i],atlas)
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
@@ -338,7 +340,9 @@ async function choose(id,custom){
     dots.push(dot)
     group.add(dot,car)
   })
-  $('#driver').selectedIndex=defaultDriver(replay)
+  const showcase=!custom&&replay.showcase&&!live
+  const query=new URLSearchParams(location.search)
+  $('#driver').selectedIndex=showcase&&!query.has('driver')?2:defaultDriver(replay)
   const clips=live?[]:highlights(replay),jump=$('#clips')
   jump.hidden=!clips.length
   jump.replaceChildren(new Option('精彩片段',''),...clips.map((clip,j)=>new Option(clip.label,j)))
@@ -368,6 +372,10 @@ async function choose(id,custom){
   $('#status').hidden=true
   document.body.dataset.track=id
   studio.ready()
+  if(showcase){
+    if(!loopStarted)now=startTime(query,duration)
+    setPlay(!query.has('still'))
+  }
   // 首站请求可能已被切站取代。 Only the first completed selection starts the render loop.
   if(!loopStarted){
     loopStarted=true
@@ -747,7 +755,7 @@ if(live){
   await startLive()
 }else{
   const params=new URLSearchParams(location.search)
-  const initial=params.get('view')??(window.liveryDriver?'orbit':null)
+  const initial=params.get('view')??(window.liveryDriver?'orbit':window.showcase22?'chase':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
-  await choose(ids.includes(params.get('track'))?params.get('track'):window.liveryDriver?'shanghai':'baku')
+  await choose(ids.includes(params.get('track'))?params.get('track'):window.showcase22?ids[0]:window.liveryDriver?'shanghai':'baku')
 }
