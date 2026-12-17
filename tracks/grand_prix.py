@@ -34,7 +34,7 @@ class GrandPrix(Game):
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
-                 aero_model=None):
+                 aero_model=None,legacy_clock=False):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
@@ -44,6 +44,8 @@ class GrandPrix(Game):
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
         self.finish_review = self.physics == "grip-17" and not legacy_finish_review
+        self.leader_clock = mode=="gp" and self.finish_review and not legacy_clock
+        self.time_laps = None
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
         self.rules = OLD_VERSION if self.classic else (VERSION if penalties else "constructor-gp-3")
         if self.physics not in PIT_VERSIONS and self.rules==VERSION:
@@ -119,6 +121,7 @@ class GrandPrix(Game):
 
     def header(self):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
+                    **(dict(leader_clock=1) if self.leader_clock else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
@@ -230,7 +233,20 @@ class GrandPrix(Game):
         c.update(compound=self.rubber[i].name,age=0,wear=0.)
         self.history[i].append(dict(compound=c["compound"],s=c["s"],turn=self.turn))
 
+    @property
+    def finish_laps(self):
+        return self.laps if self.time_laps is None else min(self.laps,self.time_laps)
+
     def prepare(self,active,previous,orders):
+        if self.leader_clock and self.time_laps is None and self.turn*DT>=7200 and active:
+            # 含进站车辆，按领跑者锁定全场终点。 Freeze the field target before filtering pit cars.
+            leader = max(previous[i]["completed"] for i in active)
+            start = min(previous[i]["lap_start"] for i in active if previous[i]["completed"]==leader)
+            self.time_laps = leader+(1 if start>=7200 else 2)
+            if self.stewards:
+                for tickets in self.stewards.tickets:
+                    for ticket in tickets:
+                        self.stewards.convert(ticket)
         self.crossings = []
         self.cached = None
         road = []
@@ -287,7 +303,7 @@ class GrandPrix(Game):
     def authorised(self,i,c):
         if self.stewards:
             return self.pits[i]["phase"]=="COMMITTED"
-        return self.pits[i]["request"] and c["completed"]+1<self.laps
+        return self.pits[i]["request"] and c["completed"]+1<self.finish_laps
 
     def tyre_eligible(self,c):
         return len(c["used"])>=2
@@ -311,7 +327,7 @@ class GrandPrix(Game):
                     times[i] = f
             if c["s"]<line<=c["s"]+ds:
                 lines[i] = (line-c["s"])/ds
-                if c["completed"]+1>=self.laps or (self.mode=="gp" and c["lap_start"]>=7200
+                if c["completed"]+1>=self.finish_laps or (not self.leader_clock and self.mode=="gp" and c["lap_start"]>=7200
                                                      and c["completed"]==leader):
                     times[i] = lines[i]
                     if self.tyre_eligible(c):
@@ -433,8 +449,8 @@ class GrandPrix(Game):
                 c["used"] = c["used"]+[c["compound"]]
 
     def can_trigger_finish(self,c,when,leader_laps):
-        return c["completed"] >= self.laps or (
-            self.mode == "gp" and when-c["last_lap"] >= 7200 and c["completed"] == leader_laps)
+        return c["completed"] >= self.finish_laps or (
+            not self.leader_clock and self.mode == "gp" and when-c["last_lap"] >= 7200 and c["completed"] == leader_laps)
 
     def complete_tick(self,previous,yellow,traces=None):
         queue = [i for i,c in enumerate(previous) if running(c) and c["lane"]!="TRACK"]

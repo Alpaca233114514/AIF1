@@ -18,6 +18,45 @@ class FinishReviewTests(unittest.TestCase):
         g.step({i: dict(v=c["v"], left=c["left"])
                 for i, c in enumerate(g.cars) if running(c)})
 
+    def test_monaco_leader_clock(self):
+        for leader in (0,1):
+            for gap in (.000001,1.,5.):
+                for legacy in (False,True):
+                    with self.subTest(leader=leader,gap=gap,legacy=legacy):
+                        g = GrandPrix(2,0,track="monaco",mode="gp",legacy_clock=legacy)
+                        g.turn = 73000
+                        for i,c in enumerate(g.cars):
+                            c.update(completed=71,lap=72,lap_start=7200-gap if i==leader else 7200+gap,
+                                     used=["MEDIUM","HARD"],passed=len(g.checkpoints),splits=[7220.,7260.],
+                                     s=72*g.length-(1 if i==leader else 6),v=40.,left=2 if i else -2)
+                        self.drive(g)
+                        self.drive(g)
+                        if legacy:
+                            self.assertEqual(g.winner,72)
+                            continue
+                        self.assertEqual(g.finish_laps,73)
+                        self.assertIsNone(g.winner)
+                        self.assertTrue(all(c["finish"] is None for c in g.cars))
+                        g.turn = 74000
+                        for i,c in enumerate(g.cars):
+                            c.update(s=73*g.length-(2 if i==leader else 1),
+                                     passed=len(g.checkpoints),splits=[7320.,7360.])
+                        self.drive(g)
+                        self.assertEqual(g.winner,73)
+                        self.assertLess(g.cars[1-leader]["finish"],g.cars[leader]["finish"])
+
+    def test_clock_includes_pit_leader_at_exact_boundary(self):
+        from pit_control import DRIVE
+        g = GrandPrix(2,0,track="monaco",mode="gp")
+        g.turn = 72000
+        g.cars[0].update(completed=71,lap=72,lap_start=7200.,lane="OUT",s=71*g.length)
+        g.cars[1].update(completed=70,lap=71,lap_start=7199.,s=71*g.length-50.)
+        ticket = g.stewards.issue(1,"pit_speed",DRIVE)
+        self.assertEqual(ticket["status"],"PENDING")
+        g.prepare([0,1],[c.copy() for c in g.cars],{})
+        self.assertEqual(g.finish_laps,72)
+        self.assertEqual(ticket["status"],"CONVERTED")
+
     def test_tyre_disqualification_survives_review(self):
         for reason, distance, speed, left in (("limits", 1., 20., 9.),
                                               ("stopped", .005, .1, 0.)):

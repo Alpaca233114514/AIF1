@@ -152,7 +152,7 @@ class PitControl:
         self.tickets[i].append(t)
         self.change(t,"PENDING")
         c.update(strikes=c["strikes"]+1,reason=reason,penalty_s=c["penalty_s"]+seconds)
-        if g.winner is not None or max(o["completed"] for o in g.cars)>=g.laps-3:
+        if g.winner is not None or max(o["completed"] for o in g.cars)>=g.finish_laps-3:
             self.convert(t)
         g.control.penalties.append(dict(turn=g.control.turn,seat=i,reason=reason,
                                         seconds=t["seconds"],id=t["id"],type=t["type"]))
@@ -260,7 +260,7 @@ class PitControl:
                 p["exemption"] = "VSC_WINDOW"
             if p.get("green_window") and p.get("exemption")=="VSC_WINDOW":
                 p["exemption"] = None
-        if not t and (not p["request"] or c["lap"]>=g.laps):
+        if not t and (not p["request"] or c["lap"]>=g.finish_laps):
             self.phase(i,"RACING")
             return
         if d>120:

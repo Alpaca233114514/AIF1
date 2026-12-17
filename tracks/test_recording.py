@@ -107,6 +107,14 @@ class RecordingTests(unittest.TestCase):
                 self.assertEqual(full["frames"], log["frames"])
 
     @patch.object(core, "Bot", ScriptedDriver)
+    def test_gp_clock_replay_versions(self):
+        for legacy in (False,True):
+            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp",legacy_clock=legacy),
+                                   [["stub"]],["Driver"],0,record="actions")
+            self.assertEqual("leader_clock" in doc["header"],not legacy)
+            self.assertEqual(verify(doc),13)
+
+    @patch.object(core, "Bot", ScriptedDriver)
     def test_old_finish_order_replays_without_marker(self):
         for opts in (dict(legacy_finish_review=True), dict(physics="grip-16")):
             _, doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="short",**opts),
