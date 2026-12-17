@@ -85,7 +85,8 @@ def field(job):
 def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=None, designs=None, factory=create):
     if designs is not None and len(designs)!=len(roster):
         raise ValueError("one setup per seat")
-    g = factory(track,designs if designs is not None else [PRESETS[0]]*len(roster),q)
+    designs = designs if designs is not None else [PRESETS[0]]*len(roster)
+    g = factory(track,designs,q)
     if not q:
         g.scale *= factor/100
         # 窄通道保留低限速。 Only the standard 80 km/h lane gets the trial limit.
@@ -112,11 +113,11 @@ def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=No
     rows = []
     for i,((style,plan,pace),c,log) in enumerate(zip(roster,stats["cars"],logs)):
         status = "DSQ" if c["flag"]=="BLACK" else "OK" if c["finish"] is not None else "DNF"
-        rows.append(dict(log.summary(c),style=style,plan=plan,pace=pace,grid=i+1,
+        rows.append(dict(log.summary(c),style=style,plan=plan,pace=pace,grid=i+1,setup=designs[i],
                          hits=traffic.hits[i] if traffic else 0,defences=bots[i].defences,
                          classified=c["classified"],status=status,lap_start=c["lap_start"],finish=c["finish"],
                          penalty_s=c["penalty_s"],finish_adjustment_s=c["finish_adjustment_s"]))
-    return dict(track=track,factor=factor,cap=round(g.cap*3.6),cars=points(rows,"short"),
+    return dict(track=track,weather=getattr(g,"weather","dry"),factor=factor,cap=round(g.cap*3.6),cars=points(rows,"short"),
                 moves=traffic.moves if traffic else [],sanctions=stats["penalties"],
                 **(observer.finish(g,bots) if observer else {}))
 

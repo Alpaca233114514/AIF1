@@ -7,6 +7,30 @@ import sys
 from energy_probe import TARGET,POLICY
 from wet_probe import GRID, PLANS as WET_PLANS
 from short_lab import PLANS as DRY_PLANS
+from multi_probe import MODES
+from lock_probe import WINGS, setup
+from workshop import PRESETS
+
+
+def check_inputs(name,key,r,cars):
+    # 按发车格复原实验输入。 Rebuild the frozen probe inputs in grid order.
+    wet = name=="wet" or (name=="stint" and r["wet"])
+    weather = "lasting" if wet else "dry"
+    if r.get("weather",weather)!=weather:
+        raise ValueError(("weather",key))
+    for slot,car in enumerate(cars,1):
+        style,design = "normal",PRESETS[0]
+        if name=="lock":
+            entry = r["entries"][slot-1]
+            style = MODES[(entry//9+entry)%3]
+            design = setup(0,WINGS[0 if r["swap"] and entry==r["entry"] else entry%3])
+        if car.get("pace")!=(98 if wet else 106):
+            raise ValueError(("pace",key,slot,car.get("pace")))
+        if name!="lap" and car.get("style")!=style:
+            raise ValueError(("style",key,slot))
+        if "setup" in car or "weather" in r:
+            if car.get("setup")!=json.loads(json.dumps(design)):
+                raise ValueError(("setup",key,slot))
 
 
 def grid_index(rows,key,field):
@@ -44,6 +68,7 @@ def audit(root):
                 set(product((True,),(False,),(2,),("ww5","ww6","ww7","wwi")))}
     for name,keys in expected.items():
         outputs = []
+        conditions = {}
         for r in rows(name):
             t = r["track"]
             i = r.get("seat",2)
@@ -85,6 +110,11 @@ def audit(root):
             keys.remove(key)
             if [a["plan"] for a in cars]!=plans:
                 raise ValueError(("unmatched plans",key))
+            check_inputs(name,key,r,cars)
+            group = key[:-1]
+            fixed = (r.get("factor"),r.get("cap"),"weather" in r,tuple("setup" in a for a in cars))
+            if conditions.setdefault(group,fixed)!=fixed:
+                raise ValueError(("changed race inputs",key))
             clean = (c["status"]=="OK" and c["completed"]==12 and followed_plan(c) and not c["hits"] and max(c["wear"])<1
                      and not any(e["seat"]==i for e in r["sanctions"]))
             outputs.append((key,i+1,c["place"],round(c["time"],3) if c["time"] else None,clean,

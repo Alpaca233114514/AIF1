@@ -9,6 +9,8 @@ import unittest
 
 from energy_probe import TARGET, POLICY
 from sport_report import audit
+from multi_probe import MODES
+from workshop import PRESETS
 from wet_probe import GRID
 
 STOPS = {"ww5":[5],"ww6":[6],"ww7":[7],"wwi":[5,10],"base":[5],"reverse":[7],
@@ -21,7 +23,9 @@ def fixture():
     grid = list(range(22))
 
     def race(group,track,plans,**args):
-        cars = [dict(grid=i+1,place=i+1,plan=p,stop_laps=STOPS[p][:],status="OK",time=1250.+i,
+        wet = group=="wet" or args.get("wet")
+        cars = [dict(style=MODES[(i//9+i)%3] if group=="lock" else "normal",
+                     pace=98 if wet else 106,grid=i+1,place=i+1,plan=p,stop_laps=STOPS[p][:],status="OK",time=1250.+i,
                      completed=12,hits=0,wear=[.5]) for i,p in enumerate(plans)]
         groups[group].append(dict(track=track,cars=cars,sanctions=[],**args))
         return cars
@@ -71,8 +75,25 @@ class ManifestTests(unittest.TestCase):
         flags = self.run_report(groups)
         self.assertEqual((len(flags),flags.count("False")),(62,1))
 
+    def test_grid_inputs(self):
+        groups = fixture()
+        for r in groups["wet"]:
+            r["weather"] = "lasting"
+            for car in r["cars"]:
+                car["setup"] = PRESETS[0]
+        groups["wet"][0]["cars"].reverse()
+        self.assertEqual(self.run_report(groups),["True"]*62)
+        groups["wet"][0]["cars"][-2]["setup"] = {}
+        with self.assertRaisesRegex(ValueError,"setup"):
+            self.run_report(groups)
+
     def test_pairing_contract(self):
         for change,reason in [
+            (lambda g:g["stint"][1]["cars"][1].update(pace=94),"pace"),
+            (lambda g:g["wet"][0]["cars"][2].update(style="attack"),"style"),
+            (lambda g:g["wet"][0].update(weather="dry"),"weather"),
+            (lambda g:g["lap"][0]["cars"][21].pop("pace"),"pace"),
+            (lambda g:g["lock"][1].update(cap=70),"changed race inputs"),
             (lambda g:g["qual"].append(g["qual"][0]),"source grid"),
             (lambda g:g["lock"][1].update(seat=2,entry=2),"changed seat"),
             (lambda g:g["stint"][0].update(track="monza"),"changed track"),
