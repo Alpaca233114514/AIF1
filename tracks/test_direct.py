@@ -38,6 +38,21 @@ class DirectTests(unittest.TestCase):
             self.assertGreater(c["steer"],0.)
             self.assertLessEqual(c["steer"],.17+1e-8)
 
+    def test_pit_request_blends_across_approach_boundary(self):
+        game = DirectRace(1,0,PRESETS[:1],mode="short",track="shanghai")
+        obs = game.observe(0)
+        bot = Driver(obs)
+        obs["turn"] = 1
+        car = obs["car"]
+        car.update(v=30.,left=0.,wear=.87)
+        lane = car["pit"]
+        lane.update(requested=3,denial=None)
+        def steer(distance):
+            lane["entry_distance"] = distance
+            return bot.drive(obs)[1]
+        self.assertLess(abs(steer(281)-steer(279)),.001)
+        self.assertGreater(lane["side"]*(steer(100)-steer(281)),.01)
+
     def test_decode(self):
         g = DirectQ(2,0,track="shanghai",stage="Q")
         for cmd in ("96 0 0 1 1","D 0 0 1 1","D 1 .56 1 1 1","D nan 0 0 0 1",

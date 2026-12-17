@@ -90,7 +90,13 @@ class Driver:
                 speed = min(speed,self.exit_cap)
                 aim = lane["side"]*min(obs["halfWidth"]-1.12,.805*obs["halfWidth"])
             elif (pit or lane["requested"] or lane["mandatory"]) and 0<d<280 and not lane["denial"]:
-                aim = lane["side"]*min(obs["halfWidth"]-1.1,lane["min_offset"]+1.3)
+                # 平滑并入进站侧，避免入弯瞬间跳变数米。 Blend the pit line without a lateral step.
+                u = min(1.,(280-d)/175)
+                aim += u*u*(3-2*u)*(lane["side"]*min(obs["halfWidth"]-1.1,lane["min_offset"]+1.3)-aim)
+                # 内线转弯半径变小，磨损胎还需为横移留出抓地。 Reserve grip for a tighter pit-side radius and worn tyres.
+                radius = max(.6,1-max(0.,k*aim))
+                wear = max(0.,c.get("wear",0.)-.65)
+                speed *= 1-u*(1-sqrt(radius)*(1-.22*wear))
                 speed = min(speed,sqrt((lane["speed_limit"]-.9)**2+26*max(0.,d-9)))
         # 横向误差和横摆率反馈都由车手计算。 Close the lateral loop in the bot.
         velocity = max(7.,v)
