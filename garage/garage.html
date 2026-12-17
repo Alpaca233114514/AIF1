@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AIF1 · 光追车库</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="garage.css"></head>
+<body data-dark="true">
+<svg style="display:none" aria-hidden="true">
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.3 4.3l2.1 2.1m11.2 11.2 2.1 2.1M4.3 19.7l2.1-2.1M17.6 6.4l2.1-2.1"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M21 14a9.2 9.2 0 0 1-11-11A9.2 9.2 0 1 0 21 14Z"/></symbol>
+</svg>
+<canvas id="stage" tabindex="0" aria-label="拖动旋转，滚轮缩放，右键平移，双击复位"></canvas>
+<div id="ui">
+<header>
+ <div id="brand"><b>AIF1</b><span>光追车库</span></div>
+ <div class="toolbar" id="actions">
+  <button id="rt" title="切换车漆单次反射 · T" disabled><svg viewBox="0 0 24 24"><path d="M2 6L11 18L20 6M4 18H18M11 3V6M11 9V11M16 6H20V10"/></svg><em>准备中</em></button>
+  <button id="lamp" aria-label="切换灯光" title="切换灯光 · L"><svg><use href="#moon"/></svg></button>
+  <button id="compare" disabled title="按住显示原版 · V">按住对比</button>
+  <button id="capture" title="摄影模式 · P" aria-label="摄影模式"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>摄影</span></button>
+  <button id="download" title="保存当前 GLB" aria-label="保存 GLB"><svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 16v5h18v-5"/></svg><b>GLB</b></button>
+ </div>
+</header>
+<footer>
+ <div id="guide"><kbd>V</kbd> 按住对比　<kbd>H</kbd> 隐藏界面　<kbd>←</kbd><kbd>→</kbd> 切换机位</div>
+ <div id="extras" class="toolbar">
+  <button id="spin" title="环绕 · R" aria-label="环绕"><svg viewBox="0 0 24 24"><path d="M10 6C5 6.3 1.5 8.5 1.5 12S6.4 18.4 12 18.4 22.5 15.6 22.5 12c0-2.4-2.3-4.4-5.8-5.5M7 2l4 4-4 4"/></svg><span>环绕</span></button>
+  <button id="reset" title="复位 · 双击" aria-label="复位"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></svg><span>复位</span></button>
+ </div>
+</footer>
+</div>
+<dialog id="photo" aria-labelledby="photo-heading">
+  <div class="pt-head">
+    <div><h2 id="photo-heading">摄影模式</h2><div id="photo-car"></div></div>
+    <button id="photo-close" title="返回车库 · Esc" aria-label="返回车库"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  </div>
+  <div class="pt-grid">
+    <div id="photo-frame">
+      <canvas id="photo-image" aria-label="照片预览"></canvas>
+      <span id="photo-badge">车库预览</span>
+    </div>
+    <div id="photo-options">
+      <fieldset id="photo-settings">
+        <legend>输出设置</legend>
+        <div class="pt-label">照片长边<span id="photo-size"></span></div>
+        <div class="pt-choices" role="group" aria-label="照片长边">
+          <button data-edge="1920" aria-pressed="true">1K<small>1920</small></button>
+          <button data-edge="2560">2K<small>2560</small></button>
+          <button data-edge="3840">4K<small>3840</small></button>
+        </div>
+        <div class="pt-label">每像素采样<span>4 次反弹</span></div>
+        <div class="pt-choices" role="group" aria-label="每像素采样次数">
+          <button data-samples="8">8</button>
+          <button data-samples="32" aria-pressed="true">32</button>
+          <button data-samples="128">128</button>
+          <button data-samples="256">256</button>
+        </div>
+      </fieldset>
+      <div id="photo-info">
+        <div class="pt-label"><b id="photo-state" role="status"></b><span id="photo-clock"></span></div>
+        <progress id="photo-progress" value="0" max="1" aria-label="采样进度"></progress>
+        <p id="photo-hint"></p>
+      </div>
+      <button class="pt-action" id="photo-run">开始光追</button>
+      <button id="photo-save" disabled>保存光追照片</button>
+      <button id="photo-quick">直接保存车库截图</button>
+    </div>
+  </div>
+</dialog>
+<div id="status" role="status">正在载入赛车…</div><div id="message" hidden role="status"></div>
+<!-- bundle -->
+</body></html>

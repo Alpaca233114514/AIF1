@@ -1,0 +1,35 @@
+{
+  "car_name": "Meridian 07",
+  "front_wing": {
+    "width": 1.85,
+    "chord": 0.33,
+    "angle": 15
+  },
+  "rear_wing": {
+    "width": 1.15,
+    "chord": 0.44,
+    "angle": 18
+  },
+  "floor": {
+    "load_pct": 115,
+    "cp_offset_mm": 0,
+    "channel_depth": 0.115,
+    "diffuser_angle": 12
+  },
+  "suspension": {
+    "stiffness": 65,
+    "ride_height": 0.044,
+    "front_weight": 48.0,
+    "cg_offset_mm": -25,
+    "damping": 0.6
+  },
+  "power_unit": {
+    "power_kw": 785,
+    "boost_kw": 100,
+    "deploy": 100
+  },
+  "cooling": {
+    "intake_area": 0.107,
+    "core_depth": 0.09
+  }
+}
