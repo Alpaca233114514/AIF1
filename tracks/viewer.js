@@ -5,7 +5,7 @@ import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {loadFleet} from './fleet.js'
-import {updateDetail} from './car-detail.js'
+import {updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {RoomEnvironment} from 'room'
@@ -259,6 +259,7 @@ async function choose(id,custom){
       }
     }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    bindRearLights(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -405,6 +406,8 @@ guideButton.onclick=()=>{
 }
 function render(take){
   const {idx,a,b,seconds,fraction}=frameAt(replay,now)
+  const raining=replay.frames[idx].surface?.raining??(replay.header.surface?.weather==='lasting')
+  updateRearLights(vehicles,now,raining,track.id==='abudhabi')
   const focus=take?.seat??$('#driver').selectedIndex
   showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (a[focus].pit?.phase||!a[focus].lane||a[focus].lane==='TRACK'),

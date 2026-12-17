@@ -25,7 +25,7 @@ export function pitGhost(car,physics,lane,ghost=false){
         tint.opacity*=.45
         tint.depthWrite=false
         tint.forceSinglePass=true
-        if(material===car.stripes)tint.color=material.color
+        if(material===car.stripes||mesh===car.rearLights)tint.color=material.color
         materials.set(material,tint)
       }
       // 先写外壳深度，避免轮胎和内部零件叠加成实色。 Blend only the nearest skin of the car.
@@ -48,6 +48,11 @@ export function pitGhost(car,physics,lane,ghost=false){
 }
 
 export function releaseCar(car){
+  if(car.rearLights){
+    car.rearLights.removeFromParent()
+    car.rearLights.geometry.dispose()
+    car.rearLights.material.dispose()
+  }
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }

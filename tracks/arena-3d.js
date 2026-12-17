@@ -14,7 +14,7 @@ import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera
 import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
-import {bindDetail,updateDetail} from './car-detail.js'
+import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {paintAtlas,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
@@ -91,6 +91,7 @@ function makeCar(base,color,design,atlas,map,contact) {
   })
   bindDetail(car)
   rig(car,design)
+  bindRearLights(car)
   car.add(contact.clone())
   return car
 }
@@ -218,7 +219,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         // 幽灵车缓存了原材质，切换时须重新绑定。 Rebuild ghost materials after a paint change.
         for(const car of cars){
           pitGhost(car,null,null,false)
-          releaseCar(car)
+          if(car.ghost)for(const material of car.ghost.materials.values())material.dispose()
           car.ghost=null
         }
         stream?.dispose()
@@ -325,6 +326,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const {lo,hi,f}=frame
       grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
       const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
+      updateRearLights(cars,a[0]+seconds*f,replay.surface?.weather==='lasting',trackId==='abudhabi')
       let target,state
       for(const [i,car] of cars.entries()) {
         const v=(b[i+1]-a[i+1])/seconds

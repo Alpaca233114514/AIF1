@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
-import {bindDetail,updateDetail} from './car-detail.js'
+import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {pitGhost,rig,place,releaseCar} from './motion.js'
 import {unwrap} from '../paint.js'
 
@@ -41,6 +41,15 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   assert.equal(cars[2].getObjectByName('BODY_1').geometry,cars[3].getObjectByName('BODY_1').geometry)
   console.log(file,counts,'22 cars',cars.reduce((n,c)=>n+count(c),0))
   const car=cars[0]
+  bindRearLights(car)
+  for(const [time,on] of [[0,true],[1.999,true],[2,false],[3.999,false],[4,true],[6,false],[1,true]]){
+    updateRearLights([car],time,true,true)
+    assert.equal(car.rearLights.visible,on)
+  }
+  updateRearLights([car],3,false,true)
+  assert.ok(car.rearLights.visible)
+  updateRearLights([car],0,false,false)
+  assert.ok(!car.rearLights.visible)
   pitGhost(car,null,null,true)
   for(const z of [40,10,0]){
     cam.position.z=z

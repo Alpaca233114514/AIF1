@@ -58,3 +58,31 @@ export function updateDetail(cars,camera){
     if(car.ghost)for(const part of car.ghost.parts)if(part.depth)part.depth.geometry=part.mesh.geometry
   }
 }
+
+// 三组灯片共用一次绘制，跟随车身俯仰。 One draw for the centre and both endplate LEDs.
+export function bindRearLights(car){
+  const vertices=[]
+  for(const [x,y,w] of [[0,.311,.05],[-.567,.806,.009],[.567,.806,.009]]){
+    for(let i=-4;i<=4;i++){
+      const low=y+i*.019-.008,high=low+.016,z=-2.652
+      vertices.push(x-w,low,z,x-w,high,z,x+w,low,z,x+w,low,z,x-w,high,z,x+w,high,z)
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  const lights=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0xff2010,toneMapped:false}))
+  lights.name='RearLights'
+  lights.visible=false
+  car.parts.body.add(lights)
+  car.rearLights=lights
+}
+
+export function updateRearLights(cars,time,raining,night){
+  // 使用比赛秒数，暂停、变速和跳转都保持相同相位。 Use race time so seeks and pauses preserve phase.
+  const on=raining?time%4<2:night
+  for(const car of cars){
+    const lamp=car.rearLights
+    lamp.visible=on
+    if(on)lamp.material.color.setHex(raining?0xff2010:0xc61209)
+  }
+}
