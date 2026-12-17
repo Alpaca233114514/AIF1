@@ -13,8 +13,8 @@ def main():
     quality = parser.add_mutually_exclusive_group()
     quality.add_argument("--standard",action="store_true",help="build the legacy four-circuit page")
     quality.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
-    quality.add_argument("--uhd", action="store_true", help="build the nine-circuit UHD viewer")
-    quality.add_argument("--fuhd", action="store_true", help="build the nine-circuit FUHD viewer")
+    quality.add_argument("--uhd", action="store_true", help="build the ten-circuit UHD viewer")
+    quality.add_argument("--fuhd", action="store_true", help="build the ten-circuit FUHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
     for number in ("08","09"):

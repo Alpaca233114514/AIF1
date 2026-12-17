@@ -26,7 +26,11 @@ const specs = [
     profile:[[0,15,15],[740,0,14],[1100,6,13],[1580,17,13],[2100,31,13],[2460,16,12],[2620,15,13],[2920,23,13],[3400,32,14],[3780,36,13],[4120,40.4,13],[4580,23,14],[4890,28,14],[5070,27,14],[5440,25,13],[5620,20,14]]},
   {id:'spa',cn:'斯帕',code:'be-1925',sectors:[2254,2820,1930],fixedHeight:true,laps:44,shift:120,sigma:16,
     turns:[368,1027,1120,1255,2404,2466,2635,3030,3270,3800,4040,4500,4670,4950,5124,5900,6190,6732,6790],
-    profile:[[0,58,15],[370,65,14],[980,24,14],[1320,61,14],[1650,72,14],[2410,99,13],[2640,102.2,13],[3070,84,13],[3280,72,13],[3810,32,14],[4060,34,14],[4510,27,13],[4670,19,13],[4960,4,13],[5120,0,14],[5610,16,14],[6180,38,14],[6750,52,14]]}
+    profile:[[0,58,15],[370,65,14],[980,24,14],[1320,61,14],[1650,72,14],[2410,99,13],[2640,102.2,13],[3070,84,13],[3280,72,13],[3810,32,14],[4060,34,14],[4510,27,13],[4670,19,13],[4960,4,13],[5120,0,14],[5610,16,14],[6180,38,14],[6750,52,14]]},
+  {id:'abudhabi',cn:'阿布扎比',code:'ae-2009',sectors:[1203,2349,1729],fixedHeight:true,laps:58,shift:70,sigma:14,
+    pitUnderpass:{drop:6.4,down:166,portal:261,crossStart:270,crossEnd:390,open:389,up:460},
+    turns:[332,580,788,974,1412,2601,2661,2833,3655,4049,4181,4313,4425,4539,4839,5063],
+    profile:[[0,2,15],[415,2,15],[680,9,15],[870,10,14],[1408,4,18],[2500,1,15],[2900,2,14],[3650,0,17],[4060,2,14],[4600,3,14],[5050,2,15]]}
 ]
 const at=(a,i)=>a[(i%a.length+a.length)%a.length]
 const round=v=>+v.toFixed(5)
@@ -62,7 +66,7 @@ function build(source,spec){
     p.z-=.67*d
   })
   const smooth=path.map((_,i)=>{
-    const width=id==='spa'?sigma+14*Math.exp(-.5*((i-365)/78)**2):sigma
+    const width=id==='abudhabi'?sigma+9*Math.exp(-.5*((i-2620)/77)**2):id==='spa'?sigma+14*Math.exp(-.5*((i-365)/78)**2):sigma
     const q=new V()
     let sum=0
     for(let j=-Math.ceil(4*width);j<=4*width;j++){
@@ -111,7 +115,15 @@ function build(source,spec){
       return {turn:i+1,phase:['entry','apex','exit'][j],s:round(pos),halfWidth}
     })
   })
-  return {format:'AIF1/1',id,cn,name:source.properties.Name,source:code,length,sectors,laps,turns,checkpoints,grid,
+  const tunnel=spec.pitUnderpass
+  if(tunnel){
+    // 同一米表驱动坡道路面和车身姿态。 Share the ramp profile between road and car.
+    tunnel.depth=Array.from({length:tunnel.up+1},(_,s)=>{
+      const u=Math.max(0,Math.min(1,(s-tunnel.down)/(tunnel.portal-tunnel.down),(tunnel.up-s)/(tunnel.up-tunnel.open)))
+      return round(-tunnel.drop*u*u*(3-2*u))
+    })
+  }
+  return {format:'AIF1/1',id,cn,pitUnderpass:spec.pitUnderpass,name:source.properties.Name,source:code,length,sectors,laps,turns,checkpoints,grid,
     axes:'m: +X east, +Y up, -Z north. Origin at timing line. Positive offset left.',
     estimates:'Approximate elevation, width, turns, grid and timing line. No banking.',
     columns:['s','x','y','z','tx','ty','tz','halfWidth','curvatureLeft'],samples}

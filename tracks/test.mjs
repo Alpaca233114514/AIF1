@@ -2,8 +2,8 @@ import {additions,checkLayout} from './check-layout.mjs'
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
-import {Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
-import {showGuide,pitGuide,pitGhost,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
+import {Box3,Ray,Triangle,Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
+import {showGuide,pitGuide,pitGhost,prepareGhostCars,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
 import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
@@ -155,7 +155,19 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   car.stripes=stripe.material
   car.add(body,stripe,shadow)
   const other=car.clone(),original=body.material
+  const compiled=[]
+  const renderer={compile(root){compiled.push([root.ghost.active,body.material,body.children.length])}}
+  prepareGhostCars(renderer,null,null,[car])
+  const tint=car.ghost.materials.get(original)
+  assert.deepEqual(compiled,[[true,tint,1],[false,original,0]])
+  assert.equal(body.material,original)
   pitGhost(car,'grip-9',undefined,true)
+  assert.equal(body.material,tint)
+  prepareGhostCars(renderer,null,null,[car])
+  assert.equal(body.material,tint)
+  assert.equal(body.children.length,1)
+  assert.throws(()=>prepareGhostCars({compile(){throw Error('compile failed')}},null,null,[car]),/compile failed/)
+  assert.equal(car.ghost.active,true)
   assert.equal(body.material.opacity,.45)
   pitGhost(car,'grip-9','TRACK',false)
   assert.equal(body.material,original)
@@ -236,6 +248,82 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   delete globalThis.window
   console.log('Shadow preload, idle skip, reuse and disposal OK')
 }
+{
+  const t=JSON.parse(await readFile('tracks/abudhabi.json','utf8'))
+  const {portal,open}=t.pitUnderpass
+  const pit={entry:-160,exit:542,side:-1,boxes:[-82],geometry:{bend:80}}
+  const {makeModel:hd}=await import('../circuit-hd/model.mjs')
+  function checkPassage(batches){
+    checkRoadClearance(t,batches)
+    if(batches.has('NightGround')){
+      const windows=batches.get('YasWindows')
+      assert.ok(windows?.uv.length&&windows.uv.length*3===windows.xyz.length*2)
+      const [,x,y,z]=t.samples[Math.round(4370*t.samples.length/t.length)]
+      const ray=new Ray(new V(x,y,z),new V(0,1,0))
+      const layers=new Map()
+      for(const {key,xyz,indices} of batches.values()){
+        if(!['Violet','DarkGlass'].includes(key))continue
+        const point=i=>new V().fromArray(xyz,indices[i]*3)
+        for(let i=0;i<indices.length;i+=3){
+          const hit=ray.intersectTriangle(point(i),point(i+1),point(i+2),false,new V())
+          if(hit)layers.set(key,Math.min(layers.get(key)??Infinity,hit.y-y))
+        }
+      }
+      assert.ok(layers.get('DarkGlass')-layers.get('Violet')>.2,'Hotel soffit overlaps the LED strip')
+    }
+    // 地面封板不可穿过隧道任一侧。 Check both covered shoulders for vertical terrain skirts.
+    const land=batches.get('NightGround')??batches.get('Urban')
+    const xyz=land.xyz
+    const walls=new Set()
+    const key=(x,z)=>Math.round(x*100)+','+Math.round(z*100)
+    for(let i=0;i<xyz.length;i+=12){
+      if(xyz[i+1]-xyz[i+10]>4)walls.add(key(xyz[i],xyz[i+2]))
+    }
+    assert.ok(walls.size>100)
+    for(const [s,x,,z,tx,,tz,w] of t.samples){
+      if(s<portal||s>=open)continue
+      for(const side of [-1,1]){
+        const offset=side*(w+7.74)/Math.hypot(tx,tz)
+        assert.ok(!walls.has(key(x+tz*offset,z-tx*offset)), 'Yas tunnel intrusion at '+s)
+      }
+    }
+  }
+  makeModel(t,pit,true,checkPassage)
+  hd(t,pit,true,true,checkPassage)
+}
+// 每个断面的车道净空与景物三角面相交测试。 Test scenery against a local clearance box at each sample.
+function checkRoadClearance(track,batches){
+  const cells=new Map(),tile=x=>Math.floor(x/24)
+  for(const row of track.samples){
+    const key=tile(row[1])*1024+tile(row[3])
+    if(!cells.has(key))cells.set(key,[])
+    cells.get(key).push(row)
+  }
+  const tri=new Triangle(),box=new Box3(new V(0,.15,-1.05),new V(0,4,1.05))
+  const margin=Math.max(...track.samples.map(r=>r[7]))+2
+  const empty=[]
+  for(const [name,{xyz:p}] of batches){
+    for(let i=0;i<p.length;i+=12){
+      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
+      for(let j=i;j<i+12;j+=3){
+        x0=Math.min(x0,p[j]);x1=Math.max(x1,p[j])
+        z0=Math.min(z0,p[j+2]);z1=Math.max(z1,p[j+2])
+      }
+      for(let a=tile(x0-margin);a<=tile(x1+margin);a++)for(let b=tile(z0-margin);b<=tile(z1+margin);b++){
+        for(const [s,x,y,z,tx,,tz,w] of cells.get(a*1024+b)??empty){
+          if(x<x0-margin||x>x1+margin||z<z0-margin||z>z1+margin)continue
+          const local=(q,j)=>q.set((p[j]-x)*tz-(p[j+2]-z)*tx,p[j+1]-y,(p[j]-x)*tx+(p[j+2]-z)*tz)
+          box.min.x=-w;box.max.x=w
+          local(tri.a,i);local(tri.b,i+3);local(tri.c,i+6)
+          if(box.intersectsTriangle(tri))assert.fail(name+' intrudes onto road at '+s)
+          local(tri.b,i+9)
+          if(box.intersectsTriangle(tri))assert.fail(name+' intrudes onto road at '+s)
+        }
+      }
+    }
+  }
+}
+
 for(const [id,len] of Object.entries(lengths)){
   const t=JSON.parse(await readFile('tracks/'+id+'.json')), rows=t.samples
   const glb=makeModel(t)

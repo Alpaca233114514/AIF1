@@ -20,7 +20,20 @@ const cache=new Map()
 export function surface(name){
   if(cache.has(name))return cache.get(name)
   let bytes
-  if(name==='fir'){
+  if(name==='yasWindows'){
+    // 窗灯随立面纹理一起缩小，避免亚像素灯线跳闪。 Mip-filter windows with the facade at distance.
+    const random=randomStream(4370)
+    const suites=Array.from({length:32*16},()=>random())
+    const windows=Array.from({length:32*64},()=>random())
+    bytes=texture(512,512,(x,y)=>{
+      const suite=suites[(y>>4)*16+(x>>5)]
+      const value=windows[(y>>4)*64+(x>>3)]
+      const edge=Math.min(x%8,7-x%8,y%16-2,13-y%16)
+      const light=Math.min(1,Math.max(0,(edge+.5)/2))*(suite>.55?1:.08)
+      const c=(58+55*value)*light
+      return suite>.86?[10+c,16+c*.82,26+c*.54]:[10+c*.57,16+c*.81,26+c]
+    })
+  }else if(name==='fir'){
     const seed=randomStream(937)
     bytes=texture(384,768,(x,y)=>{
       const u=x/384,v=y/768,t=Math.abs(u*2-1)

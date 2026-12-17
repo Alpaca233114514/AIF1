@@ -57,7 +57,7 @@ try{
   await snap('baku-approach')
   await page.locator('#seek').evaluate(el=>{el.value=+el.value+.85;el.dispatchEvent(new Event('input'))})
   await snap('baku-apex')
-  const extra=['monza','silverstone','suzuka','spa']
+  const extra=['monza','silverstone','suzuka','spa','abudhabi']
   const ids=['shanghai','monaco','barcelona','miami','baku',...extra]
   assert.deepEqual(await page.locator('nav button').evaluateAll(nodes=>nodes.map(b=>b.dataset.track)),ids)
   for(const id of ids){

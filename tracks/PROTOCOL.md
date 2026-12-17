@@ -377,3 +377,7 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 seed % 4 依次对应 shanghai、monaco、barcelona、miami。赛道文件内 samples 每行依次为 [s, x, y, z, tx, ty, tz, halfWidth, curvatureLeft]，单位米，+X 朝东，+Y 朝上，−Z 朝北。中心线按约 2 m 间距采样，尾点接回首点。单位左向为 normalize([tz, 0, -tx])。赛车原点在地面，车头为局部 +Z。grid 存放 22 个发车位。静态 laps 为旧赛历参考值，比赛请读取 header.laps 和观测 total_laps。
 
 回放含 header、names、frames 和 result。frames[0] 为初始状态，随后每个状态快照含 turn、cars 和 actions。全程 GP 通常每 10 步保存一次状态（stride=10），天梯短赛通常只保存首尾状态（stride=0）。两者另在顶层 actions 记录每一步。用 `python -X utf8 tracks/verify.py --expand race.json.gz watch.json.gz` 可生成逐帧回放。使用 python tracks/verify.py 跟回放路径即可离线复算。实时人类输入也先转成相同目标指令。每次启动只运行命令行指定的本机程序，网页不提供上传执行程序的入口。
+
+## 亚斯码头维修区
+
+`abudhabi` 主直道在上层。入口在右侧（`pit_side=-1`），托管出站路线在 T1 下方换侧。出站车辆按实际里程依次通过 T1 三道检查门，在 542 米处左侧交接。普通赛车仍按主路检查门判定。出站实线和汇入阶段使用 `car.pit.target_left`、`car.pit.guide` 与当前阶段的 `car.pit.side`（+1）。回放 `pit_lane.geometry.exit_side` 表示出口侧，缺省时与入口同侧。游戏将 80 km/h 托管速度保持至交接。[赛道资料与现实差异](GP-CIRCUITS.md#阿布扎比夜赛--abudhabi)。

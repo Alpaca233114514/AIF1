@@ -2,7 +2,7 @@ import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,sta
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
+import {rig,motion,place,pitGhost,prepareGhostCars,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {loadFleet} from './fleet.js'
 import {updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
@@ -336,6 +336,13 @@ function view(key){
     }
     ctrl.update()
   }
+  if(!top&&vehicles.length){
+    const variant=scene.fog?.type??'clear'
+    if(vehicles[0].ghostVariant!==variant){
+      prepareGhostCars(web,scene,cam,vehicles)
+      for(const car of vehicles)car.ghostVariant=variant
+    }
+  }
   document.body.dataset.mode=key;dirty=true
 }
 const reasons={missed_gate:'漏门',rear_end:'追尾',obstruction:'停车阻塞',squeeze:'持续挤压',recovery_timeout:'挪车超时',tyre_rule:'未使用两种配方'}
@@ -432,7 +439,7 @@ function render(take){
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const state=motion(a[i],b[i],seconds,fraction)
-    const {s,left}=state,point=pose(track,s,left),p=point.p
+    const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
     place(car,point,state)
     const chosen=i===focus
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))

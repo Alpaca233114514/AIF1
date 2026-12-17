@@ -505,7 +505,13 @@ class PhysicsEngine:
         c.update(v=speed,left=motion.left)
         if motion.slide:
             c["slides"] += 1
-        if g.guided_exit and c["lane"]=="OUT" and c["s"]+(motion.distance if g.balanced else 0.)>=g.pits[i]["line"]+g.exit:
+        if g.track.get("pitUnderpass") and c["lane"]=="OUT" and c["s"]<g.pits[i]["line"]+g.exit:
+            # 仅托管出站车在下层按里程过 T1 三道门。 Only controlled cars cross T1 gates below grade.
+            x = c["s"]-g.pits[i]["line"]
+            for gate in g.checkpoints[:3]:
+                if x < gate["s"] <= x+motion.distance:
+                    c["passed"] += 1
+        elif g.guided_exit and c["lane"]=="OUT" and c["s"]+(motion.distance if g.balanced else 0.)>=g.pits[i]["line"]+g.exit:
             # 放行延迟时仍按实际里程过门。 Count gates even during a delayed handoff.
             c["passed"] = g._crossings(old,motion.distance,c["left"])
         self.publish(i,old,c,motion,work,motion.distance,trace,dt)
