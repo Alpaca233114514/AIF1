@@ -117,6 +117,15 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},state)
   assert.ok(Math.abs(car.rotation.y-.15)<1e-8)
   assert.ok(Math.abs(car.parts.wings[2].rotation.x-Math.PI/18)<1e-8)
+  for(const sign of [-1,1]){
+    const from={...a,yaw:sign*6.1292,yaw_rate:sign*7.04}
+    const reset=motion(from,{...a,yaw:0,yaw_rate:0},.4,.5)
+    assert.ok(Math.abs(reset.yaw-from.yaw)<.08)
+    const crossing=motion({...a,yaw:sign*3.1},{...a,yaw:-sign*3.1},.1,.5)
+    assert.ok(Math.abs(crossing.yaw-sign*Math.PI)<1e-8)
+    const spin=motion({...a,yaw:0,yaw_rate:sign*4},{...a,yaw:sign*4,yaw_rate:sign*4},1,.5)
+    assert.equal(spin.yaw,sign*2)
+  }
   const compressed={...a,stroke_mm:[14,22,-2,6]}
   const pitch=motion({...a,stroke_mm:[0,0,0,0]},compressed,.1,.5)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pitch)

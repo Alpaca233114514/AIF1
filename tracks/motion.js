@@ -81,6 +81,17 @@ function arc(a,b,v,w,seconds,t){
   return a+d*t*(m+t*(3-2*m-n+t*(m+n-2)))
 }
 
+function yawAt(a,b,seconds,t){
+  if(a.yaw===undefined)return null
+  const end=b.yaw??a.yaw,delta=end-a.yaw
+  if(Math.abs(delta)<=Math.PI)return lerp(a.yaw,end,t)
+  // 停车重置可能跨过整圈；稀疏采样里保留横摆率支持的真实旋转。 Preserve measured spins across sparse samples.
+  const short=Math.atan2(Math.sin(delta),Math.cos(delta))
+  const turn=(a.yaw_rate+b.yaw_rate)*.5*seconds
+  if(end!==0&&Math.abs(delta-turn)<Math.abs(short-turn))return lerp(a.yaw,end,t)
+  return a.yaw+short*t
+}
+
 export function motion(a,b,seconds,t){
   const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
   const side=(b.left-a.left)/seconds
@@ -91,7 +102,7 @@ export function motion(a,b,seconds,t){
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
           heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
           stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
-          yaw:a.yaw===undefined?null:k('yaw'),
+          yaw:yawAt(a,b,seconds,t),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
 
