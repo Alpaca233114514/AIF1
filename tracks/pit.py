@@ -17,6 +17,7 @@ EXIT_LINE = {
     "monza": (0.543, -0.0282),
     "silverstone": (-1.438, -0.0291),
     "suzuka": (-0.039, -0.0011),
+    "abudhabi": (2.559, 0.06554),
     "spa": (-0.089, -0.0117),
     "baku": (0.525, 0.0349),
 }
@@ -26,7 +27,7 @@ SETTLE = 14.
 def aligned(g,c,p):
     if getattr(g,"stewards",None):
         if not g.legacy_guidance:
-            return g.side*c["left"]>=g.stewards.geometry["exit_inner"]
+            return g.stewards.exit_side*c["left"]>=g.stewards.geometry["exit_inner"]
         return abs(c["left"]-g.stewards.edge)<.4 and abs(c["yaw"])<.08 and abs(c["lateral_v"])<1.5
     left,slope = EXIT_LINE.get(g.track["id"],(0.,0.))
     target = left+slope*(c["s"]-p["line"]-g.exit)
@@ -47,6 +48,9 @@ def walls(g,c,ds,lo,hi):
     if x>g.length*.5:
         x -= g.length
     t = clamp(min(x-g.entry+1,g.exit+1-x-ds)/32,0.,1.)
+    tunnel = g.track.get("pitUnderpass")
+    if tunnel and x>=tunnel["crossStart"]:
+        return lo,max(hi,15.2)
     start = hi if g.side>0 else -lo
     outer = start+(abs(offset(g))+2.2-start)*t*t*(3-2*t)
     return (lo,outer) if g.side>0 else (-outer,hi)
@@ -116,6 +120,18 @@ class Route:
                 self.length = 45.
                 self.origin = p["line"]+g.exit-self.length
                 self.end = g.side*min(3.,g.bounds[g.index(g.exit)])
+            tunnel = g.track.get("pitUnderpass")
+            if tunnel:
+                # 从 T1 下方换侧，随后独立汇入。 Cross below T1 before the merge.
+                if c["s"] < p["line"]+tunnel["crossEnd"]:
+                    self.origin = p["line"]+tunnel["crossStart"]
+                    self.length = tunnel["crossEnd"]-tunnel["crossStart"]
+                    self.end,self.tangent = -self.start,0.
+                else:
+                    self.start = -self.start
+                    if not g.stewards and g.guided_exit:
+                        self.origin = p["line"]+g.exit-80.
+                        self.length = 80.-SETTLE
             room = p["line"]+g.exit-c["s"]
             p["release"] = room<(75. if g.stewards else 55.) and occupied(g,i,room)
             if g.guided_exit and room<65. and queued(g,i,room):

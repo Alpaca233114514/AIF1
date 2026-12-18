@@ -13,7 +13,7 @@ RACE_SPECS = ((1.04, 119., 94., 7.), SPECS[1], (.976, 275., 102., 14.))
 COMPOUNDS = ((.972, 325., 104., 15.), (.991, 260., 101., 12.),
              (1.009, 202., 98., 10.), (1.028, 151., 95., 8.), (1.042, 114., 92., 6.))
 SOFTEST = {"silverstone":3, "barcelona":3, "suzuka":3, "spa":4,
-           "shanghai":4, "miami":4, "monza":5, "monaco":5, "baku":5}
+           "shanghai":4, "miami":4, "monza":5, "monaco":5, "baku":5, "abudhabi":5}
 
 
 class Tyres:

@@ -348,6 +348,12 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
   scene.environmentIntensity=.56
   let environment,last
   function illuminate(id){
+    if(id==='abudhabi'){
+      sky.visible=true
+      scene.background=null
+      scene.environment=original.environment
+      return
+    }
     if(id!==last){
       environment?.dispose()
       const cloudBase=({spa:.38,silverstone:.4,suzuka:.42,miami:.45,barcelona:.49,baku:.465})[id]??.44
@@ -355,6 +361,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
       scene.environment=environment.texture
       last=id
     }
+    scene.environment=environment.texture
     sky.visible=false
     scene.background=environment.texture
     const haze=({spa:0xb9cbd3,barcelona:0xe2cfb9,miami:0xb3d4e1,baku:0xd6d2ca})[id]??0xc2d0dc

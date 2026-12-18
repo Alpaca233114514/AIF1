@@ -6,14 +6,15 @@ import {RoomEnvironment} from 'room'
 import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
-import {detail,skyDome} from './detail.js'
+import {detail,skyDome,nightLighting} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
-import {motion,rig,place,powerStatus,pitGhost,releaseCar,showGuide} from './motion.js'
+import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
+import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {paintAtlas,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
@@ -81,17 +82,16 @@ async function sidePanel(src,signal) {
 
 function makeCar(base,color,design,atlas,map,contact) {
   const car=base.clone()
-  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',color:map?'white':color,map,metalness:.19,roughness:.32})
+  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',side:T.DoubleSide,color:map?'white':color,map,metalness:.19,roughness:.32})
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
-    if(o.material.name==='EXT_PAINT_PRIMARY'||o.material.name==='EXT_PAINT_ACCENT'||(map&&o.material.name==='EXT_PAINT_SECONDARY'))o.material=paint
-    else if(o.material.name==='EXT_PAINT_SECONDARY')o.material.color.set('#111d2b')
-    else if(o.material.name==='EXT_TYRE')o.material.color.set('#25262b')
-    else if(o.material.name==='EXT_carbon')o.material.color.set('#252732')
+    if(o.material.name==='AIF1_Wrap')o.material=paint
     atlas.receive(o.material)
   })
+  bindDetail(car)
   rig(car,design)
+  bindRearLights(car)
   car.add(contact.clone())
   return car
 }
@@ -153,6 +153,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     atlas?.dispose()
     for(const car of cars){
       pitGhost(car,null,null,false)
+      for(const {mesh,near} of car.detailParts)mesh.geometry=near
       releaseCar(car)
     }
     stream?.dispose()
@@ -190,7 +191,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     sun.castShadow=true
     scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
     web.toneMapping=T.ACESFilmicToneMapping
-    const sky=skyDome(T)
+    const sky=skyDome(T),night=nightLighting(T,scene,sun,sky)
     const lighting=detail(T,web,scene,sun,sky)
     lighting.sunlight(pose(track,0))
     // 过渡区须完全落在前移的近景投影内。 Keep the blend inside the forward-shifted shadow frustum.
@@ -207,10 +208,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
         circuitModel(track,replay.pitLane,true,uhd,scenery,high)
-      if(uhd)lighting.scenery(next,!high)
+      if(uhd)lighting.scenery(next,!high,track)
       next.traverse(o=>{
         const m=o.material
-        if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
+        if(o.isMesh&&track.id==='abudhabi'&&uhd&&!high){
+          o.receiveShadow=m.name==='Asphalt'
+          o.castShadow=false
+        }else if(o.isMesh&&o.receiveShadow&&!m.isMeshBasicMaterial)atlas.receive(m)
         if(m?.map)m.map.anisotropy=Math.min(uhd?lighting.samples(m):2,web.capabilities.getMaxAnisotropy())
       })
       const previous=circuit.model
@@ -218,7 +222,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         // 幽灵车缓存了原材质，切换时须重新绑定。 Rebuild ghost materials after a paint change.
         for(const car of cars){
           pitGhost(car,null,null,false)
-          releaseCar(car)
+          if(car.ghost)for(const material of car.ghost.materials.values())material.dispose()
           car.ghost=null
         }
         stream?.dispose()
@@ -238,7 +242,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       if(previous){scene.remove(previous);disposeScene(previous)}
       scene.add(next)
       quality=canvas.dataset.quality=level
-      sky.visible=level!=='standard'&&!film
+      sky.visible=track.id==='abudhabi'||level!=='standard'&&!film
+      night.select(track,uhd&&!high)
+      prepareGhostCars(web,scene,cam,cars)
       canvas.dataset.batches=next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
@@ -253,9 +259,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         if(liveries.some(t=>t.layout==='autumn')){
           // Only split seams on the optional car. Stock meshes stay shared.
           autumnCar=base.clone()
-          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o,autumn)})
+          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o,autumn)})
         }
-        base.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('EXT_PAINT'))unwrap(o)})
+        base.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o)})
         let i=0
         for(const t of unique.values()){
           const img=images[i++]
@@ -325,13 +331,14 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const {lo,hi,f}=frame
       grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
       const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
+      updateRearLights(cars,a[0]+seconds*f,replay.surface?.weather==='lasting',trackId==='abudhabi')
       let target,state
       for(const [i,car] of cars.entries()) {
         const v=(b[i+1]-a[i+1])/seconds
         const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
         const snap=f>=1?end:start
         const s=motion(start,end,seconds,f)
-        const point=pose(track,s.s,s.left)
+        const point=pose(track,s.s,s.left,snap.lane==="OUT")
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
@@ -377,11 +384,12 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       }
       cam.position.copy(eye)
       cam.lookAt(look)
+      night.update(eye,target)
       sky.position.copy(eye)
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
-      atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
+      if(track.id!=='abudhabi'||quality!=='uhd')atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
       const close=atlas.closeView(mode==='air'?null:eye.distanceTo(target.p))
       if(!film){
         sun.shadow.normalBias=close?.006:.036
@@ -396,6 +404,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus]:null,state.speed)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
+      updateDetail(cars,cam)
       stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
       else web.render(scene,cam)

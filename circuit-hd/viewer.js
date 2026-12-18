@@ -2,13 +2,15 @@ import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,sta
 import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
-import {rig,motion,place,pitGhost,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver,carIndex} from 'motion'
+import {rig,motion,place,pitGhost,prepareGhostCars,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
+import {loadFleet} from './fleet.js'
+import {updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {applyNumber,startTime} from './showcase.js'
 import {RoomEnvironment} from 'room'
-import {detail,skyDome} from 'detail'
+import {detail,skyDome,nightLighting} from 'detail'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {seatDriver,bindDriver} from 'driver'
@@ -30,7 +32,15 @@ if(quality==='fuhd'){
 }
 const smooth=quality==='fuhd'&&new URLSearchParams(location.search).get('native')!=='1'
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
-const web=new T.WebGLRenderer({antialias:true,alpha:true})
+// 多重采样在创建上下文时固定。 Select MSAA once, keeping the full UHD drawing buffer.
+const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
+const featured=window.liveryDriver||Object.keys(window.special).length
+const requested=new URLSearchParams(location.search).get('track')
+const opening=window.showcase22?ids[0]:featured&&ids.includes('abudhabi')?'abudhabi':ids.includes('baku')&&!featured?'baku':ids[0]
+const initialTrack=ids.includes(requested)?requested:opening
+const largeNight=quality==='uhd'&&initialTrack==='abudhabi'&&innerWidth*innerHeight*Math.min(2,Math.max(1.5,devicePixelRatio))**2>4000000
+const antialias=!largeNight||new URLSearchParams(location.search).get('msaa')==='1'
+const web=new T.WebGLRenderer({antialias,alpha:true})
 function fitPixels(){
   let ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
   if(levels[level]){
@@ -63,16 +73,24 @@ sun.shadow.bias=-.00018
 sun.shadow.normalBias=.042
 sun.shadow.radius=2
 scene.add(sun,sun.target,new T.HemisphereLight(0xebf3ff,0x999586,1.02))
-const sky=skyDome(T)
+const sky=skyDome(T),night=nightLighting(T,scene,sun,sky)
 scene.add(sky)
 const uhd=['uhd','fuhd'].includes(quality)?detail(T,web,scene,sun,sky):null
 const film=quality==='fuhd'?fuhdLighting(web,scene,sun,sky,smooth):null
+function setShadowSize(size){
+  const px=Math.min(size,web.capabilities.maxTextureSize,circuit.baked?1536:Infinity)
+  if(sun.shadow.mapSize.x===px)return
+  sun.shadow.map?.dispose()
+  sun.shadow.map=null
+  sun.shadow.mapSize.setScalar(px)
+}
 function drawScene(frame){
   if(film&&mode!=='map')film.draw(scene,cam,frame)
   else web.render(scene,cam)
 }
 function lightView(s,ahead=[],car,speed){
   if(mode==='map')return
+  updateDetail(vehicles,cam)
   const chase=following(mode)
   const close=atlas.closeView(!studio.busy&&chase&&car?cam.position.distanceTo(car.position):null)
   if(!film){
@@ -82,33 +100,21 @@ function lightView(s,ahead=[],car,speed){
   const center=chase?cam.getWorldDirection(new V()).multiplyScalar(close?.lead??(film?7:18)).add(cam.position):ctrl.target.clone()
   const span=close?.span??(chase?(uhd?40:105):Math.max(uhd?38:47,Math.min(135,ctrl.getDistance()*.83)))
   const light=sky.material.uniforms.light.value
-  atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
+  if(!circuit.baked)atlas.prepare(circuit,s,light,split,film&&!live?ahead:undefined)
   if(uhd&&!film)uhd.visibility(circuit.model,cam,chase)
   if(uhd)uhd.align(center,span,car,speed)
   sun.position.copy(center).addScaledVector(light,240)
   sun.target.position.copy(center)
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span})
   sun.shadow.camera.updateProjectionMatrix()
+  night.update(cam.position,car?.passagePoint)
   sky.position.copy(cam.position)
   circuit.stream?.view(cam,sun,s,ahead)
 }
 const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filter}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 let showProfile
-const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
-const skin=['04-gemini','06-gpt','03-claude']
-if(window.liveryDriver)skin.push('featured-car')
-const fleet=await Promise.all(skin.map(async name=>{
-  const car=(await loader.parseAsync(await unpack(name),'')).scene
-  if(film)seatDriver(car)
-  car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
-  if(uhd){uhd.car(car);film?.paint(car,atlas);return car}
-  const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
-  contact.name='GroundShadow'
-  contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012
-  car.add(contact)
-  return car
-}))
+const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,uhd,film,film?seatDriver:null)
 let circuit,track,replay,mode='model',playing=false,now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
@@ -236,15 +242,16 @@ async function load(id){
     unpack('race-'+id).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)))])
   const t=JSON.parse(new TextDecoder().decode(data))
   const model=(await loader.parseAsync(glb,'')).scene
-  if(uhd)uhd.scenery(model,!film)
+  if(uhd)uhd.scenery(model,!film,t)
   model.traverse(o=>{
     if(!o.isMesh)return
     const mat=o.material
-    if(!mat.transparent)atlas.receive(mat)
+    const baked=uhd&&!film&&t.id==='abudhabi'
+    if(!mat.transparent&&!baked)atlas.receive(mat)
     if(mat.map)mat.map.anisotropy=Math.min(uhd?uhd.samples(mat):8,web.capabilities.getMaxAnisotropy())
     if(mat.transparent){mat.depthWrite=false;mat.forceSinglePass=true}
-    o.receiveShadow=!mat.transparent
-    o.castShadow=!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
+    o.receiveShadow=baked?mat.name==='Asphalt':!mat.transparent
+    o.castShadow=!baked&&!mat.transparent&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience'].includes(mat.name)
   })
   const stream=film?.scenery(model,atlas,t)
   const ribbon=new T.Group(),box=new T.Box3(),parts=[[],[],[]]
@@ -290,6 +297,8 @@ async function choose(id,custom){
   if(ticket!==request)return
   if(circuit)scene.remove(circuit.root)
   circuit=next;track=next.t;scene.add(circuit.root)
+  circuit.baked=!!uhd&&!film&&id==='abudhabi'
+  if(uhd&&!film)setShadowSize(levels[level][3])
   atlas.reset(circuit)
   while(cache.size>2){
     const [key,old]=cache.entries().next().value
@@ -323,18 +332,19 @@ async function choose(id,custom){
   grid=startingGrid(replay.frames[0].cars)
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
-    const car=fleet[carIndex(name,i,window.liveryDriver)].clone()
+    const car=makeCar(name,i)
     if(!custom&&replay.showcase)applyNumber(car,name,i,carColors[i],atlas)
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
         const wheel=car.getObjectByName('WHEEL_'+pos)
-        for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
+        for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
       }
     }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     if(film)car.driverPose=bindDriver(car)
+    bindRearLights(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -365,7 +375,7 @@ async function choose(id,custom){
   if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa'].includes(id)))seekShot(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
@@ -392,12 +402,14 @@ const shots={
   silverstone:[['科普斯弯',3080,-65,-27,23],['马格茨连弯',3740,-103,-54,58]],
   suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
   spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
+  abudhabi:[['出站隧道',235,-42,-20,10],['滨海酒店',4320,-52,12,19]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
 function seekShot(i){
   const seat=$('#driver').selectedIndex
   const s=track.id==='baku'?(i===1?track.turns[7]-7:track.turns[8]+10):shots[track.id][i-1]?.[1]
-  const frame=i&&replay.frames.find(f=>f.cars[seat].s>=s)
+  const tunnel=track.id==='abudhabi'&&i===1
+  const frame=i&&replay.frames.find(f=>tunnel?f.cars[seat].lane==='OUT'&&f.cars[seat].s%track.length>=s&&f.cars[seat].s%track.length<track.pitUnderpass.portal:f.cars[seat].s>=s)
   setPlay(false)
   now=frame?frame.turn*replay.header.dt:0
 }
@@ -408,6 +420,7 @@ function selectShot(i){
   const [,s,back,side,h]=i?shots[track.id][i-1]:['',-8,-47,track.id==='monaco'?-9:track.id==='baku'?12:-12,10.9]
   const start=pose(track,s),zoom=small?1.34:1
   ctrl.target.copy(start.p)
+  if(i===1&&track.id==='abudhabi')ctrl.target.addScaledVector(start.left,-13).y-=4
   if(i===2&&track.id==='miami')ctrl.target.set(-77,17,111)
   if(i===2&&track.id==='shanghai')ctrl.target.y+=12
   if(i===1&&track.id==='monaco')ctrl.target.set(260,5,-149)
@@ -450,6 +463,7 @@ function view(key){
     if(top)scene.background=null
     else film.illuminate(track.id)
   }
+  night.select(track,circuit.baked)
   circuit.ribbon.visible=top
   circuit.model.visible=!top
   const center=circuit.box.getCenter(new V()),size=circuit.box.getSize(new V())
@@ -476,6 +490,13 @@ function view(key){
       selectShot(shot)
     }
     ctrl.update()
+  }
+  if(!top&&vehicles.length){
+    const variant=scene.fog?.type??'clear'
+    if(vehicles[0].ghostVariant!==variant){
+      prepareGhostCars(web,scene,cam,vehicles)
+      for(const car of vehicles)car.ghostVariant=variant
+    }
   }
   document.body.dataset.mode=key;dirty=true
 }
@@ -547,6 +568,8 @@ guideButton.onclick=()=>{
 }
 function render(take){
   const {idx,a,b,seconds,fraction}=frameAt(replay,now)
+  const raining=replay.frames[idx].surface?.raining??(replay.header.surface?.weather==='lasting')
+  updateRearLights(vehicles,now,raining,track.id==='abudhabi')
   const focus=take?.seat??$('#driver').selectedIndex
   showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'),undefined,undefined,
@@ -570,7 +593,8 @@ function render(take){
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const state=motion(a[i],b[i],seconds,fraction)
-    const {s,left}=state,point=pose(track,s,left),p=point.p
+    const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
+    car.passagePoint=point.passage?point:null
     place(car,point,state)
     car.driverPose?.(state)
     const chosen=i===focus
@@ -686,9 +710,7 @@ picker.onchange=()=>{
   level=picker.value
   document.body.dataset.quality=level
   const [label,,,size]=levels[level]
-  sun.shadow.map?.dispose()
-  sun.shadow.map=null
-  sun.shadow.mapSize.setScalar(Math.min(size,web.capabilities.maxTextureSize))
+  setShadowSize(size)
   fitPixels()
   showProfile=describeTrack(track,ids.indexOf(track.id)+1,ids.length,label)
   dirty=true
@@ -755,7 +777,7 @@ if(live){
   await startLive()
 }else{
   const params=new URLSearchParams(location.search)
-  const initial=params.get('view')??(window.liveryDriver?'orbit':window.showcase22?'chase':null)
+  const initial=params.get('view')??(window.showcase22?'chase':featured?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
-  await choose(ids.includes(params.get('track'))?params.get('track'):window.showcase22?ids[0]:window.liveryDriver?'shanghai':'baku')
+  await choose(initialTrack)
 }

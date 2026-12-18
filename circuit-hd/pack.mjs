@@ -23,7 +23,8 @@ for(const file of (await readdir(base+'/回放')).sort()){
   inputs[replay.header.track]??=source
   if(replay.header.track==='shanghai')modern=replay.frames[0].cars[0].travel!==undefined
 }
-if(!showcase&&!inputs.baku){
+const single=process.argv.includes('--single')
+if(!single&&!showcase&&!inputs.baku){
   const demo=modern?base+'/baku-dynamics.json.gz':'circuit-hd/baku/baku.json.gz'
   if(!existsSync(demo))execFileSync('python',['-B','-X','utf8','circuit-hd/baku/demo.py',...(modern?[demo]:[])],{stdio:'inherit'})
   inputs.baku=demo
@@ -32,6 +33,9 @@ const modules={
   './three.core.min.js':'build/three.core.min.js',
   'three':'build/three.module.min.js',
   '../utils/BufferGeometryUtils.js':'examples/jsm/utils/BufferGeometryUtils.js',
+  'meshopt':'examples/jsm/libs/meshopt_decoder.module.js',
+  './paint.js':'./paint.js',
+  './car-detail.js':'./tracks/car-detail.js',
   'loader':'examples/jsm/loaders/GLTFLoader.js',
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
@@ -40,6 +44,7 @@ const modules={
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
+  './fleet.js':'./tracks/fleet.js',
   'mediabunny':'./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
   'director':'./tracks/director.js',
   'detail':'./circuit-hd/detail.js',
@@ -47,7 +52,6 @@ const modules={
   './temporal.js':'./circuit-hd/temporal.js',
   './fuhd.js':'./circuit-hd/fuhd.js',
   'driver':'./tracks/arena-driver.mjs',
-  './paint.js':'./paint.js',
   './showcase.js':'./circuit-hd/showcase.js',
   'main':'./circuit-hd/viewer.js'
 }
@@ -63,7 +67,8 @@ function add(id,bytes){
 }
 const catalog=Object.keys(JSON.parse(await read('tracks/circuits.json')))
 const extra=catalog.slice(4)
-const ids=showcase?[...catalog,'baku'].filter(id=>inputs[id]):[...catalog.slice(0,4),'baku',...(extra.some(id=>inputs[id])?extra:[])]
+const ids=single?Object.keys(inputs):showcase?[...catalog,"baku"].filter(id=>inputs[id]):[...catalog.slice(0,4),'baku',...extra.filter(id=>inputs[id])]
+if(single&&ids.length!==1)throw Error('Expected one circuit for --single')
 // 每站独立压缩，避免九站回放合成超大 JSON。 Bound memory and string length by packing one race at a time.
 if(showcase&&(!ids.length||ids.length!==Object.keys(inputs).length))throw Error('Missing or unsupported showcase track')
 for(const id of ids){
@@ -83,8 +88,8 @@ for(const id of ids){
   buttons.push('<button data-track="'+id+'">'+track.cn+'</button>')
   console.log(id,model.length)
 }
-const liveryDriver=await packCars(add)
-add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver,showcase})))
+const {liveryDriver,special}=await packCars(add)
+add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver,special,showcase})))
 async function boot(){
   try{
     window.unpack=async id=>{
@@ -94,9 +99,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays,liveryDriver,showcase}=JSON.parse(new TextDecoder().decode(await unpack('data')))
-    window.showcase22=showcase
-    window.liveryDriver=liveryDriver
+    const {sources,replays,liveryDriver,special,showcase}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver;window.special=special;window.showcase22=showcase
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){
@@ -115,7 +119,7 @@ const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
   'Adapted by LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. Formula Meow added UVs, tyre markings and liveries. Character designs by ZipZipPipe https://space.bilibili.com/4168597 via 蓝色大肥鱼.com. All character rights reserved.'].join('\n')
 let template=await read('circuit-hd/template.html')
-template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',showcase?ids.length+' 站':ids.length===5?'五站':'九站')
+template=template.replace('<!--TRACKS-->',buttons.join('')).replace('九站',ids.length+' 站')
 if(uhd){
   const level=fuhd?'fuhd':'uhd'
   template=template.replace('赛道 HD','赛道 '+level.toUpperCase()).replace('<body>','<body data-quality="'+level+'">')

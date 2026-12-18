@@ -60,6 +60,8 @@ def trial(track,kind,traffic="",version="grip-14"):
             if kind=="wrong":
                 left *= -1
             if d<0:
+                if g.stewards:
+                    left = g.stewards.exit_side*abs(left)
                 left *= 1-blend((o["s"]-g.length-g.stewards.solid)/140) if g.stewards else 0.
             if traffic=="parallel":
                 left = o["left"]

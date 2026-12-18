@@ -65,7 +65,9 @@ export function detail(T,web,scene,sun,sky){
     }
   }
   const smallParts=new WeakMap()
-  function scenery(model,filterRoad=false){
+  function scenery(model,filterRoad=false,track=null){
+    const night=filterRoad&&track?.id==='abudhabi'
+    if(night)bakeFloodlights(T,model,track)
     const converted=new Map()
     const parts=[]
     smallParts.set(model,parts)
@@ -75,13 +77,23 @@ export function detail(T,web,scene,sun,sky){
       const distance=({Bolt:80,Tuft:105,RailPost:280,Reflector:230,RailWeb:290,Mesh:360,Shale:240})[m.name]
       if(distance)parts.push([o,o.geometry.boundingBox,distance])
       o.matrixAutoUpdate=false
-      o.renderOrder=({Asphalt:1,Pit:1,Ground:5,Urban:5,Dry:5,Canopy:4,Frond:4,Marble:3,Stucco:3,Roof:2,Glass:3})[m.name]??0
+      o.renderOrder=({Asphalt:1,Pit:1,Ground:5,NightGround:5,Urban:5,Dry:5,Canopy:4,Frond:4,Marble:3,Stucco:3,Roof:2,Glass:3})[m.name]??0
       if(converted.has(m)){o.material=converted.get(m);return}
-      if(['Glass','DarkGlass','Water','Caspian','Guardrail','Alloy','Rib','Trim'].includes(m.name))return
+      if(!night&&['Glass','DarkGlass','Water','Caspian','Guardrail','Alloy','Rib','Trim'].includes(m.name))return
       const options={name:m.name,map:m.map,color:m.color,side:m.side,transparent:m.transparent,alphaTest:m.alphaTest}
       const foliage=m.alphaTest>0
       let next
-      if(foliage||m.transparent){
+      if(m.name==='YasWindows'){
+        next=new T.MeshBasicMaterial(options)
+        // 远窗提前混合相邻楼层，抑制运动时的高频闪烁。 Prefilter distant windows in motion.
+        next.onBeforeCompile=shader=>{
+          const map=T.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )','texture2D( map, vMapUv, 1.15 )')
+          shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',map)
+        }
+      }else if(night&&o.geometry.attributes.color){
+        options.vertexColors=true
+        next=m.name==='Asphalt'?new T.MeshLambertMaterial(options):new T.MeshBasicMaterial(options)
+      }else if(foliage||m.transparent){
         next=new T.MeshBasicMaterial(options)
         if(foliage)next.alphaToCoverage=true
       }else if(m.name==='Asphalt'||m.name==='Pit'){
@@ -128,10 +140,10 @@ export function detail(T,web,scene,sun,sky){
   }
   function bindShadows(car){
     car.traverse(o=>{
-      const range=ranges.get(o.geometry)
+      const geometry=o.geometry,range=ranges.get(geometry)
       if(!range)return
-      o.onBeforeShadow=()=>{if(car!==tracked)o.geometry.setDrawRange(...range)}
-      o.onAfterShadow=()=>o.geometry.setDrawRange(0,range[0])
+      o.onBeforeShadow=()=>{if(car!==tracked&&o.geometry===geometry)geometry.setDrawRange(...range)}
+      o.onAfterShadow=()=>geometry.setDrawRange(0,range[0])
     })
   }
   function batchParts(root){
@@ -196,14 +208,160 @@ export function detail(T,web,scene,sun,sky){
   return {align,car,contact,scenery,samples,sunlight,shadow,bindShadows,visibility}
 }
 
+
+// 灯位按平面网格索引，整圈只在加载时计算一次。 Bake the full lap once with a spatial lamp grid.
+function floodlights(T,track){
+  const sites=[]
+  for(let i=0;i<track.samples.length;i+=16){
+    const [s,x,y,z,tx,,tz]=track.samples[i],d=(i%32?1:-1)*(s<550||s>5080?15:12)
+    sites.push(new T.Vector3(x+d*tz,y+16,z-d*tx))
+  }
+  return sites
+}
+
+function bakeFloodlights(T,model,track){
+  const cells=new Map()
+  for(const p of floodlights(T,track)){
+    for(let x=Math.floor((p.x-78)/64);x<=Math.floor((p.x+78)/64);x++)
+      for(let z=Math.floor((p.z-78)/64);z<=Math.floor((p.z+78)/64);z++){
+        const key=x*1024+z
+        if(!cells.has(key))cells.set(key,[])
+        cells.get(key).push(p)
+      }
+  }
+  const passage=track.pitUnderpass
+  const tubes=[]
+  for(let i=0;i<track.samples.length;i+=4){
+    const [s,x,y,z,tx,,tz]=track.samples[i]
+    if(s<passage.portal||s>passage.open)continue
+    const u=T.MathUtils.clamp((s-passage.crossStart)/(passage.crossEnd-passage.crossStart),0,1)
+    const d=13*(2*u**3*(10-15*u+6*u*u)-1)
+    tubes.push(new T.Vector3(x+d*tz,y-passage.drop+4.2,z-d*tx))
+  }
+  const empty=[]
+  model.traverse(o=>{
+    if(!o.isMesh)return
+    const m=o.material
+    if(m.transparent||m.emissive?.getHex()||m.name==='NightGround'||m.name==='YasWindows')return
+    const {position,normal}=o.geometry.attributes
+    const rgb=new Float32Array(position.count*3)
+    const road=m.name==='Asphalt'
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+      const nx=normal.getX(i),ny=normal.getY(i),nz=normal.getZ(i)
+      let value=.14
+      for(const p of cells.get(Math.floor(x/64)*1024+Math.floor(z/64))??empty){
+        const dx=p.x-x,dy=p.y-y,dz=p.z-z,d2=dx*dx+dy*dy+dz*dz
+        if(d2>=6084)continue
+        const incidence=Math.abs(nx*dx+ny*dy+nz*dz)/Math.sqrt(d2)
+        value+=425*incidence*(1-d2/6084)**2/Math.max(100,d2)
+      }
+      let gain=Math.min(1.65,value)*(road?1.52:1)
+      // 地下只接收顶灯，洞口连续过渡。 Blend into ceiling illumination below the deck.
+      if(y<0&&tubes.length){
+        let nearest=Infinity
+        for(const p of tubes)nearest=Math.min(nearest,(x-p.x)**2+(z-p.z)**2)
+        if(nearest<144){
+          const mix=(1-T.MathUtils.smoothstep(nearest,16,144))*T.MathUtils.smoothstep(-y,0,1.6)
+          gain+=mix*(.22+(.18+.46*T.MathUtils.smoothstep(y,-6.4,-1.6))/(1+nearest*.09)-gain)
+        }
+      }
+      rgb[3*i]=gain*(road?1.12:.91);rgb[3*i+1]=gain*(road?1.04:.96);rgb[3*i+2]=gain
+    }
+    o.geometry.setAttribute('color',new T.BufferAttribute(rgb,3))
+  })
+}
+
+export function nightLighting(T,scene,sun,sky){
+  const hemi=scene.children.find(o=>o.isHemisphereLight)
+  let saved,halos,sites=[],baked
+  const lights=[]
+  function select(track,staticLight=false){
+    const active=track.id==='abudhabi'
+    baked=active&&staticLight
+    if(baked&&lights.length)scene.remove(...lights)
+    if(active&&!baked){
+      if(!lights.length)for(let i=0;i<7;i++)lights.push(new T.PointLight(0xeaf6ff,0,62,2))
+      if(!lights[0].parent)scene.add(...lights)
+    }
+    sky.material.uniforms.night.value=active
+    if(!active){
+      if(saved){
+        sun.color.copy(saved.key);sun.intensity=saved.sun
+        hemi.color.copy(saved.fill);hemi.groundColor.copy(saved.ground);hemi.intensity=saved.hemi
+        scene.environmentIntensity=saved.env
+        scene.remove(...lights,halos)
+        halos.material.dispose()
+        halos.geometry.dispose()
+        saved=null
+      }
+      return
+    }
+    if(!saved){
+      saved={key:sun.color.clone(),sun:sun.intensity,fill:hemi.color.clone(),ground:hemi.groundColor.clone(),
+        hemi:hemi.intensity,env:scene.environmentIntensity}
+      sites=floodlights(T,track)
+      // 灯晕在深度测试后叠加，隔墙不可见。 Depth-tested glare stays behind opaque scenery.
+      halos=new T.Points(new T.BufferGeometry().setFromPoints(sites),new T.ShaderMaterial({
+        transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+        vertexShader:`
+          varying float power;
+          void main(){
+            vec4 p=modelViewMatrix*vec4(position,1.);
+            float d=length(p.xyz);
+            p.xyz-=normalize(p.xyz)*2.6;
+            gl_Position=projectionMatrix*p;
+            gl_PointSize=clamp(8500./max(d,1.),5.,210.);
+            power=(1.-smoothstep(120.,740.,d))*.78;
+          }`,
+        fragmentShader:`
+          varying float power;
+          void main(){
+            vec2 uv=gl_PointCoord-.5;
+            float r=length(uv);
+            float flare=exp(-9.*r)+.65*exp(-75.*abs(uv.y)-8.*abs(uv.x))+1.2*exp(-125.*r*r);
+            gl_FragColor=vec4(vec3(.71,.85,1.)*flare,power*(1.-smoothstep(.35,.5,r)));
+          }`
+      }))
+      scene.add(halos)
+    }
+    sun.color.setHex(baked?0xe6eeff:0xccdcff);sun.intensity=baked?3.15:.43
+    hemi.color.setHex(0x9bb7e5);hemi.groundColor.setHex(0x574d68);hemi.intensity=baked?1.12:.32
+    scene.environmentIntensity=baked?.34:.14
+    sky.material.uniforms.haze.value.setHex(0x070b14)
+    if(scene.fog)scene.fog.color.setHex(0x0a0e16)
+  }
+  function update(eye,point){
+    if(!saved||baked)return
+    if(point?.passage){
+      for(const l of lights)l.intensity=0
+      const l=lights[0]
+      l.position.copy(point.p).addScaledVector(point.passage,3)
+      l.position.y+=3.9
+      l.intensity=36;l.distance=12
+      return
+    }
+    const near=sites.filter(p=>p.distanceToSquared(eye)<115**2)
+    near.sort((a,b)=>a.distanceToSquared(eye)-b.distanceToSquared(eye))
+    lights.forEach((l,i)=>{
+      const p=near[i]
+      l.distance=78
+      l.intensity=p?1330*Math.min(1,(115-p.distanceTo(eye))/38):0
+      if(p)l.position.copy(p)
+    })
+  }
+  return {select,update}
+}
+
 export function skyDome(T){
   const V=T.Vector3
   const sky=new T.Mesh(new T.SphereGeometry(6500,40,20),new T.ShaderMaterial({
-    side:T.BackSide,depthWrite:false,uniforms:{light:{value:new V()},haze:{value:new T.Color()}},
+    side:T.BackSide,depthWrite:false,uniforms:{night:{value:false},light:{value:new V()},haze:{value:new T.Color()}},
     vertexShader:`varying vec3 ray;
       void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 ray;
     uniform vec3 light,haze;
+    uniform bool night;
     float hash(vec2 p){
       vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
       q+=dot(q,q.yzx+33.33);
@@ -222,6 +380,10 @@ export function skyDome(T){
       col=mix(col,vec3(.99,.97,.95),smoothstep(.48,.76,cloud)*smoothstep(.008,.16,y)*.84);
       float glow=max(dot(r,light),0.);
       col+=vec3(1.,.8,.47)*(.52*pow(glow,12.)+1.4*pow(glow,480.));
+      if(night){
+        col=mix(haze,vec3(.00016,.00026,.00065),1.-exp(-y*6.));
+        col+=vec3(.0014,.0016,.002)*exp(-y*18.)*(.5+cloud);
+      }
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`

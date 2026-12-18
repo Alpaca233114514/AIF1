@@ -1,4 +1,4 @@
-import {guardrail,railColors,pitEdge} from './guardrails.mjs'
+import {guardrail,railColors,pitEdge,pitPassage} from './guardrails.mjs'
 import {Vector3 as V, Color} from 'three'
 
 const colors={
@@ -69,7 +69,7 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
   const {quad,finish}=writer(buildScene)
   const {id,samples,length,sectors,grid}=track,n=samples.length
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
-  const theme=mon?'Red':mia?'Aqua':sha?'Red':'Grid'
+  const theme=id==='abudhabi'?'Aqua':mon?'Red':mia?'Aqua':sha?'Red':'Grid'
   const frames=samples.map(([s,x,y,z,tx,ty,tz,w,k])=>{
     const p=new V(x,y,z),l=new V(tz,0,-tx).normalize(),t=new V(tx,ty,tz).normalize()
     const pos=(u,h=0,v=0)=>vec(p,[l,u],[up,h],[t,v])
@@ -87,14 +87,16 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
     quad(color,a,A,B,b);quad(color,b,B,C,c);quad(color,c,C,E,e);quad(color,e,E,A,a)
   }
   const limit=mon?1.35:mia?3.2:sha?5.5:7.5
-  const ground=Math.min(...samples.map(r=>r[2]))-1
+  const tunnel=track.pitUnderpass
+  const ground=Math.min(...samples.map(r=>r[2]))-1-(tunnel?.drop??0)
   const world={pos:(x,y,z)=>new V(x,y,z)}
-  const land=mon?'Urban':id==='barcelona'?'Dry':'Ground'
+  const land=tunnel?'Urban':mon?'Urban':id==='barcelona'?'Dry':'Ground'
   const bounds=['x','z'].map(k=>[Math.min(...frames.map(f=>f.p[k]))-90,Math.max(...frames.map(f=>f.p[k]))+90])
   const [[x0,x1],[z0,z1]]=bounds
   // 路边地面随坡度过渡，近邻赛段取较低值。 Use the lower envelope near adjacent sections.
   const cell=18
   const terrain=(x,z)=>{
+    if(tunnel)return new V(x,ground,z)
     if(mon||mia)return new V(x,ground,z)
     let nearest=Infinity,ceiling=Infinity,h=ground
     for(let i=0;i<n;i+=4){
@@ -130,13 +132,19 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
     quad('Asphalt',a.pos(-w),b.pos(-b.w),b.pos(b.w),a.pos(w))
     for(const sign of [-1,1]){
       const along=a.s>length/2?a.s-length:a.s
-      const lane=pit&&sign===pit.side&&along>=pit.entry-4&&along<=pit.exit+4
+      const crossing=pit&&tunnel&&along>=tunnel.down&&along<tunnel.up
+      const lane=pit&&sign===(tunnel&&along>=tunnel.open?-pit.side:pit.side)&&along>=pit.entry-4&&along<=pit.exit+4
       // 收窄上海 T14 内侧缓冲区，防止防撞墙折返。 Keep the T14 inner wall inside the bend radius.
       const inset=f=>sha&&sign<0?4*Math.max(0,Math.min(1,(75-Math.abs(f.s-4801))/45)):0
       const wall=(f,u)=>u-(u>=limit?inset(f):0)
       const edge=(color,u,v,h=0,r=h)=>quad(color,a.pos(sign*(w+wall(a,u)),h),b.pos(sign*(b.w+wall(b,u)),h),b.pos(sign*(b.w+wall(b,v)),r),a.pos(sign*(w+wall(a,v)),r))
       edge('White',-.21,-.02,.018)
-      if(lane){
+      if(crossing){
+        const roof=along>=tunnel.portal&&along<tunnel.open
+        if(roof?sign===1:lane)pitPassage(quad,box,a,b,i,sign,tunnel,'Asphalt','Lamp')
+        if(!roof&&lane)continue
+      }
+      if(lane&&!crossing){
         const x=mon?10:13
         pitEdge(quad,box,a,b,sign,i,length,pit,limit,x,theme,'Asphalt')
         if(along>pit.entry+(pit.geometry?72:48)&&along<pit.exit-(pit.geometry?.bend??45)){
@@ -149,7 +157,7 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
       }
       const curve=Math.abs(a.k)>.0025
       const inner=a.k*sign>0
-      const verge=mon?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
+      const verge=tunnel?'Aqua':mon?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
       edge(verge,0,limit,-.012)
       if(curve||Math.abs(frames[(i+8)%n].k)>.005||Math.abs(frames[(i+n-8)%n].k)>.005){
         edge(i%2?'White':mia?'Pink':'Red',0,mon?.52:.94,.025,.062)
@@ -159,7 +167,8 @@ export function makeModel(track,pit=null,rails=true,buildScene=null){
       if(rails)guardrail(quad,box,a,b,sign,w+wall(a,limit),b.w+wall(b,limit),i)
       edge('White',limit,limit+.24,layer)
       edge('Steel',limit+.24,limit+.24,layer,-.38)
-      if(bridge)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
+      // 下穿段仅封桥面边缘，竖向封板不能伸入隧道。 End the deck fascia above the tunnel.
+      if(bridge||crossing&&along>=tunnel.portal&&along<tunnel.open)edge('Concrete',limit+.24,limit+.24,-.38,-.9)
       else quad(land,a.pos(sign*(w+wall(a,limit+.24)),-.38),b.pos(sign*(b.w+wall(b,limit+.24)),-.38),
         b.pos(sign*(b.w+wall(b,limit+.24)),ground-b.p.y),a.pos(sign*(w+wall(a,limit+.24)),ground-a.p.y))
       if(rails)for(const h of [1.56,1.98,2.40])edge('Fence',limit,limit,h,h+.033)

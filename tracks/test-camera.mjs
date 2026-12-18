@@ -87,3 +87,13 @@ console.log('Camera and racing line OK')
   draw()
   assert.match(penalty.textContent,/已还位给 pace/)
 }
+
+{
+  const yas=JSON.parse(await (await import('node:fs/promises')).readFile('tracks/abudhabi.json','utf8'))
+  for(const s of [310,330,350]){
+    const main=trackPose(yas,s),pit=trackPose(yas,s+yas.length,0,true)
+    assert.ok(Math.abs(main.p.y-pit.p.y-6.4)<.001)
+    const [eye]=chaseView(trackPose,yas,pit,s,null)
+    assert.ok(eye.y<main.p.y-1.8&&eye.y>pit.p.y)
+  }
+}

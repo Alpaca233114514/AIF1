@@ -13,10 +13,12 @@ def main():
     quality = parser.add_mutually_exclusive_group()
     quality.add_argument("--standard",action="store_true",help="build the legacy four-circuit page")
     quality.add_argument("--hd", action="store_true", help="build the high-detail circuit viewer")
-    quality.add_argument("--uhd", action="store_true", help="build the nine-circuit UHD viewer")
-    quality.add_argument("--fuhd", action="store_true", help="build the nine-circuit FUHD viewer")
+    quality.add_argument("--uhd", action="store_true", help="build the ten-circuit UHD viewer")
+    quality.add_argument("--fuhd", action="store_true", help="build the ten-circuit FUHD viewer")
     parser.add_argument("--replays", type=Path, help="directory containing 回放/*.json.gz")
     parser.add_argument("--output", type=Path)
+    for number in ("08","09"):
+        parser.add_argument("--s01-"+number, metavar="DRIVER", help="assign s01 model to this replay driver")
     parser.add_argument("--workers",type=int,choices=(1,2),default=1,help="concurrent demo races")
     args = parser.parse_args()
     args.uhd = not (args.hd or args.standard)
@@ -43,6 +45,10 @@ def main():
     command = ["node", folder / "pack.mjs", base.resolve(), output.resolve()]
     if args.uhd:
         command.append("--fuhd" if args.fuhd else "--uhd")
+    for number in ("08","09"):
+        driver = getattr(args, "s01_"+number)
+        if driver:
+            command.extend(["--s01-"+number, driver])
     subprocess.run(command, cwd=project, check=True)
 
 

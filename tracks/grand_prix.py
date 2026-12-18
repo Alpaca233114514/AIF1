@@ -16,7 +16,7 @@ VERSION = "constructor-gp-11"
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
-LANES = {"baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
+LANES = {"abudhabi": (-160, 530, -82, -1, 80), "baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
          "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80),
          "monza": (-250, 350, -125, -1, 80), "silverstone": (-108, 295, -39, -1, 80),
          "suzuka": (-172, 315, -85, -1, 80), "spa": (-154, 255, -70, -1, 80)}
@@ -79,7 +79,7 @@ class GrandPrix(Game):
         if self.kerbs:
             self.set_kerbs((self.entry,self.exit))
         self.boxes = [first+9*i for i in range(n)]
-        if self.checkpoints[-1]["s"]>=self.length+self.entry or self.exit>=self.checkpoints[0]["s"]:
+        if self.checkpoints[-1]["s"]>=self.length+self.entry or self.exit>=self.checkpoints[3 if self.track.get("pitUnderpass") else 0]["s"]:
             raise ValueError("pit path overlaps corner checkpoints")
         self.cap = speed/3.6
         self.transit = self.cap

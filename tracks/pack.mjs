@@ -18,6 +18,9 @@ const modules={
   './three.core.min.js':'build/three.core.min.js',
   'three':'build/three.module.min.js',
   '../utils/BufferGeometryUtils.js':'examples/jsm/utils/BufferGeometryUtils.js',
+  'meshopt':'examples/jsm/libs/meshopt_decoder.module.js',
+  './paint.js':'./paint.js',
+  './car-detail.js':'./tracks/car-detail.js',
   'loader':'examples/jsm/loaders/GLTFLoader.js',
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
@@ -26,6 +29,7 @@ const modules={
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
+  './fleet.js':'./tracks/fleet.js',
   'mediabunny':'./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs',
   'director':'./tracks/director.js',
   'main':'./tracks/viewer.js'
@@ -42,8 +46,8 @@ for(const id of ids){
   if(JSON.stringify(replays[id].header.checkpoints)!==JSON.stringify(JSON.parse(files[id+'.json']).checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
 }
-const liveryDriver=await packCars((key,bytes)=>{files[key]=bytes})
-files.data=Buffer.from(JSON.stringify({sources,replays,liveryDriver}))
+const {liveryDriver,special}=await packCars((key,bytes)=>{files[key]=bytes})
+files.data=Buffer.from(JSON.stringify({sources,replays,liveryDriver,special}))
 const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/octet-stream" id="pkg-'+id+'">'+gzipSync(bytes,{level:7}).toString('base64')+'</script>').join('\n')
 async function boot(){
   try{
@@ -54,8 +58,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays,liveryDriver}=JSON.parse(new TextDecoder().decode(await unpack('data')))
-    window.liveryDriver=liveryDriver
+    const {sources,replays,liveryDriver,special}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver;window.special=special
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){

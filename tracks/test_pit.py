@@ -70,7 +70,9 @@ class PitTests(unittest.TestCase):
                         break
                 self.assertEqual(c["lane"],"TRACK")
                 self.assertFalse(c.get("ghost"))
-                self.assertLess(c["s"]-g.length,g.checkpoints[0]["s"])
+                passed = 3 if track=="abudhabi" else 0
+                self.assertEqual(c["passed"],passed)
+                self.assertLess(c["s"]-g.length,g.checkpoints[passed]["s"])
                 s = c["s"]
                 slope = (sample(line,(s+5)/g.ds)-sample(line,(s-5)/g.ds))/10
                 self.assertAlmostEqual(c["left"],sample(line,s/g.ds),delta=.12)

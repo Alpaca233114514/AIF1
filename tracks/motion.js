@@ -25,7 +25,7 @@ export function pitGhost(car,physics,lane,ghost=false){
         tint.opacity*=.45
         tint.depthWrite=false
         tint.forceSinglePass=true
-        if(material===car.stripes)tint.color=material.color
+        if(material===car.stripes||mesh===car.rearLights)tint.color=material.color
         materials.set(material,tint)
       }
       // 先写外壳深度，避免轮胎和内部零件叠加成实色。 Blend only the nearest skin of the car.
@@ -47,7 +47,27 @@ export function pitGhost(car,physics,lane,ghost=false){
   }
 }
 
+// 使用实际灯光和雾预编译两套材质。 Warm both states under the active lights and fog.
+export function prepareGhostCars(web,scene,cam,cars){
+  for(const car of cars){
+    const active=!!car.ghost?.active
+    try{
+      pitGhost(car,null,null,true)
+      web.compile(car,cam,scene)
+      pitGhost(car,null,null,false)
+      web.compile(car,cam,scene)
+    }finally{
+      pitGhost(car,null,null,active)
+    }
+  }
+}
+
 export function releaseCar(car){
+  if(car.rearLights){
+    car.rearLights.removeFromParent()
+    car.rearLights.geometry.dispose()
+    car.rearLights.material.dispose()
+  }
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }
@@ -286,7 +306,7 @@ export function carIndex(name,seat,owner){
 
 export function defaultDriver(replay,search=globalThis.location?.search){
   if(replay.humans||replay.human_seats)return 0
-  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver
+  const requested=new URLSearchParams(search).get('driver')??globalThis.liveryDriver??Object.values(globalThis.special??{}).find(name=>replay.names.includes(name))
   if(requested && replay.names.includes(requested))return replay.names.indexOf(requested)
   const vector=replay.names.findIndex(name=>name.toLowerCase()==='vector')
   return vector<0?Math.max(0,replay.names.indexOf('Attack')):vector
@@ -385,7 +405,7 @@ export function showGuide(circuit,pose,path,enabled,lane,phase,speed){
     const vertex=(d,x,h)=>{
       const u=i+d/ds,j=Math.floor(u),n=path.length
       const offset=lerp(path[(j+n)%n][0],path[(j+1)%n][0],u-j)
-      const {p,left,forward}=pose(track,u*ds,offset+x)
+      const {p,left,forward}=pose(track,u*ds,offset+x,pit)
       return p.addScaledVector(forward.cross(left).normalize(),h)
     }
     const a=vertex(.72,0,.09),d=vertex(.06,0,.09),tone=guideTones[path[i][1]]

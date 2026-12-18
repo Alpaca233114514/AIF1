@@ -485,7 +485,8 @@ class BalanceTests(TestCase):
         self.assertAlmostEqual(settle(c,c.copy(),3.,.1,.1,balanced=True),6.)
         for track in PLAY_TRACKS:
             gp=race(22,track)
-            self.assertLess(gp.exit+12,gp.checkpoints[0]["s"])
+            next_gate = 3 if track=="abudhabi" else 0
+            self.assertLess(gp.exit+12,gp.checkpoints[next_gate]["s"])
 
 
 class DriverTests(TestCase):

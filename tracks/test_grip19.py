@@ -13,6 +13,8 @@ class StrategyPhysicsTests(unittest.TestCase):
         for track in (*IDS, "baku"):
             race = SurfaceRace(1,0,track=track,mode="short",weather="dry")
             top = race.header()["dry_softest"]
+            if track=="abudhabi":
+                self.assertEqual(top,5)
             self.assertEqual(race.observe(0)["dry_softest"],top)
             tyres = [race.make_tyre(k) for k in (1,2,3)]
             self.assertEqual([t.compound for t in tyres],[top,top-1,top-2])
