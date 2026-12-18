@@ -90,6 +90,7 @@ function setShadowSize(size){
 }
 function drawScene(frame){
   if(film&&mode!=='map')film.draw(scene,cam,frame)
+  else if(mode==='chase'&&!circuit.baked)atlas.draw(cam,sun,vehicles,()=>web.render(scene,cam))
   else web.render(scene,cam)
 }
 function lightView(s,ahead=[],car,speed){

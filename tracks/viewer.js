@@ -516,7 +516,9 @@ function render(take){
       cam.position.copy(eye);cam.lookAt(target)
       web.setViewport(width*i,0,width,height)
       web.setScissor(width*i,0,width,height)
-      lightView(s);web.render(scene,cam)
+      lightView(s)
+      if(mode==='chase')atlas.draw(cam,sun,vehicles,()=>web.render(scene,cam))
+      else web.render(scene,cam)
     })
     web.setScissorTest(false);web.setViewport(0,0,width*views.length,height)
   }else {lightView();web.render(scene,cam)}

@@ -89,7 +89,7 @@ try{
       for(let k=0;k<rounds;k++){
         for(const {page,report} of k%2?[...group].reverse():group){
           const test=report.tests[id],base=group[0].report.tests[id]
-          if(!playback)assert.deepEqual(test.pixels,base.pixels)
+          assert.deepEqual(test.pixels,base.pixels)
           assert.deepEqual(test.cars,base.cars)
           for(const field of ['driver','guide','rules','turns'])assert.equal(test[field],base[field],field)
           assert.equal(test.runs[key].at,base.runs[key].at)

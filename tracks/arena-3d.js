@@ -417,6 +417,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       updateDetail(cars,cam)
       stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
+      else if(mode==='chase'&&trackId!=='abudhabi')atlas.draw(cam,sun,cars,()=>web.render(scene,cam))
       else web.render(scene,cam)
       markDriver(tag,cam,cars[focus],mode==='free',colors[focus],replay.names[focus],
         Math.round(state.speed*3.6),canvas.clientWidth,canvas.clientHeight)
