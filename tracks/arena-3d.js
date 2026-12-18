@@ -347,7 +347,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       for(const [i,car] of cars.entries()) {
         const [start,end]=pairs[i]
         const snap=f>=1?end:start
-        const s=motion(start,end,seconds,f)
+        const s=motion(start,end,seconds,f,track)
         const point=pose(track,s.s,s.left,snap.lane==="OUT")
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)

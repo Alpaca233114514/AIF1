@@ -455,7 +455,7 @@ function render(take){
       car.stripes.color.set(compoundColor[a[i].compound])
     }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
-    const state=motion(a[i],b[i],seconds,fraction)
+    const state=motion(a[i],b[i],seconds,fraction,track)
     const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
     if(mode!=='map'||i===focus)place(car,point,state)
     const chosen=i===focus

@@ -97,10 +97,26 @@ function arc(a,b,v,w,seconds,t){
   return a+d*t*(m+t*(3-2*m-n+t*(m+n-2)))
 }
 
-function yawAt(a,b,seconds,t){
+// 车身角相对赛道，横摆率相对世界。 Subtract the road's rotation before interpolating relative yaw.
+function relativeRate(c,track){
+  const n=track.samples.length
+  const u=((c.s%track.length+track.length)%track.length)*n/track.length
+  const i=Math.floor(u)
+  const curve=lerp(track.samples[i%n][8],track.samples[(i+1)%n][8],u-i)
+  const forward=Math.sqrt(Math.max(0,c.v*c.v-(c.lateral_v??0)**2))
+  return c.yaw_rate-forward*curve
+}
+
+function yawAt(a,b,seconds,t,track){
   if(a.yaw===undefined)return null
   const end=b.yaw??a.yaw,delta=end-a.yaw
-  if(Math.abs(delta)<=Math.PI)return lerp(a.yaw,end,t)
+  if(Math.abs(delta)<=Math.PI){
+    if(track&&Number.isFinite(a.yaw_rate)&&Number.isFinite(b.yaw_rate)){
+      const startRate=relativeRate(a,track),endRate=relativeRate(b,track)
+      if(Number.isFinite(startRate)&&Number.isFinite(endRate))return arc(a.yaw,end,startRate,endRate,seconds,t)
+    }
+    return lerp(a.yaw,end,t)
+  }
   // 停车重置可能跨过整圈；稀疏采样里保留横摆率支持的真实旋转。 Preserve measured spins across sparse samples.
   const short=Math.atan2(Math.sin(delta),Math.cos(delta))
   const turn=(a.yaw_rate+b.yaw_rate)*.5*seconds
@@ -108,7 +124,7 @@ function yawAt(a,b,seconds,t){
   return a.yaw+short*t
 }
 
-export function motion(a,b,seconds,t){
+export function motion(a,b,seconds,t,track){
   const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
   const side=(b.left-a.left)/seconds
   const speed=k('v')
@@ -118,7 +134,7 @@ export function motion(a,b,seconds,t){
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
           heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
           stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
-          yaw:yawAt(a,b,seconds,t),
+          yaw:yawAt(a,b,seconds,t,track),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
 

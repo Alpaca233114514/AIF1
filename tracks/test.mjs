@@ -126,6 +126,19 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     const spin=motion({...a,yaw:0,yaw_rate:sign*4},{...a,yaw:sign*4,yaw_rate:sign*4},1,.5)
     assert.equal(spin.yaw,sign*2)
   }
+  // 阿布扎比 T9 反打，保留采样点及横向轨迹。 Abu Dhabi T9 countersteer, no overshoot or path edits.
+  const bend={length:100,samples:[[0,0,0,0,0,0,0,0,.0146],[50,0,0,0,0,0,0,0,.0146]]}
+  const start={s:97,left:2.398,v:29.165,lateral_v:.585,yaw:.223,yaw_rate:.634}
+  const end={s:103,left:2.404,v:28.731,lateral_v:-.796,yaw:-.005,yaw_rate:-1.405}
+  for(let j=0;j<=12;j++){
+    const t=j/12,frame=motion(start,end,.2,t,bend)
+    const linear=motion(start,end,.2,t)
+    assert.equal(frame.left,linear.left)
+    assert.equal(frame.s,linear.s)
+    assert.ok(frame.yaw>=end.yaw-1e-9&&frame.yaw<=start.yaw+1e-9)
+    if(j===1)assert.ok(start.yaw-frame.yaw<.004)
+    if(!j||j===12)assert.ok(Math.abs(frame.yaw-(j?end:start).yaw)<1e-9)
+  }
   const compressed={...a,stroke_mm:[14,22,-2,6]}
   const pitch=motion({...a,stroke_mm:[0,0,0,0]},compressed,.1,.5)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pitch)
