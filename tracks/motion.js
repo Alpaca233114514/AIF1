@@ -3,9 +3,13 @@ import * as T from 'three'
 const {clamp,lerp}=T.MathUtils
 
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
+const GHOST_PHYSICS=new Set(['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'])
+const PIT_LANES=new Set(['IN','SERVICE','OUT'])
+const PIT_GUIDE_PHASES=new Set(['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'])
+const _normal=new T.Vector3(),_basis=new T.Matrix4()
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||GHOST_PHYSICS.has(physics)&&PIT_LANES.has(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -108,28 +112,43 @@ function yawAt(a,b,seconds,t){
   return a.yaw+short*t
 }
 
-export function motion(a,b,seconds,t){
-  const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
+export function motion(a,b,seconds,t,out){
   const side=(b.left-a.left)/seconds
-  const speed=k('v')
+  const speed=(a.v??0)+((b.v??0)-(a.v??0))*t
   const s=arc(a.s,b.s,a.v,b.v,seconds,t)
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
-  return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
-          heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
-          stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
-          yaw:yawAt(a,b,seconds,t),
-          steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
+  const res=out||{stroke:null}
+  res.s=s;res.left=left;res.travel=travel;res.speed=speed
+  res.side=(a.lateral_v??side)+((b.lateral_v??side)-(a.lateral_v??side))*t
+  res.ax=(a.ax??0)+((b.ax??0)-(a.ax??0))*t
+  res.ay=(a.ay??0)+((b.ay??0)-(a.ay??0))*t
+  res.heave=a.heave===undefined?null:(a.heave??0)+((b.heave??0)-(a.heave??0))*t
+  res.pitch=(a.pitch??0)+((b.pitch??0)-(a.pitch??0))*t
+  res.roll=(a.roll??0)+((b.roll??0)-(a.roll??0))*t
+  const sa=a.stroke_mm,sb=b.stroke_mm
+  if(sa&&sb){
+    const st=res.stroke||(res.stroke=[0,0,0,0])
+    st[0]=(sa[0]+(sb[0]-sa[0])*t)/1000
+    st[1]=(sa[1]+(sb[1]-sa[1])*t)/1000
+    st[2]=(sa[2]+(sb[2]-sa[2])*t)/1000
+    st[3]=(sa[3]+(sb[3]-sa[3])*t)/1000
+  }else res.stroke=undefined
+  res.yaw=yawAt(a,b,seconds,t)
+  res.steer=a.steer===undefined?null:(a.steer??0)+((b.steer??0)-(a.steer??0))*t
+  const wa=a.straight?1:0,wb=b.straight?1:0
+  res.wing=wa+(wb-wa)*t
+  return res
 }
 
 export function place(car,point,state){
   const {p,forward,left,curve}=point
   const {speed,side,travel,ax,ay,wing}=state
-  const normal=forward.clone().cross(left)
+  const normal=_normal.crossVectors(forward,left)
   const steer=state.steer??Math.atan(3.4*curve)
   const yaw=state.yaw??(Math.asin(clamp(side/Math.max(4,speed),-.36,.36))-.34*steer)
   car.position.copy(p).addScaledVector(normal,.019)
-  car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
+  car.setRotationFromMatrix(_basis.makeBasis(left,normal,forward))
   car.rotateY(yaw)
   const parts=car.parts
   if(state.heave!=null){
@@ -146,11 +165,17 @@ export function place(car,point,state){
     parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
   }
   parts.steering.rotation.z=steer*7
-  parts.wheels.forEach((wheel,j)=>{
-    const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
+  const wheels=parts.wheels,tanSteer=Math.tan(steer)
+  for(let j=0;j<wheels.length;j++){
+    const wheel=wheels[j]
+    const angle=j<2?Math.atan2(tanSteer,1-wheel.position.x*tanSteer/3.4):0
     wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
-  })
-  parts.wings.forEach((part,j)=>part.rotation.x=(part.userData.trim??0)+wing*(j<2?-.27:-.14))
+  }
+  const wings=parts.wings
+  for(let j=0;j<wings.length;j++){
+    const part=wings[j]
+    part.rotation.x=(part.userData.trim??0)+wing*(j<2?-.27:-.14)
+  }
 }
 
 export function powerStatus(c){
@@ -212,9 +237,11 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
     const z=control.incidents[0]
     message='局部'+(z.double?'双黄旗':'黄旗')+'　'+Math.round(z.s)+' m · '+(rulings[z.reason]||'事故')
   }
-  signal.textContent=message
-  signal.className=message.startsWith('绿旗')?'':'yellow'
-  signal.style.backgroundColor=message.startsWith('蓝旗')?'#68c1ff':''
+  if(signal.textContent!==message)signal.textContent=message
+  const sigClass=message.startsWith('绿旗')?'':'yellow'
+  if(signal.className!==sigClass)signal.className=sigClass
+  const sigBg=message.startsWith('蓝旗')?'#68c1ff':''
+  if(signal.style&&signal.style.backgroundColor!==sigBg)signal.style.backgroundColor=sigBg
   signal.hidden=!message
   const alerts=[]
   cars.forEach((car,i)=>{
@@ -251,8 +278,9 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
       else if(r.intent==='suspected')alerts.push('疑似主动撞击')
     }
   }
-  penalty.textContent=alerts.slice(0,2).join('　')
-  penalty.className='penalty'
+  const penText=alerts.slice(0,2).join('　')
+  if(penalty.textContent!==penText)penalty.textContent=penText
+  if(penalty.className!=='penalty')penalty.className='penalty'
   penalty.hidden=!alerts.length
 }
 
@@ -263,35 +291,56 @@ export function interventions(trace){
   return labels
 }
 
+let telDom,telCache
 export function showTelemetry(frame,seat){
+  // 抽屉收起时跳过遥测 DOM 更新。 Skip hidden telemetry DOM writes during playback.
+  if(typeof document!=='undefined'&&document.body?.classList&&!document.body.classList.contains('telemetry'))return
+  if(!telDom){
+    const get=id=>document.getElementById(id)
+    const loads=get('loads')
+    telDom={
+      target:get('target'),throttle:get('throttle'),brake:get('brake'),
+      offset:get('offset'),loads,steering:get('steering'),balance:get('balance'),
+      force:get('force'),intervention:get('intervention'),
+      cells:loads?[...loads.querySelectorAll('b')]:[]
+    }
+    telCache={}
+  }
+  const set=(key,el,value)=>{
+    if(telCache[key]!==value){telCache[key]=value;el.textContent=value}
+  }
   const car=frame.cars[seat],action=frame.actions?.[seat],trace=frame.telemetry?.[seat]
-  const set=(id,value)=>{document.getElementById(id).textContent=value}
   const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
-  set('target',Number.isFinite(trace?.pit_target)?'通道目标 '+Math.round(trace.pit_target*3.6)+' km/h':Number.isFinite(action?.pedal)?
+  set('target',telDom.target,Number.isFinite(trace?.pit_target)?'通道目标 '+Math.round(trace.pit_target*3.6)+' km/h':Number.isFinite(action?.pedal)?
     (action.pedal<0?'制动请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
     '目标 '+target+' km/h')
   for(const key of ['throttle','brake']){
-    const meter=document.getElementById(key),value=trace?.[key]
+    const meter=telDom[key],value=trace?.[key]
     const pct=Number.isFinite(value)?Math.round(clamp(value,0,1)*100)+'%':'—'
-    meter.style.setProperty('--level',pct==='—'?'0%':pct)
-    meter.lastElementChild.textContent=pct
+    const lvl=pct==='—'?'0%':pct
+    if(telCache[key+'L']!==lvl){telCache[key+'L']=lvl;meter.style.setProperty('--level',lvl)}
+    if(telCache[key+'T']!==pct){telCache[key+'T']=pct;meter.lastElementChild.textContent=pct}
   }
   const side=x=>Number.isFinite(x)?(Math.abs(x)<.05?'0.0':(x<0?'右':'左')+Math.abs(x).toFixed(1)):'—'
-  set('offset','走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
-  const loads=document.getElementById('loads')
-  loads.hidden=!car.wheel_load
+  set('offset',telDom.offset,'走线 '+side(car.left)+' / 目标 '+side(action?.left)+' m')
+  const loads=telDom.loads
+  const noLoads=!car.wheel_load
+  if(loads.hidden!==noLoads)loads.hidden=noLoads
   if(car.wheel_load){
     const [fl,fr,rl,rr]=car.wheel_load
     const pct=Math.round((fl+fr)*100/(fl+fr+rl+rr))
-    set('steering','前轮 '+(car.steer*180/Math.PI).toFixed(2)+'°')
-    set('balance','前轴 '+pct+'%')
-    loads.style.setProperty('--front',pct+'%')
-    for(const [j,cell] of [...loads.querySelectorAll('b')].entries())
-      cell.textContent=(car.wheel_load[j]/1000).toFixed(2)
+    set('steering',telDom.steering,'前轮 '+(car.steer*180/Math.PI).toFixed(2)+'°')
+    set('balance',telDom.balance,'前轴 '+pct+'%')
+    const fPct=pct+'%'
+    if(telCache.front!==fPct){telCache.front=fPct;loads.style.setProperty('--front',fPct)}
+    for(let j=0;j<telDom.cells.length;j++){
+      const v=(car.wheel_load[j]/1000).toFixed(2)
+      if(telCache['c'+j]!==v){telCache['c'+j]=v;telDom.cells[j].textContent=v}
+    }
   }
-  set('force',Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
+  set('force',telDom.force,Number.isFinite(trace?.brake_n)?(trace.brake_n/1000).toFixed(1)+' kN':'')
   const labels=interventions(trace)
-  set('intervention',labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
+  set('intervention',telDom.intervention,labels.join(' · ')||(!frame.turn?'待发车':!trace?'无踏板记录':'无干预'))
 }
 
 export function carIndex(name,seat,owner){
@@ -383,7 +432,7 @@ function updateGuide(mesh,speed){
 }
 
 export function showGuide(circuit,pose,path,enabled,lane,phase,speed){
-  const pit=lane?.geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)
+  const pit=lane?.geometry?.ribbon&&PIT_GUIDE_PHASES.has(phase)
   const key=pit?'pitArrows':'raceArrows'
   if(circuit.guide)circuit.guide.visible=false
   circuit.guide=circuit[key]

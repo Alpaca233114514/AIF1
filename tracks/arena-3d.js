@@ -10,7 +10,7 @@ import {detail,skyDome,nightLighting} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
-import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
+import {pose,poseInto,chaseViewInto,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
@@ -300,18 +300,31 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     let frame,focus=0,mode='chase',visible=false
     const direction=sky.material.uniforms.light.value
     const center=new T.Vector3()
-    // 里程和姿态共用父播放器的两个采样帧。 Share the parent player's interpolation interval.
-    function stateAt(index,i,v) {
+    const _poseOut={p:new T.Vector3(),left:new T.Vector3(),forward:new T.Vector3(),curve:0}
+    const _targetPose={p:new T.Vector3(),left:new T.Vector3(),forward:new T.Vector3(),curve:0}
+    const _gatePose={p:new T.Vector3(),left:new T.Vector3(),forward:new T.Vector3(),curve:0}
+    const _stateOut={stroke:null},_targetState={stroke:null},_eye=new T.Vector3(),_look=new T.Vector3(),_headNose=new T.Vector3()
+    let hostW=host.clientWidth||0,hostH=host.clientHeight||0
+    let cacheLo=-1,cacheHi=-1,cacheFocus=-1,cacheAtEnd=null,cacheTenth=-1
+    const stateLo=cars.map(()=>({s:0,v:0,left:0})),stateHi=cars.map(()=>({s:0,v:0,left:0}))
+    const poseKeys=replay.poseKeys||[]
+    // 里程和姿态共用父播放器的两个采样帧，按索引复用对象。 Reuse per-car sample objects when interval is unchanged.
+    function fillState(slot,index,i,v) {
       const row=replay.frames[index]
       const data=replay.poses?.[index]?.[i]
-      const state={s:row[i+1],v,left:0}
-      if(data)for(const [j,key] of replay.poseKeys.entries())if(data[j]!=null)state[key]=data[j]
+      for(const k in slot)delete slot[k]
+      slot.s=row[i+1];slot.v=v;slot.left=0
+      if(data)for(let j=0;j<poseKeys.length;j++)if(data[j]!=null)slot[poseKeys[j]]=data[j]
       // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
-      state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
-      return state
+      slot.ghost=slot.ghost||slot.finish!=null||['CHEQUERED','RETIRED','BLACK'].includes(slot.flag)
+      return slot
+    }
+    function stateAt(index,i,v) {
+      const slot={s:0,v:0,left:0}
+      return fillState(slot,index,i,v)
     }
     function resize() {
-      const w=host.clientWidth,h=host.clientHeight
+      const w=hostW,h=hostH
       if(!w||!h)return false
       const near=mode==='orbit'?orbitNear(pivot.position):film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
@@ -331,66 +344,86 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const {lo,hi,f}=frame
       grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
       const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
-      updateRearLights(cars,a[0]+seconds*f,replay.surface?.weather==='lasting',trackId==='abudhabi')
-      let target,state
-      for(const [i,car] of cars.entries()) {
-        const v=(b[i+1]-a[i+1])/seconds
-        const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
+      const curTime=a[0]+seconds*f
+      updateRearLights(cars,curTime,replay.surface?.weather==='lasting',trackId==='abudhabi')
+      const intervalDirty=cacheLo!==lo||cacheHi!==hi
+      if(intervalDirty){
+        for(let i=0;i<cars.length;i++){
+          const v=(b[i+1]-a[i+1])/seconds
+          fillState(stateLo[i],lo,i,v)
+          fillState(stateHi[i],hi,i,v)
+        }
+        cacheLo=lo;cacheHi=hi
+      }
+      const atEnd=hi===replay.frames.length-1&&f>=1
+      const tenth=Math.round(curTime*10)
+      const hudDirty=intervalDirty||cacheFocus!==focus||cacheAtEnd!==atEnd||cacheTenth!==tenth
+      let target=_targetPose,state=_targetState
+      for(let i=0;i<cars.length;i++) {
+        const car=cars[i],start=stateLo[i],end=stateHi[i]
         const snap=f>=1?end:start
-        const s=motion(start,end,seconds,f)
-        const point=pose(track,s.s,s.left,snap.lane==="OUT")
-        car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
+        const chosen=i===focus
+        const s=motion(start,end,seconds,f,chosen?_targetState:_stateOut)
+        const point=poseInto(chosen?_targetPose:_poseOut,track,s.s,s.left,snap.lane==='OUT')
+        car.visible=chosen||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
         const dot=dots[i]
         dot.position.copy(car.position)
         dot.visible=false
-        selectDot(dot,i===focus,1,car,cam)
-        if(i===focus){
+        if(chosen){
+          _headNose.set(0,0,1).applyQuaternion(car.quaternion)
+          dot.userData.heading=Math.atan2(_headNose.z,_headNose.x)
+          if(!dot.userData.selected)selectDot(dot,true,1,car,cam)
           target=point
           state=s
           const power=Number.isFinite(snap.energy_kj)?powerStatus({attack_ticks:0,...snap}):null
           speedometer(Math.max(0,Math.round(s.speed*3.6)),power,start,end,f)
-          snap.pit={phase:snap.pit_phase,wait:snap.pit_wait,serving:snap.pit_serving,
-            request:snap.pit_request,denial:snap.pit_denial}
-          updateStrategy(snap,grid[i],replay.laps,a[0]+seconds*f,replay.pitLane?.limit,
-            replay.laps>1,hi===replay.frames.length-1&&f>=1,snap.race_flag==='VSC')
+          if(hudDirty){
+            cacheFocus=focus;cacheAtEnd=atEnd;cacheTenth=tenth
+            snap.pit={phase:snap.pit_phase,wait:snap.pit_wait,serving:snap.pit_serving,
+              request:snap.pit_request,denial:snap.pit_denial}
+            updateStrategy(snap,grid[i],replay.laps,curTime,replay.pitLane?.limit,
+              replay.laps>1,atEnd,snap.race_flag==='VSC')
+          }
+        }else if(dot.userData.selected){
+          selectDot(dot,false,1,car,cam)
         }
       }
       const local=((state.s%track.length)+track.length)%track.length
       const gate=track.checkpoints?.find(g=>g.s>local)
-      drawMinimap(ctx,mini,toMap,cars,dots,focus,gate&&pose(track,gate.s).p)
-      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
+      drawMinimap(ctx,mini,toMap,cars,dots,focus,gate&&poseInto(_gatePose,track,gate.s).p)
+      chaseViewInto(_eye,_look,pose,track,target,state.s,mode==='orbit'?pivot.position:null)
       if(mode==='free'){
         if(reframe){
           pivot.position.copy(freeOffset(target.forward))
           orbit.update()
           reframe=false
         }
-        const now=performance.now(),time=a[0]+seconds*f
+        const now=performance.now()
         cam.position.copy(pivot.position)
-        look.set(0,0,0)
-        followRig(cam,look,target.p,target.forward,state.speed,lead,(now-lastDraw)/1000,
-          refocus||time<priorTime||time-priorTime>.5)
-        eye.copy(cam.position)
+        _look.set(0,0,0)
+        followRig(cam,_look,target.p,target.forward,state.speed,lead,(now-lastDraw)/1000,
+          refocus||curTime<priorTime||curTime-priorTime>.5)
+        _eye.copy(cam.position)
         refocus=false
-        priorTime=time
+        priorTime=curTime
         lastDraw=now
       }
       if(mode==='air') {
-        eye.copy(target.p).addScaledVector(target.forward,-40).addScaledVector(target.left,23)
-        eye.y+=48
-        look.copy(target.p).addScaledVector(target.forward,14)
+        _eye.copy(target.p).addScaledVector(target.forward,-40).addScaledVector(target.left,23)
+        _eye.y+=48
+        _look.copy(target.p).addScaledVector(target.forward,14)
       }
-      cam.position.copy(eye)
-      cam.lookAt(look)
-      night.update(eye,target)
-      sky.position.copy(eye)
+      cam.position.copy(_eye)
+      cam.lookAt(_look)
+      night.update(_eye,target)
+      sky.position.copy(_eye)
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
       const ahead=film&&mode==='chase'&&frame.rate?
-        previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
+        previewDistances(replay.frames,curTime,frame.rate,focus):[]
       if(track.id!=='abudhabi'||quality!=='uhd')atlas.prepare(circuit,state.s,direction,false,film?ahead:undefined)
-      const close=atlas.closeView(mode==='air'?null:eye.distanceTo(target.p))
+      const close=atlas.closeView(mode==='air'?null:_eye.distanceTo(target.p))
       if(!film){
         sun.shadow.normalBias=close?.006:.036
         sun.shadow.bias=close?-.000022:-.00012
@@ -400,16 +433,17 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius})
         sun.shadow.camera.updateProjectionMatrix()
       }
-      cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(eye)
-      lighting.align(center,radius,eye.distanceTo(cars[focus].position)<20?cars[focus]:null,state.speed)
+      cam.getWorldDirection(center).multiplyScalar(close?.lead??12).add(_eye)
+      lighting.align(center,radius,_eye.distanceTo(cars[focus].position)<20?cars[focus]:null,state.speed)
       sun.position.copy(center).addScaledVector(direction,240)
       sun.target.position.copy(center)
       updateDetail(cars,cam)
       stream?.view(cam,sun,state.s,ahead)
-      if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
+      if(film)film.draw(scene,cam,{mode,time:curTime,running:!!frame.rate,car:cars[focus]})
+      else if(mode==='chase'||mode==='orbit')atlas.draw(scene,cam,sun,cars)
       else web.render(scene,cam)
       markDriver(tag,cam,cars[focus],mode==='free',colors[focus],replay.names[focus],
-        Math.round(state.speed*3.6),canvas.clientWidth,canvas.clientHeight)
+        Math.round(state.speed*3.6),hostW,hostH)
     }
     // Continue a drag while paused, without leaving an idle render loop.
     orbit.addEventListener('change',()=>{
@@ -431,7 +465,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       draw()
     }
     canvas.ondblclick=()=>{if(orbit.enabled)resetAngle()}
-    observer=new ResizeObserver(()=>{if(!disposed)draw()})
+    observer=new ResizeObserver(entries=>{
+      if(disposed)return
+      const box=entries[0]?.contentRect
+      if(box){hostW=Math.round(box.width);hostH=Math.round(box.height)}
+      else{hostW=host.clientWidth;hostH=host.clientHeight}
+      draw()
+    })
     observer.observe(host)
     host.append(canvas,tag,dial,map,strategy)
     return {

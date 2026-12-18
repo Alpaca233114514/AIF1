@@ -15,14 +15,24 @@ function download(blob,name){
 }
 
 // 按实际回合插值，兼容长赛稀疏采样和最后一段。 Use turn numbers even for a partial GP interval.
-export function frameAt({frames,header},time){
+const frameCursors=new WeakMap()
+export function frameAt(replay,time){
+  const {frames,header}=replay
   const tick=time/header.dt
-  let idx=0,hi=frames.length
-  while(hi-idx>1){
-    const mid=(idx+hi)>>1
-    if(frames[mid].turn<=tick+1e-7)idx=mid
-    else hi=mid
+  const len=frames.length
+  let idx=frameCursors.get(frames)
+  if(idx===undefined||idx>=len||frames[idx].turn>tick+1e-7){
+    idx=0
+    let hi=len
+    while(hi-idx>1){
+      const mid=(idx+hi)>>1
+      if(frames[mid].turn<=tick+1e-7)idx=mid
+      else hi=mid
+    }
+  }else{
+    while(idx+1<len&&frames[idx+1].turn<=tick+1e-7)idx++
   }
+  frameCursors.set(frames,idx)
   const a=frames[idx],b=frames[idx+1]||a,span=b.turn-a.turn||1
   return {idx,a:a.cars,b:b.cars,seconds:span*header.dt,fraction:MathUtils.clamp((tick-a.turn)/span,0,1)}
 }

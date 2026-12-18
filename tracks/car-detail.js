@@ -38,8 +38,9 @@ function simplify(g){
   }
   const mid=reduce(source,.36,.0025)
   const far=reduce(mid.index.array,.082,.008)
-  g.addEventListener('dispose',()=>{mid.dispose();far.dispose();levels.delete(g)})
-  levels.set(g,{mid,far})
+  const distant=reduce(far.index.array,.026,.02)
+  g.addEventListener('dispose',()=>{mid.dispose();far.dispose();distant.dispose();levels.delete(g)})
+  levels.set(g,{mid,far,distant})
   return levels.get(g)
 }
 
@@ -49,7 +50,7 @@ export function bindDetail(car){
     if(!mesh.isMesh||mesh.name==='GroundShadow')return
     const near=mesh.geometry
     if(mesh.parent.name==='STEER_BASE'){
-      parts.push({mesh,near,mid:null,far:null})
+      parts.push({mesh,near,mid:null,far:null,distant:null})
       return
     }
     if(!near.index||near.index.count<3000||!near.attributes.normal)return
@@ -62,18 +63,30 @@ export function bindDetail(car){
 
 export function updateDetail(cars,camera){
   const focal=camera.projectionMatrix.elements[5]
-  for(const car of cars){
+  const invF2=1/(focal*focal)
+  const camPos=camera.position
+  for(let c=0;c<cars.length;c++){
+    const car=cars[c]
     if(!car.visible||!car.detailParts)continue
-    const distance=car.position.distanceToSquared(camera.position)/(focal*focal)
-    const level=distance>(car.detailLevel===2?8:10)**2?2:distance>(car.detailLevel?3.2:4)**2?1:0
-    if(car.detailLevel===level)continue
+    const distance=car.position.distanceToSquared(camPos)*invF2
+    const cur=car.detailLevel
+    const level=distance>(cur===3?30:36)**2?3:distance>(cur>=2?8:10)**2?2:distance>(cur?3.2:4)**2?1:0
+    if(cur===level)continue
     car.detailLevel=level
-    for(const {mesh,near,mid,far} of car.detailParts){
+    const parts=car.detailParts
+    for(let i=0;i<parts.length;i++){
+      const {mesh,near,mid,far,distant}=parts[i]
       if(!far)mesh.visible=level===0
-      else mesh.geometry=level===2?far:level===1?mid:near
+      else mesh.geometry=level===3?distant:level===2?far:level===1?mid:near
     }
     // 同步幽灵车的深度预绘。 Keep the ghost depth pass aligned with its shell.
-    if(car.ghost)for(const part of car.ghost.parts)if(part.depth)part.depth.geometry=part.mesh.geometry
+    if(car.ghost){
+      const gparts=car.ghost.parts
+      for(let i=0;i<gparts.length;i++){
+        const part=gparts[i]
+        if(part.depth)part.depth.geometry=part.mesh.geometry
+      }
+    }
   }
 }
 

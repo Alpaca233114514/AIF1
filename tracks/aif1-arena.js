@@ -2464,12 +2464,14 @@
         hud.tower?.livery(i,t)
       }
     })
+    let dotsDirty = false, drawDots = null
     const update=hud.update
     hud.update=(frame,focus)=>{
       const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
       update.call(hud,frame,focus)
       frame.guideSpeed=hud.guideSpeed
       drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)),frame.guideSpeed)
+      if(dotsDirty && surface.dataset.mode !== '3d' && drawDots) drawDots(frame.lo,frame.hi,frame.f)
     }
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}
     hud.refresh()
@@ -2490,7 +2492,36 @@
     },{signal})
     parent.append(box)
     theaterMode(box,controls,signal)
-    let now = 0, last = 0, raf = 0
+    let now = 0, last = 0, raf = 0, lastLo = 0, lastStepText = '', lastTimeText = '', lastProgress = ''
+    const dotOpacity = [], dotTransform = [], dotHeading = []
+    drawDots = (lo,hi,f) => {
+      dotsDirty = false
+      const a = frames[lo], b = frames[hi]
+      const poses=replay.poses,poseLo=poses?.[lo],poseHi=poses?.[hi],snapRow=f>=1?poseHi:poseLo
+      const kGhost=keys.ghost,kFinish=keys.finish,kFlag=keys.flag,kLane=keys.lane
+      const pLen=path.length
+      for (let i=0;i<dots.length;i++) {
+        const dot=dots[i],snap=snapRow?.[i]
+        const ghost=snap?.[kGhost] || snap?.[kFinish]!=null ||
+          ['CHEQUERED','RETIRED','BLACK'].includes(snap?.[kFlag]) ||
+          ['IN','SERVICE','OUT'].includes(snap?.[kLane])
+        const op=ghost ? '.45' : '1'
+        if (dotOpacity[i]!==op) {dotOpacity[i]=op; dot.firstChild.setAttribute('opacity',op)}
+        const s = a[i+1]+f*(b[i+1]-a[i+1])
+        const u = ((s%length+length)%length)*pLen/length
+        const j = Math.floor(u), from = path[j], to = path[(j+1)%pLen], frac = u-j
+        const left=poseLo?.[i]?.[lateral]??0
+        const nextLeft=poseHi?.[i]?.[lateral]??left
+        const dx=to[0]-from[0],dz=to[1]-from[1]
+        if (dot.classList.contains('followed')) {
+          const rot='rotate('+(Math.atan2(dz,dx)*180/Math.PI).toFixed(1)+')'
+          if (dotHeading[i]!==rot) {dotHeading[i]=rot; dot.lastChild.setAttribute('transform',rot)}
+        }
+        const scale=(left+(nextLeft-left)*f)/(Math.hypot(dx,dz)||1)
+        const tr='translate('+(from[0]+frac*dx+dz*scale).toFixed(1)+' '+(from[1]+frac*dz-dx*scale).toFixed(1)+')'
+        if (dotTransform[i]!==tr) {dotTransform[i]=tr; dot.setAttribute('transform',tr)}
+      }
+    }
     function pause() {
       cancelAnimationFrame(raf)
       raf = 0
@@ -2511,36 +2542,32 @@
         if (r && flash.textContent!==r.label) flash.textContent=r.label
       }
       now = t
-      step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
+      const stepText = '第 '+Math.round(t/(replay.dt || .1))+' 步'
+      if (stepText !== lastStepText) {lastStepText = stepText; step.textContent = stepText}
       slider.value = t
-      slider.style.setProperty('--progress',(duration?t/duration*100:0)+'%')
-      time.textContent = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
-      let lo = 0, hi = frames.length-1
-      while (hi-lo > 1) {
-        const mid = (lo+hi)>>1
-        if (frames[mid][0] <= t) lo = mid
-        else hi = mid
+      const prog = (duration?t/duration*100:0).toFixed(2)+'%'
+      if (prog !== lastProgress) {lastProgress = prog; slider.style.setProperty('--progress',prog)}
+      const timeText = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
+      if (timeText !== lastTimeText) {lastTimeText = timeText; time.textContent = timeText}
+      // 顺序播放走 O(1) 游标，拖动跳转回退二分查找。 Sequential O(1) frame cursor with binary-search fallback.
+      let lo = lastLo
+      if (lo >= frames.length-1 || frames[lo][0] > t) {
+        lo = 0
+        let hi = frames.length-1
+        while (hi-lo > 1) {
+          const mid = (lo+hi)>>1
+          if (frames[mid][0] <= t) lo = mid
+          else hi = mid
+        }
+      } else {
+        while (lo+1 < frames.length-1 && frames[lo+1][0] <= t) lo++
       }
+      lastLo = lo
+      const hi = lo+1
       const a = frames[lo], b = frames[hi], f = (t-a[0])/(b[0]-a[0])
       view.paint(lo,hi,f,raf?rate:0)
-      // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
-      dots.forEach((dot,i) => {
-        const snap=replay.poses?.[f>=1?hi:lo]?.[i]
-        const ghost=snap?.[keys.ghost] || snap?.[keys.finish]!=null ||
-          ['CHEQUERED','RETIRED','BLACK'].includes(snap?.[keys.flag]) ||
-          ['IN','SERVICE','OUT'].includes(snap?.[keys.lane])
-        dot.firstChild.setAttribute('opacity',ghost ? .45 : 1)
-        const s = a[i+1]+f*(b[i+1]-a[i+1])
-        const u = ((s%length+length)%length)*path.length/length
-        const j = Math.floor(u), from = path[j], to = path[(j+1)%path.length]
-        const at = k => from[k]+(u-j)*(to[k]-from[k])
-        const left=replay.poses?.[lo]?.[i]?.[lateral]??0
-        const nextLeft=replay.poses?.[hi]?.[i]?.[lateral]??left
-        const dx=to[0]-from[0],dz=to[1]-from[1]
-        if(dot.classList.contains('followed'))dot.lastChild.setAttribute('transform','rotate('+Math.atan2(dz,dx)*180/Math.PI+')')
-        const scale=(left+(nextLeft-left)*f)/(Math.hypot(dx,dz)||1)
-        dot.setAttribute('transform','translate('+(at(0)+dz*scale)+' '+(at(1)-dx*scale)+')')
-      })
+      if (surface.dataset.mode === '3d') {dotsDirty = true; return}
+      drawDots(lo,hi,f)
     }
     slider.oninput = () => {pause();seek(Number(slider.value))}
     signal.addEventListener('abort',pause,{once:true})
