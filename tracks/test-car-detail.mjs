@@ -5,7 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {pitGhost,rig,place,releaseCar} from './motion.js'
-import {unwrap} from '../paint.js'
+import {alignRaceWrap} from '../paint.js'
 
 // 几何回归不依赖浏览器图片解码。 Skip image decoding for headless geometry checks.
 globalThis.self=globalThis
@@ -18,11 +18,75 @@ function count(car){
   car.traverseVisible(o=>{if(o.isMesh)n+=o.geometry.index.count/3})
   return n
 }
+
+function checkWrap(mesh){
+  const art=mesh.clone()
+  art.geometry=mesh.geometry.clone()
+  alignRaceWrap(art,false)
+  alignRaceWrap(mesh,true)
+  const {position:p,uv}=mesh.geometry.attributes
+  const artwork=art.geometry.attributes.uv
+  const seen=new Set()
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    if(Math.abs(x)<.22||Math.abs(x)>.55||y<.37||y>.51)continue
+    const number=z> -1.03&&z<-.81,label=z>.75&&z<.88
+    if(!number&&!label)continue
+    const u=uv.getX(i)*3072
+    const left=number?1060:245
+    assert.ok(Math.abs(u-(x>0?left:3072-left))<65)
+    assert.ok(Math.abs(artwork.getX(i)*3072-(number?2130:475))<175)
+    seen.add((number?'number':'name')+Math.sign(x))
+  }
+  assert.equal(seen.size,4)
+  // A triangle must not interpolate across the base swatch into a printed island.
+  for(const g of [mesh.geometry,art.geometry]){
+    const {uv}=g.attributes,idx=g.index.array
+    // The nose number is rotated on the atlas. Check both axes from the front.
+    const quadrants=new Set()
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),z=p.getZ(i)-2.08
+      if(p.getY(i)<.45||Math.abs(x)<.01||Math.abs(x)>.065||Math.abs(z)<.025||Math.abs(z)>.125)continue
+      assert.ok((uv.getX(i)*3072-562)*z>0&&(uv.getY(i)*2048-1650)*x<0)
+      quadrants.add(Math.sign(x)+2*Math.sign(z))
+    }
+    assert.equal(quadrants.size,4)
+    for(let i=0;i<idx.length;i+=3)for(let j=0;j<3;j++){
+      const a=idx[i+j],b=idx[i+(j+1)%3]
+      assert.ok(Math.abs(uv.getX(a)-uv.getX(b))<.12&&Math.abs(uv.getY(a)-uv.getY(b))<.12)
+    }
+  }
+  art.geometry.dispose()
+}
+
+function checkLamps(car){
+  const mesh=car.getObjectByName('BODY_6')
+  assert.ok(mesh.visible)
+  assert.equal(car.getObjectByName('RearLights'),undefined)
+  const {position:p,rainLight:glow}=mesh.geometry.attributes
+  const bulbs=[0,0,0]
+  for(const i of new Set(mesh.geometry.index.array)){
+    if(!glow.getX(i))continue
+    const x=p.getX(i),y=p.getY(i)
+    assert.ok(p.getZ(i)<-2.64)
+    if(Math.abs(x)<.1){
+      assert.ok(Math.hypot(x/.026,(y-.311)/.052)>1)
+      bulbs[1]++
+    }else{
+      assert.ok(Math.abs(Math.abs(x)-.567)<.01&&y>.71&&y<.9)
+      if(glow.getY(i)>.04)bulbs[x<0?0:2]++
+    }
+  }
+  assert.ok(bulbs[1]>24)
+  assert.equal(bulbs[0],13)
+  assert.equal(bulbs[2],13)
+}
+
 for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   const bytes=await readFile('assets/'+file)
   const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
   scene.updateMatrixWorld(true)
-  if(file==='chassis-low.glb')scene.traverse(o=>{if(o.material?.name==='AIF1_Wrap')unwrap(o)})
+  if(file==='chassis-low.glb')checkWrap(scene.getObjectByName('BODY_1'))
   const cars=Array.from({length:22},(_,i)=>{
     const car=scene.clone()
     bindDetail(car)
@@ -37,26 +101,45 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   updateDetail(cars,cam)
   const counts=cars.slice(0,3).map(count)
   assert.equal(full,counts[0])
-  assert.ok(full>500000&&counts[1]<full*.65&&counts[2]<counts[1])
+  assert.ok(full>500000&&counts[1]<full*.42&&counts[2]<full*.1)
+  const shell=cars.map(c=>c.getObjectByName('BODY_1').geometry)
+  for(const g of shell.slice(1,3)){
+    assert.equal(g.attributes.normal,shell[0].attributes.normal)
+    assert.equal(g.attributes.uv,shell[0].attributes.uv)
+    assert.notEqual(g.index,shell[0].index)
+  }
   assert.equal(cars[2].getObjectByName('BODY_1').geometry,cars[3].getObjectByName('BODY_1').geometry)
   console.log(file,counts,'22 cars',cars.reduce((n,c)=>n+count(c),0))
   const car=cars[0]
+  const optics=car.getObjectByName('BODY_6'),original=optics.material
   bindRearLights(car)
+  assert.equal(count(car),full)
+  assert.notEqual(optics.material,original)
+  assert.equal(cars[1].getObjectByName('BODY_6').material,original)
+  const shader={...T.ShaderLib.standard,uniforms:{}}
+  optics.material.onBeforeCompile(shader)
+  assert.match(shader.fragmentShader,/totalEmissiveRadiance\+=vRainLight/)
+  assert.equal(shader.uniforms.rainPower,car.rearLights.power)
   for(const [time,on] of [[0,true],[1.999,true],[2,false],[3.999,false],[4,true],[6,false],[1,true]]){
     updateRearLights([car],time,true,true)
     assert.equal(car.rearLights.visible,on)
+    assert.equal(shader.uniforms.rainPower.value>0,on)
+    assert.equal(count(car),full)
   }
+  const rain=shader.uniforms.rainPower.value
   updateRearLights([car],3,false,true)
-  assert.ok(car.rearLights.visible)
+  assert.ok(car.rearLights.visible&&car.rearLights.power.value>0&&car.rearLights.power.value<rain)
   updateRearLights([car],0,false,false)
   assert.ok(!car.rearLights.visible)
   pitGhost(car,null,null,true)
   for(const z of [40,10,0]){
     cam.position.z=z
     updateDetail(cars,cam)
+    checkLamps(car)
     for(const {mesh,depth} of car.ghost.parts)if(depth)assert.equal(depth.geometry,mesh.geometry)
   }
   pitGhost(car,null,null,false)
   assert.equal(count(car),full)
   releaseCar(car)
+  assert.equal(optics.material,original)
 }

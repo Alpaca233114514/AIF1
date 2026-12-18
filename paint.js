@@ -125,6 +125,76 @@ function paintWings(t,ctx,fill,stripe,text){
   fill(t.dark,0,80,1830,92)
 }
 
+// The race chassis already separates the nose, wings and side panels.
+// Stock numbered atlases pack two side elevations into the artwork strip.
+export function alignRaceWrap(mesh,numbered){
+  if(mesh.name!=='BODY_1')return
+  const {index,attributes:{position:p,uv}}=mesh.geometry
+  const {smoothstep,clamp,lerp}=T.MathUtils
+
+  // Some unprinted returns share the same paint swatch as unrelated parts.
+  // Follow the existing UV islands all the way to the lip, including seams
+  // where a triangle has two printed vertices and one swatch vertex.
+  const root=Uint32Array.from({length:p.count},(_,i)=>i)
+  function find(i){
+    while(i!==root[i])i=root[i]=root[root[i]]
+    return i
+  }
+  for(let i=0;i<index.count;i+=3){
+    const a=find(index.getX(i))
+    root[find(index.getX(i+1))]=a
+    root[find(index.getX(i+2))]=a
+  }
+  const zones=new Map(),sides=new Map()
+  for(let i=0;i<p.count;i++){
+    const k=find(i),x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const u=uv.getX(i)*3072,v=uv.getY(i)*2048
+    if(Math.abs(x)>.001)sides.set(k,Math.sign(x))
+    if(v>260&&v<1260)zones.set(k,!numbered&&u>1419?'art':'side')
+    else if(v>1280&&u<1880)zones.set(k,'nose')
+    else if(v>1280&&v<1900&&u>2540)zones.set(k,'front')
+    else if(z<-.40&&z>-1.60&&Math.abs(x)<.20&&y>.755)zones.set(k,'spine')
+    else if(Math.abs(x)<.70&&z>.32&&z<.95&&y<.54)zones.set(k,'side')
+  }
+  for(let i=0;i<p.count;i++){
+    const k=find(i),zone=zones.get(k)
+    if(!zone)continue
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.abs(x)
+    const sign=sides.get(k)
+    if(zone==='art'){
+      // The two copies of a centreline vertex belong to opposite side panels.
+      if(sign>0&&x===0)uv.setX(i,4260/3072-uv.getX(i))
+    }else if(zone==='spine'){
+      const roof=Math.max(.748,.632+.37*smoothstep(z,-1.85,-.57))
+      const drop=smoothstep(roof-y,.005,.084)
+      const offset=lerp(Math.min(118,a*560+118*drop),118,smoothstep(z,-.48,-.37))
+      uv.setXY(i,clamp((-z-.18)*1070,290,1780)/3072,(125+sign*offset)/2048)
+    }else if(zone==='front'){
+      const band=clamp(1510+(.184-y)*1500,1305,2010)
+      uv.setXY(i,clamp(2800+sign*(2.226-z)*910,2550,3050)/3072,
+        lerp(1285,band,smoothstep(a,.792,.86))/2048)
+    }else if(zone==='nose'){
+      const width=.136+.043*(1-smoothstep(z,1,1.5))-.023*smoothstep(z,2.2,2.7)
+      // Read the number from in front of the car. The stripe rounds off
+      // before the cockpit without sampling the opposite edge of the atlas.
+      const dz=z-2.08,column=562+195*dz+488*(smoothstep(dz,-.5,.5)-.5)
+      const cap=330*(1-smoothstep(z,.78,1.08)+smoothstep(z,2.53,2.74))
+      const offset=Math.min(338,Math.hypot(805*a+245*(a/width)**6,cap))
+      uv.setXY(i,column/3072,(1650-sign*offset)/2048)
+    }else{
+      // Keep lettering clear of the intake. The blank row above the artwork
+      // lets the belt line finish inside the shoulder instead of at a mesh edge.
+      const half=clamp(1200-1000*z+95*smoothstep(z,.32,.58),10,3062)/2
+      const column=numbered?(sign>0?half:3072-half):clamp(475+sign*(.844-z)*1050,10,1405)
+      const top=smoothstep(y,.53,.66-.085*smoothstep(z,1.08,1.73))
+      const span=(numbered?1:smoothstep(z,.35,.56))*(1-smoothstep(z,1.14,1.73))
+      const row=lerp(276,lerp(1200,1170-y*1000,smoothstep(y,.16,.26)),(1-top)*span)
+      uv.setXY(i,column/3072,row/2048)
+    }
+  }
+  uv.needsUpdate=true
+}
+
 // Custom layouts can reuse seam splitting and the decoded geometry.
 export function unwrap(mesh,layout) {
   const {width=3072,height=2048}=layout??{}

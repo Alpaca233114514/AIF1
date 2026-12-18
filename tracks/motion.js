@@ -63,11 +63,7 @@ export function prepareGhostCars(web,scene,cam,cars){
 }
 
 export function releaseCar(car){
-  if(car.rearLights){
-    car.rearLights.removeFromParent()
-    car.rearLights.geometry.dispose()
-    car.rearLights.material.dispose()
-  }
+  car.rearLights?.dispose()
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }

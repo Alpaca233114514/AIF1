@@ -8,6 +8,7 @@ import re
 
 ROOT = Path(__file__).resolve().parent
 THREE = ROOT.parent / "node_modules" / "three"
+MESHOPT = THREE.parent / "meshoptimizer"
 EXAMPLES = THREE / "examples/jsm"
 HD = ROOT.parent / "circuit-hd"
 MODULES = {
@@ -16,6 +17,7 @@ MODULES = {
     "BufferGeometryUtils.js": EXAMPLES / "utils/BufferGeometryUtils.js",
     "loader.js": EXAMPLES / "loaders/GLTFLoader.js",
     "meshopt.js": EXAMPLES / "libs/meshopt_decoder.module.js",
+    "meshoptimizer.js": MESHOPT / "meshopt_simplifier.module.js",
     "orbit.js": EXAMPLES / "controls/OrbitControls.js",
     "room.js": EXAMPLES / "environments/RoomEnvironment.js",
     "guardrails.mjs": ROOT / "guardrails.mjs",
@@ -55,7 +57,7 @@ def artwork(folder):
 
 
 def sources():
-    aliases = {n[:-3]: "./" + n for n in ("three.js", "loader.js", "meshopt.js", "orbit.js", "room.js")}
+    aliases = {n[:-3]: "./" + n for n in ("three.js", "loader.js", "meshopt.js", "meshoptimizer.js", "orbit.js", "room.js")}
     aliases["../utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
     aliases["three/addons/utils/BufferGeometryUtils.js"] = "./BufferGeometryUtils.js"
     aliases["../tracks/guardrails.mjs"] = "./guardrails.mjs"
@@ -79,8 +81,7 @@ def credits():
     mit = (THREE / "LICENSE").read_text("utf8")
     return "\n\n".join([
         "Three.js https://github.com/mrdoob/three.js\n" + mit,
-        "Meshoptimizer https://github.com/zeux/meshoptimizer\n"
-        "Copyright (c) 2016-2024 Arseny Kapoulkine\n\n" + mit[mit.index("Permission is hereby granted"):],
+        "Meshoptimizer https://github.com/zeux/meshoptimizer\n" + (MESHOPT / "LICENSE.md").read_text("utf8"),
         "F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel "
         "by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ "
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "

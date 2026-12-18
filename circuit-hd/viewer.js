@@ -114,7 +114,7 @@ function lightView(s,ahead=[],car,speed){
 const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filter}:uhd?.shadow)
 const loader=new GLTFLoader(),cache=new Map()
 let showProfile
-const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,uhd,film,film?seatDriver:null)
+const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,window.stockArt,uhd,film,film?seatDriver:null)
 let circuit,track,replay,mode='model',playing=false,now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
@@ -333,7 +333,7 @@ async function choose(id,custom){
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const car=makeCar(name,i)
-    if(!custom&&replay.showcase)applyNumber(car,name,i,carColors[i],atlas)
+    if(!custom&&replay.showcase&&!Object.values(window.special).includes(name))applyNumber(car,name,i,carColors[i],atlas)
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
