@@ -10,7 +10,8 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   const farMap={value:null},farMatrix={value:new T.Matrix4()},enabled={value:false}
   const range=new T.Vector2(nearEnd,farStart)
   const scenery=new T.Scene()
-  let active,epoch=0,sections=0,step=0,capacity=2
+  let active,epoch=0,sections=0,step=0,capacity=2,lastTile=-1
+  const _center=new T.Vector3(),_axis=new T.Vector3()
 
   const lighting=T.ShaderChunk.lights_fragment_begin.replace(
     /directLight\.color \*= .*getShadow\( directionalShadowMap.*;/,
@@ -78,6 +79,7 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     active=null
     enabled.value=false
     farMap.value=null
+    lastTile=-1
   }
   function dispose(){
     clear()
@@ -106,16 +108,16 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
   function bake(index,light){
     const rows=active.t.samples
     const sample=rows[Math.floor((index+.5)*rows.length/sections)]
-    const center=new T.Vector3().fromArray(sample,1)
-    lens.position.copy(center).addScaledVector(light,800)
-    lens.lookAt(center)
+    _center.fromArray(sample,1)
+    lens.position.copy(_center).addScaledVector(light,800)
+    lens.lookAt(_center)
     lens.updateMatrixWorld()
     // 投影对齐同一像素网格，避免切换时阴影跳动。 Snap to a shared light-space grid.
     const pitch=2*radius/size
     for(const axis of [0,1]){
-      const v=new T.Vector3().setFromMatrixColumn(lens.matrixWorld,axis)
-      const d=lens.position.dot(v)
-      lens.position.addScaledVector(v,Math.round(d/pitch)*pitch-d)
+      _axis.setFromMatrixColumn(lens.matrixWorld,axis)
+      const d=lens.position.dot(_axis)
+      lens.position.addScaledVector(_axis,Math.round(d/pitch)*pitch-d)
     }
     lens.updateMatrixWorld()
     let target
@@ -141,11 +143,21 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     const index=section(s)
     if(!tiles.has(index))bake(index,light)
     const here=tiles.get(index)
-    tiles.delete(index)
-    tiles.set(index,here)
+    if(lastTile!==index){
+      tiles.delete(index)
+      tiles.set(index,here)
+      lastTile=index
+    }
     farMap.value=here.target.depthTexture
     farMatrix.value.copy(here.matrix)
-    const next=ahead?ahead.map(section).find(i=>i!==index):(index+1)%sections,token=epoch
+    let next
+    if(ahead){
+      for(let i=0;i<ahead.length;i++){
+        const candidate=section(ahead[i])
+        if(candidate!==index){next=candidate;break}
+      }
+    }else next=(index+1)%sections
+    const token=epoch
     if(next===undefined)return
     if(!tiles.has(next)&&!pending.has(next)&&window.requestIdleCallback){
       pending.add(next)

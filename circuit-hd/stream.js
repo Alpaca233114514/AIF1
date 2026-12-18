@@ -22,32 +22,57 @@ const reflectors=new Set(['Canopy','Fir','Frond','Glass','DarkGlass','Stucco','M
 const plants=new Set(['Canopy','Fir','Frond'])
 const key=(x,z)=>Math.floor(x/cell)*65536+Math.floor(z/cell)
 const tau=2*Math.PI
+const panoDepth=new Float32Array(128*32)
+function boxDistSq(box,p){
+  const dx=p.x<box.min.x?box.min.x-p.x:p.x>box.max.x?p.x-box.max.x:0
+  const dy=p.y<box.min.y?box.min.y-p.y:p.y>box.max.y?p.y-box.max.y:0
+  const dz=p.z<box.min.z?box.min.z-p.z:p.z>box.max.z?p.z-box.max.z:0
+  return dx*dx+dy*dy+dz*dz
+}
 
 // 轨旁立面简化为方位与仰角覆盖。 Rasterize local silhouettes into a small linear-light panorama.
 function panorama(center,tiles){
   const width=128,height=32,rgba=new Uint8Array(width*height*4)
-  const depth=new Float32Array(width*height).fill(Infinity)
+  const depth=panoDepth
+  depth.fill(Infinity)
   const x0=Math.floor(center.x/cell),z0=Math.floor(center.z/cell)
-  for(let x=x0-2;x<=x0+2;x++)for(let z=z0-2;z<=z0+2;z++){
-    const tile=tiles.get(x*65536+z)
-    if(!tile)continue
-    for(const p of tile.walls){
-      const dx=p.x-center.x,dz=p.z-center.z,d=Math.hypot(dx,dz)
-      if(d>92||d<.5)continue
-      const u=width*(.5+Math.atan2(dz,dx)/tau),r=width*Math.atan2(p.r,d)/tau
-      const v=y=>height*(.5+Math.atan2(y-center.y,d)/Math.PI)
-      const low=Math.max(0,Math.floor(v(p.low))),high=Math.min(height,Math.ceil(v(p.high)))
-      for(let i=Math.floor(u-r);i<Math.ceil(u+r);i++){
-        const top=p.leaf?high-(high-low)*.45*((i+.5-u)/Math.max(1,r))**2:high
-        for(let j=low;j<top;j++){
-          const k=j*width+((i+width)%width)
-          if(depth[k]<=d)continue
-          depth[k]=d
-          const f=(1-d/110)*(.74+.26*(j-low)/Math.max(1,high-low))
-          rgba[4*k]=p.color.r*255*f
-          rgba[4*k+1]=p.color.g*255*f
-          rgba[4*k+2]=p.color.b*255*f
-          rgba[4*k+3]=255*f
+  const invTau=width/tau,hHalf=height*.5,invPi=height/Math.PI,cx=center.x,cy=center.y,cz=center.z
+  for(let x=x0-2;x<=x0+2;x++){
+    const bx=x*65536
+    for(let z=z0-2;z<=z0+2;z++){
+      const tile=tiles.get(bx+z)
+      if(!tile)continue
+      const walls=tile.walls
+      for(let w=0;w<walls.length;w++){
+        const p=walls[w]
+        const dx=p.x-cx,dz=p.z-cz,dSq=dx*dx+dz*dz
+        if(dSq>8464||dSq<.25)continue
+        const d=Math.sqrt(dSq)
+        const low=Math.max(0,Math.floor(hHalf+Math.atan2(p.low-cy,d)*invPi))
+        const high=Math.min(height,Math.ceil(hHalf+Math.atan2(p.high-cy,d)*invPi))
+        if(low>=high)continue
+        const u=width*.5+Math.atan2(dz,dx)*invTau,r=Math.atan2(p.r,d)*invTau
+        const iStart=Math.floor(u-r),iEnd=Math.ceil(u+r)
+        const span=Math.max(1,high-low),invR=1/Math.max(1,r),baseF=1-d/110
+        const cr=p.color.r*255,cg=p.color.g*255,cb=p.color.b*255,isLeaf=p.leaf
+        for(let i=iStart;i<iEnd;i++){
+          let top=high
+          if(isLeaf){
+            const t=(i+.5-u)*invR
+            top=high-span*.45*t*t
+          }
+          const col=(i+width)%width
+          for(let j=low;j<top;j++){
+            const k=j*width+col
+            if(depth[k]<=d)continue
+            depth[k]=d
+            const f=baseF*(.74+.26*(j-low)/span)
+            const o=4*k
+            rgba[o]=cr*f
+            rgba[o+1]=cg*f
+            rgba[o+2]=cb*f
+            rgba[o+3]=255*f
+          }
         }
       }
     }
@@ -125,19 +150,26 @@ function boughs(model,foliage){
     meshes.push([mesh,name])
   }
   const mat=new T.Matrix4(),p=new V()
-  function update(tiles,eye,frustum){
-    for(const [mesh,name] of meshes){
+  function update(crownTiles,eye,frustum){
+    for(let m=0;m<meshes.length;m++){
+      const [mesh,name]=meshes[m]
       let count=0
-      for(const tile of tiles.values()){
-        if(!tile.crowns||tile.box.distanceToPoint(eye)>58||!frustum.intersectsBox(tile.box))continue
-        for(const crown of tile.crowns){
+      const cap=mesh.instanceMatrix.count,isFir=name==='Fir'
+      for(let t=0;t<crownTiles.length;t++){
+        const tile=crownTiles[t]
+        if(boxDistSq(tile.box,eye)>3364||!frustum.intersectsBox(tile.box))continue
+        const crowns=tile.crowns
+        for(let c=0;c<crowns.length;c++){
+          const crown=crowns[c]
           if(crown.name!==name)continue
           p.set(crown.x,(crown.low+crown.high)*.5,crown.z)
-          const fade=1-T.MathUtils.smoothstep(p.distanceTo(eye),29,54)
+          const dSq=p.distanceToSquared(eye)
+          if(dSq>=2916)continue
+          const fade=1-T.MathUtils.smoothstep(Math.sqrt(dSq),29,54)
           if(fade<=0)continue
-          for(let k=0;k<3&&count<mesh.instanceMatrix.count;k++){
-            const a=crown.x+2.4*k,size=crown.r*(name==='Fir'?.78:.64)*fade
-            const r=crown.r*(name==='Fir'?.44:.76)
+          for(let k=0;k<3&&count<cap;k++){
+            const a=crown.x+2.4*k,size=crown.r*(isFir?.78:.64)*fade
+            const r=crown.r*(isFir?.44:.76)
             mat.makeRotationY(a).scale(p.set(size,size*1.22,1))
             mat.setPosition(crown.x+Math.cos(a)*r,crown.low+(crown.high-crown.low)*(.28+.18*k),crown.z-Math.sin(a)*r)
             mesh.setMatrixAt(count++,mat)
@@ -202,19 +234,24 @@ function streetWindows(model,track,atlas){
   const panes=instances('WindowPane',.21,.42,384)
   const position=new V(),scale=new V(),matrix=new T.Matrix4(),color=new T.Color()
   const tones=[0x1a2c38,0x203648,0x344b58,0x152737,0x273746]
-  let last=''
+  let lastVisible=null
+  const visible=[]
   function update(eye,frustum){
-    const visible=[]
+    visible.length=0
     for(let i=0;i<rows.length;i++){
       const {center,out,bounds}=rows[i]
-      if(center.distanceToSquared(eye)>110**2||!frustum.intersectsSphere(bounds))continue
+      if(center.distanceToSquared(eye)>12100||!frustum.intersectsSphere(bounds))continue
       if(position.subVectors(eye,center).dot(out)>0)visible.push(i)
     }
-    const signature=visible.join(',')
-    if(signature===last)return
-    last=signature
+    if(lastVisible&&lastVisible.length===visible.length){
+      let same=true
+      for(let i=0;i<visible.length;i++)if(visible[i]!==lastVisible[i]){same=false;break}
+      if(same)return
+    }
+    lastVisible=visible.slice()
     frames.count=panes.count=0
-    for(const i of visible){
+    for(let v=0;v<visible.length;v++){
+      const i=visible[v]
       const {center,across,out}=rows[i]
       if(panes.count+6>panes.instanceMatrix.count)break
       for(let j=0;j<6;j++){
@@ -239,7 +276,11 @@ function streetWindows(model,track,atlas){
     for(const mesh of [frames,panes]){
       mesh.visible=mesh.count>0
       if(mesh.visible){
+        mesh.instanceMatrix.clearUpdateRanges()
+        mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
         mesh.instanceMatrix.needsUpdate=true
+        mesh.instanceColor.clearUpdateRanges()
+        mesh.instanceColor.addUpdateRange(0,mesh.count*3)
         mesh.instanceColor.needsUpdate=true
       }
     }
@@ -248,20 +289,24 @@ function streetWindows(model,track,atlas){
 }
 
 export function corridor(model,track,light,renderer,atlas){
-  const tiles=new Map(),draws=[],batches=[],probes=new Map()
+  const tiles=new Map(),draws=[],batches=[],probes=new Map(),crownTiles=[]
   const foliage=new Map()
   const frustum=new T.Frustum(),matrix=new T.Matrix4(),point=new V()
   const sectors=Math.ceil(track.length/28)
   const sector=s=>((s%track.length+track.length)%track.length)*sectors/track.length
+  let lastProbePair=-1
   function center(i){
     const row=track.samples[Math.round((i%sectors)*track.samples.length/sectors)%track.samples.length]
     return new V(row[1],row[2]+1.05,row[3])
   }
-  function probe(i){
+  function probe(i,touchLRU=true){
     i%=sectors
     let p=probes.get(i)
-    if(p)probes.delete(i)
-    else p=panorama(center(i),tiles)
+    if(p){
+      if(touchLRU){probes.delete(i);probes.set(i,p)}
+      return p
+    }
+    p=panorama(center(i),tiles)
     probes.set(i,p)
     if(probes.size>8){
       const first=probes.keys().next().value
@@ -306,7 +351,7 @@ export function corridor(model,track,light,renderer,atlas){
           tile.walls.push(wall)
           if((name==='Fir'||name==='Canopy')&&i%(name==='Fir'?12:8)===0){
             foliage.set(name,m)
-            tile.crowns??=[]
+            if(!tile.crowns){tile.crowns=[];crownTiles.push(tile)}
             tile.crowns.push(wall)
             tile.box.expandByPoint(point.set(x-r,low,z-r))
             tile.box.expandByPoint(point.set(x+r,high,z+r))
@@ -358,23 +403,32 @@ export function corridor(model,track,light,renderer,atlas){
     sun.target.updateMatrixWorld()
     sun.shadow.updateMatrices(sun)
     const shadow=sun.shadow.getFrustum(),eye=camera.position
-    for(const {o,box} of draws)o.visible=frustum.intersectsBox(box)||(o.castShadow&&shadow.intersectsBox(box))
-    branches.update(tiles,eye,frustum)
+    for(let i=0;i<draws.length;i++){
+      const {o,box}=draws[i]
+      o.visible=frustum.intersectsBox(box)||(o.castShadow&&shadow.intersectsBox(box))
+    }
+    branches.update(crownTiles,eye,frustum)
     windows?.update(eye,frustum)
     const zoom=Math.max(1,50/camera.fov)
-    for(const {o,g,index,parts,limit} of batches){
+    for(let bIdx=0;bIdx<batches.length;bIdx++){
+      const {o,g,index,parts,limit}=batches[bIdx]
+      const baseLimit=limit*zoom,hystLimit=baseLimit+10
+      const baseSq=baseLimit*baseLimit,hystSq=hystLimit*hystLimit
       let changed=false
-      for(const part of parts){
-        const b=part.tile.box
-        const active=b.distanceToPoint(eye)<limit*zoom+(part.active?10:0)&&frustum.intersectsBox(b)
+      for(let pIdx=0;pIdx<parts.length;pIdx++){
+        const part=parts[pIdx],b=part.tile.box
+        const active=boxDistSq(b,eye)<(part.active?hystSq:baseSq)&&frustum.intersectsBox(b)
         if(active!==part.active){changed=true;part.active=active}
       }
       if(!changed){o.visible=g.drawRange.count>0;continue}
       let count=0
-      for(const part of parts)if(part.active){
-        prepare(part)
-        index.array.set(part.indices,count)
-        count+=part.indices.length
+      for(let pIdx=0;pIdx<parts.length;pIdx++){
+        const part=parts[pIdx]
+        if(part.active){
+          prepare(part)
+          index.array.set(part.indices,count)
+          count+=part.indices.length
+        }
       }
       g.setDrawRange(0,count)
       o.visible=count>0
@@ -384,12 +438,15 @@ export function corridor(model,track,light,renderer,atlas){
         index.needsUpdate=true
       }
     }
-    queue=[]
-    if(!Number.isFinite(s)){light.clear();return}
-    const u=sector(s),i=Math.floor(u)
-    light.bind(probe(i),probe(i+1),u-i)
-    for(const distance of ahead){
-      const j=Math.floor(sector(distance))
+    queue.length=0
+    if(!Number.isFinite(s)){lastProbePair=-1;light.clear();return}
+    const u=sector(s),i=Math.floor(u),jNext=(i+1)%sectors
+    const pairKey=i*65536+jNext
+    const touch=pairKey!==lastProbePair
+    lastProbePair=pairKey
+    light.bind(probe(i,touch),probe(jNext,touch),u-i)
+    for(let aIdx=0;aIdx<ahead.length;aIdx++){
+      const j=Math.floor(sector(ahead[aIdx]))
       for(const slot of [j,(j+1)%sectors]){
         if(!probes.has(slot)&&!queue.includes(slot))queue.push(slot)
       }

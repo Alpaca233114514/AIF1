@@ -10,7 +10,7 @@ import {detail,skyDome} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
-import {pose,chaseView} from './camera.js'
+import {pose,poseInto,chaseViewInto} from './camera.js'
 import {motion,rig,place,pitGhost,releaseCar,showGuide} from './motion.js'
 import {paintAtlas,unwrap} from './paint.js'
 
@@ -152,12 +152,16 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     web.shadowMap.type=T.PCFShadowMap
     scene.background=new T.Color('#b4d5ee')
     scene.fog=new T.FogExp2('#c2d7e6',.0029)
-    const pmrem=new T.PMREMGenerator(web),room=new RoomEnvironment()
-    envMap=pmrem.fromScene(room,.03)
-    scene.environment=envMap.texture
-    scene.environmentIntensity=.55
-    room.dispose()
-    pmrem.dispose()
+    // 延迟生成 RoomEnvironment，直接进入 FUHD 时跳过无效烘焙。 Skip PMREM bake when opening directly in FUHD.
+    function ensureEnv(){
+      if(envMap)return
+      const pmrem=new T.PMREMGenerator(web),room=new RoomEnvironment()
+      envMap=pmrem.fromScene(room,.03)
+      scene.environment=envMap.texture
+      scene.environmentIntensity=.55
+      room.dispose()
+      pmrem.dispose()
+    }
     sun=new T.DirectionalLight(0xfff5dc,2.15)
     sun.castShadow=true
     scene.add(sun,sun.target,new T.HemisphereLight(0xf6faff,0x9890a2,.66))
@@ -206,7 +210,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           film.illuminate(track.id)
           stream=film.scenery(next,atlas,track)
           for(const car of cars)film.paint(car,atlas)
-        }
+        }else ensureEnv()
+      }else if(!high){
+        ensureEnv()
       }
       circuit={...circuit,model:next}
       atlas.reset(circuit)
@@ -245,19 +251,48 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     orbit.enabled=false
     let frame,focus=0,mode='chase',visible=false
     const direction=sky.material.uniforms.light.value
-    const center=new T.Vector3()
-    // 里程和姿态共用父播放器的两个采样帧。 Share the parent player's interpolation interval.
-    function stateAt(index,i,v) {
+    const center=new T.Vector3(),eyeOut=new T.Vector3(),lookOut=new T.Vector3()
+    const focusPoint={p:new T.Vector3(),left:new T.Vector3(),forward:new T.Vector3(),curve:0}
+    const carPoint={p:new T.Vector3(),left:new T.Vector3(),forward:new T.Vector3(),curve:0}
+    const poseKeys=replay.poseKeys||[]
+    const pitPhaseKey=poseKeys.indexOf('pit_phase')
+    const keyCount=poseKeys.length
+    const posePoses=replay.poses
+    const nCars=cars.length
+    // 按车缓存解包后的 lo/hi 姿态对象，避免每帧重复分配。 Cache unpacked lo/hi car states across interpolated frames.
+    const cacheLo=Array.from({length:nCars},()=>({idx:-1,s:0,v:0,left:0,ghost:false}))
+    const cacheHi=Array.from({length:nCars},()=>({idx:-1,s:0,v:0,left:0,ghost:false}))
+    function fillState(slot,index,i,v){
       const row=replay.frames[index]
-      const data=replay.poses?.[index]?.[i]
-      const state={s:row[i+1],v,left:0}
-      if(data)for(const [j,key] of replay.poseKeys.entries())if(data[j]!=null)state[key]=data[j]
-      // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
-      state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
-      return state
+      if(slot.idx!==index){
+        slot.idx=index
+        // 仅在帧索引变化时重置可选字段。 Clear previous optional fields only on index change.
+        slot.left=0;slot.ghost=false
+        for(let j=0;j<keyCount;j++)slot[poseKeys[j]]=undefined
+        const data=posePoses?.[index]?.[i]
+        if(data){
+          for(let j=0;j<keyCount;j++){
+            const val=data[j]
+            if(val!=null)slot[poseKeys[j]]=val
+          }
+        }
+        if(slot.left===undefined)slot.left=0
+        const flag=slot.flag
+        // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
+        slot.ghost=!!(slot.ghost||slot.finish!=null||flag==='CHEQUERED'||flag==='RETIRED'||flag==='BLACK')
+      }
+      slot.s=row[i+1]
+      slot.v=v
+      return slot
     }
+    function pitPhaseAt(index,seat){
+      return pitPhaseKey>=0?posePoses?.[index]?.[seat]?.[pitPhaseKey]:undefined
+    }
+    // 缓存容器尺寸，避免每帧写入 DOM 后读 clientWidth 触发同步重排。 Avoid forced reflow every rAF.
+    let hostW=0,hostH=0
     function resize() {
-      const w=host.clientWidth,h=host.clientHeight
+      if(!hostW||!hostH){hostW=host.clientWidth;hostH=host.clientHeight}
+      const w=hostW,h=hostH
       if(!w||!h)return false
       const near=film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
@@ -277,18 +312,21 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const {lo,hi,f}=frame
       const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
       let target,state
-      for(const [i,car] of cars.entries()) {
+      for(let i=0;i<nCars;i++) {
+        const car=cars[i]
         const v=(b[i+1]-a[i+1])/seconds
-        const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
+        const start=fillState(cacheLo[i],lo,i,v),end=fillState(cacheHi[i],hi,i,v)
         const snap=f>=1?end:start
         const s=motion(start,end,seconds,f)
-        const point=pose(track,s.s,s.left)
-        car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
+        const isFocus=i===focus
+        const point=poseInto(track,s.s,s.left,isFocus?focusPoint:carPoint)
+        const flag=snap.flag
+        car.visible=isFocus||snap.ghost||(!(flag==='BLACK'||flag==='RETIRED')&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
-        if(i===focus){target=point;state=s}
+        if(isFocus){target=point;state=s}
       }
-      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
+      const [eye,look]=chaseViewInto(pose,track,target,state.s,mode==='orbit'?pivot.position:null,eyeOut,lookOut)
       if(mode==='air') {
         eye.copy(target.p).addScaledVector(target.forward,-40).addScaledVector(target.left,23)
         eye.y+=48
@@ -318,16 +356,21 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     }
     orbit.addEventListener('change',draw)
     canvas.ondblclick=()=>{if(mode==='orbit'){pivot.position.set(0,3,-10);orbit.update()}}
-    observer=new ResizeObserver(()=>{if(!disposed)draw()})
+    observer=new ResizeObserver(entries=>{
+      if(disposed)return
+      const rect=entries[0]?.contentRect
+      if(rect){hostW=Math.round(rect.width);hostH=Math.round(rect.height)}
+      draw()
+    })
     observer.observe(host)
     host.append(canvas)
+    hostW=host.clientWidth;hostH=host.clientHeight
     return {
       due(t){return !film||budget.due(t)},
       resetClock(){budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
-        const snap=stateAt(next.f>=1?next.hi:next.lo,seat,0)
-        showGuide(circuit,pose,guide,line,replay.pitLane,snap.pit_phase)
+        showGuide(circuit,pose,guide,line,replay.pitLane,pitPhaseAt(next.f>=1?next.hi:next.lo,seat))
         frame=next
         focus=seat
         mode=camera

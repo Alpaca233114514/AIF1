@@ -168,8 +168,8 @@ function aggregate(){
   const get=(x,y)=>heights[(x&(n-1))+n*(y&(n-1))]
   // 多尺度磨损共用颗粒图的透明通道。 Store seamless wear in the unused grain alpha.
   function field(x,y,period){
-    const u=x%period/period,v=y%period/period
-    const a=x-x%period,b=y-y%period
+    const mask=period-1,u=(x&mask)/period,v=(y&mask)/period
+    const a=x&~mask,b=y&~mask
     const fx=u*u*(3-2*u),fy=v*v*(3-2*v)
     return (1-fy)*((1-fx)*get(a,b)+fx*get(a+period,b))+
       fy*((1-fx)*get(a,b+period)+fx*get(a+period,b+period))

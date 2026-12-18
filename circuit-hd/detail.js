@@ -74,11 +74,26 @@ export function detail(T,web,scene,sun,sky){
     model.updateMatrixWorld(true)
     model.traverse(o=>o.matrixWorldAutoUpdate=false)
   }
+  const wasChase=new WeakMap()
   function visibility(model,camera,chase){
     // 屏幕上不足一像素的远处分件由连续主护栏代替。 Keep the continuous rail past subpixel fittings.
-    const scale=web.domElement.height/900
-    for(const [mesh,box,distance] of smallParts.get(model)){
-      mesh.visible=!chase||!box||box.distanceToPoint(camera.position)<distance*scale
+    const list=smallParts.get(model)
+    if(!chase){
+      if(wasChase.get(model)===false)return
+      wasChase.set(model,false)
+      for(let i=0;i<list.length;i++)list[i][0].visible=true
+      return
+    }
+    wasChase.set(model,true)
+    const scale=web.domElement.height/900,pos=camera.position
+    for(let i=0;i<list.length;i++){
+      const [mesh,box,distance]=list[i]
+      if(!box){mesh.visible=true;continue}
+      const dx=pos.x<box.min.x?box.min.x-pos.x:pos.x>box.max.x?pos.x-box.max.x:0
+      const dy=pos.y<box.min.y?box.min.y-pos.y:pos.y>box.max.y?pos.y-box.max.y:0
+      const dz=pos.z<box.min.z?box.min.z-pos.z:pos.z>box.max.z?pos.z-box.max.z:0
+      const limit=distance*scale
+      mesh.visible=dx*dx+dy*dy+dz*dz<limit*limit
     }
   }
   function samples(m){

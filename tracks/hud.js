@@ -35,11 +35,15 @@ if(typeof document!=='undefined'){
   }
 }
 
+let dialDom=null,lastSpeed=NaN
 export function speedometer(speed){
+  if(speed===lastSpeed)return
+  lastSpeed=speed
+  if(!dialDom)dialDom={speed:$('#speed'),fill:$('#dial .fill'),needle:$('#needle')}
   const value=Math.min(400,Math.max(0,speed))
-  $('#speed').textContent=speed
-  $('#dial .fill').style.strokeDasharray=value+' 400'
-  $('#needle').setAttribute('transform','rotate('+(start+90+sweep*value/400)+' 120 120)')
+  dialDom.speed.textContent=speed
+  dialDom.fill.style.strokeDasharray=value+' 400'
+  dialDom.needle.setAttribute('transform','rotate('+(start+90+sweep*value/400)+' 120 120)')
 }
 
 export function clock(seconds){
@@ -101,25 +105,32 @@ export function liveResults(replay,score){
   return '完赛顺序　'+rows.join('　')
 }
 
+let boardDom=null
 export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
-  const board=$('#board'),leader=cars[ranking[0]]
-  $('#position').textContent=pad(rank(focus))
-  $('#field').textContent='/ '+pad(cars.length)
+  if(!boardDom)boardDom={board:$('#board'),position:$('#position'),field:$('#field'),rows:[]}
+  const {board,position,field,rows}=boardDom,leader=cars[ranking[0]]
+  write(position,pad(rank(focus)))
+  write(field,'/ '+pad(cars.length))
   if(board.childElementCount!==cars.length){
+    rows.length=0
     board.replaceChildren(...cars.map(()=>{
       const row=document.createElement('div')
       row.innerHTML='<b></b><span></span><i></i><small></small><em></em>'
+      rows.push({row,cells:row.children,selected:null,color:null,tyreColor:null})
       return row
     }))
   }
-  ranking.forEach((i,j)=>{
-    const c=cars[i],row=board.children[j],cells=row.children
-    row.classList.toggle('selected',focus===i)
-    row.style.setProperty('--car-color',carColors[i])
+  for(let j=0;j<ranking.length;j++){
+    const i=ranking[j],c=cars[i],entry=rows[j],cells=entry.cells
+    const isSel=focus===i
+    if(entry.selected!==isSel){entry.selected=isSel;entry.row.classList.toggle('selected',isSel)}
+    const color=carColors[i]
+    if(entry.color!==color){entry.color=color;entry.row.style.setProperty('--car-color',color)}
     write(cells[0],rank(i))
     write(cells[1],names[i].slice(0,14))
     write(cells[2],gp?c.compound[0]:'')
-    cells[2].style.color=compoundColor[c.compound]||''
+    const tColor=compoundColor[c.compound]||''
+    if(entry.tyreColor!==tColor){entry.tyreColor=tColor;cells[2].style.color=tColor}
     write(cells[3],gp?c.age+'圈 · P'+c.stops:'')
     let state
     if(c.flag==='BLACK')state='DSQ'
@@ -130,12 +141,13 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
       state=lost>0?'+'+lost+' LAP':i===ranking[0]?raceTime(c)?.toFixed(2):'+'+(raceTime(c)-raceTime(leader)).toFixed(2)
     }else if(c.finish)state=raceTime(c).toFixed(3)+'s'
     else if(atEnd)state=gp?'DNF':'DNF '+progress(c).toFixed(1)+' m'
-    else if(gp&&pitStatus(c,true)){
-      write(cells[4],pitStatus(c,true))
-      return
-    }else state=gp?'L'+c.lap:Math.floor(c.s)+' m'
+    else{
+      const pit=gp?pitStatus(c,true):''
+      if(pit){write(cells[4],pit);continue}
+      state=gp?'L'+c.lap:Math.floor(c.s)+' m'
+    }
     write(cells[4],state+penaltyLabel(c))
-  })
+  }
 }
 
 // Assign colours once per grid. The same field keeps its colours across

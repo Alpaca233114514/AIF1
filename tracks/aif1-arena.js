@@ -28,6 +28,7 @@
     const module = await import(runtime)
     return module.createViewer(options)
   }
+  const PIT_GUIDE_PHASES=new Set(['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'])
   const tracks = {shanghai:'上海', monaco:'摩纳哥', barcelona:'巴塞罗那', miami:'迈阿密',
     monza:'蒙扎', silverstone:'银石', suzuka:'铃鹿', spa:'斯帕', baku:'巴库'}
   const template = document.createElement('template')
@@ -1878,77 +1879,135 @@
     tools.append(wrap('label','rk-quality',node('span','画质'),quality))
     box.append(panel,incidents)
     const keys=Object.fromEntries((replay.poseKeys||[]).map((key,i)=>[key,i]))
+    const kV=keys.v??-1,kFlag=keys.flag??-1,kFinish=keys.finish??-1,kPen=keys.penalty_s??-1
+    const kAdj=keys.finish_adjustment_s??-1,kLap=keys.lap??-1,kRaceFlag=keys.race_flag??-1
+    const kLane=keys.lane??-1,kBlue=keys.blue_for??-1,kPending=keys.pending_penalties??-1
+    const kVscDelta=keys.vsc_delta??-1,kDeploy=keys.deployment_kw??-1,kRegen=keys.regen_kw??-1
+    const kEnergy=keys.energy_kj??-1,kOvertake=keys.overtake??-1,kStraight=keys.straight??-1
+    const kAeroF=keys.aero_front??-1,kAeroR=keys.aero_rear??-1,kCompound=keys.compound??-1
+    const kAge=keys.age??-1,kStops=keys.stops??-1,kLapStart=keys.lap_start??-1
+    const kBestLap=keys.best_lap??-1,kSteer=keys.steer??-1,kAy=keys.ay??-1,kLeft=keys.left??-1
     const tyres={SOFT:'软胎',MEDIUM:'中胎',HARD:'硬胎'}
     const labels={YELLOW:'黄旗',DOUBLE_YELLOW:'双黄旗',VSC:'虚拟安全车',VSC_ENDING:'VSC 即将结束',
       GREEN:'绿旗',BLACK:'黑旗',BLACK_WHITE:'黑白旗',RETIRED:'退赛',CHEQUERED:'冲线'}
     const causes={wall:'护栏碰撞',contact:'碰撞',slip:'侧滑',traction_recovery:'恢复抓地',pit_brake:'维修区制动',track_limits:'赛道界限'}
+    const {frames,poses,names}=replay,nCars=names.length,endTime=frames.at(-1)[0],hasScore=!!replay.score
+    const laneText={IN:'进站',SERVICE:'维修中',OUT:'出站'}
+    const order=Array.from({length:nCars},(_,j)=>j)
+    const outArr=new Uint8Array(nCars),finArr=new Float64Array(nCars)
+    const last={}
+    function writeText(key,el,val){
+      const s=String(val)
+      if(last[key]!==s){last[key]=s;el.textContent=s}
+    }
     hud.update=({lo,hi,f},i)=>{
       const at=f>=1?hi:lo
-      const {frames,poses,names}=replay
       const a=frames[lo],b=frames[hi],t=a[0]+(b[0]-a[0])*f
-      const get=(key,j=i,index=at)=>poses?.[index]?.[j]?.[keys[key]]
-      const mix=(key,fallback=0)=>{
-        const start=get(key,i,lo),end=get(key,i,hi)
-        return Number.isFinite(start)&&Number.isFinite(end)?start+f*(end-start):fallback
+      const poseAt=poses?.[at],poseLo=poses?.[lo],poseHi=poses?.[hi]
+      const row=poseAt?.[i],rowLo=poseLo?.[i],rowHi=poseHi?.[i]
+      const v0=kV>=0?rowLo?.[kV]:undefined,v1=kV>=0?rowHi?.[kV]:undefined
+      const v=Number.isFinite(v0)&&Number.isFinite(v1)?v0+f*(v1-v0):(b[i+1]-a[i+1])/(b[0]-a[0])
+      writeText('pace',pace,Math.max(0,Math.round(v*3.6)))
+      const atEnd=t>=endTime&&hasScore
+      const frameAtRow=frames[at]
+      if(!atEnd){
+        for(let j=0;j<nCars;j++){
+          const rj=poseAt?.[j]
+          const fl=kFlag>=0?rj?.[kFlag]:undefined
+          outArr[j]=fl==='BLACK'||fl==='RETIRED'?1:0
+          const fin=kFinish>=0?rj?.[kFinish]:undefined
+          finArr[j]=fin==null?Infinity:fin+((kPen>=0?rj?.[kPen]:0)||0)+((kAdj>=0?rj?.[kAdj]:0)||0)
+        }
       }
-      const v=mix('v',(b[i+1]-a[i+1])/(b[0]-a[0]))
-      pace.textContent=Math.max(0,Math.round(v*3.6))
-      const order=names.map((_,j)=>j)
-      const out=j=>Number(['BLACK','RETIRED'].includes(get('flag',j)))
-      const finish=j=>get('finish',j)==null?Infinity:get('finish',j)+(get('penalty_s',j)||0)+(get('finish_adjustment_s',j)||0)
-      order.sort((j,k)=>t>=frames.at(-1)[0]&&replay.score ? replay.score[k]-replay.score[j] :
-        out(j)-out(k)||finish(j)-finish(k)||frames[at][k+1]-frames[at][j+1])
-      const p=order.findIndex(j=>j===i || (t>=frames.at(-1)[0] && replay.score && replay.score[i]===replay.score[j]))
-      pos.textContent='P'+(p+1)
-      lap.textContent=Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈'
+      order.sort((j,k)=>atEnd?replay.score[k]-replay.score[j]:
+        outArr[j]-outArr[k]||finArr[j]-finArr[k]||frameAtRow[k+1]-frameAtRow[j+1])
+      let p=0
+      for(let j=0;j<nCars;j++){
+        const seat=order[j]
+        if(seat===i||(atEnd&&replay.score[i]===replay.score[seat])){p=j;break}
+      }
+      writeText('pos',pos,'P'+(p+1))
+      const lapNum=kLap>=0?row?.[kLap]:undefined
+      writeText('lap',lap,Math.min(lapNum||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈')
       const global=replay.flags?.[at]
-      const local=get('race_flag')
-      const lane=get('lane')
-      const ruling=get('flag')
-      const penalty=(get('penalty_s')||0)+(get('finish_adjustment_s')||0)
-      const blue=get('blue_for')
-      const status=[labels[ruling],global?.startsWith('VSC')?labels[global]:
-        local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global],
-        ({IN:'进站',SERVICE:'维修中',OUT:'出站'})[lane],penalty?'+'+penalty+'s':''].filter(Boolean)
-      for(const ticket of get('pending_penalties')||[]){
-        if(ticket.type==='TIME')continue
-        const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
-        status.push(type+' #'+ticket.id+' · '+(ticket.status==='SERVING'?'服罚中':'可过线 '+ticket.crossings_remaining+' 次'))
+      const local=kRaceFlag>=0?row?.[kRaceFlag]:undefined
+      const lane=kLane>=0?row?.[kLane]:undefined
+      const ruling=kFlag>=0?row?.[kFlag]:undefined
+      const penalty=((kPen>=0?row?.[kPen]:0)||0)+((kAdj>=0?row?.[kAdj]:0)||0)
+      const blue=kBlue>=0?row?.[kBlue]:undefined
+      const status=[]
+      if(labels[ruling])status.push(labels[ruling])
+      const s2=global?.startsWith('VSC')?labels[global]:
+        local&&local!=='GREEN'?labels[local]:blue!=null?'蓝旗':ruling?null:labels[local||global]
+      if(s2)status.push(s2)
+      if(laneText[lane])status.push(laneText[lane])
+      if(penalty)status.push('+'+penalty+'s')
+      const tickets=kPending>=0?row?.[kPending]:undefined
+      if(tickets){
+        for(let j=0;j<tickets.length;j++){
+          const ticket=tickets[j]
+          if(ticket.type==='TIME')continue
+          const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
+          status.push(type+' #'+ticket.id+' · '+(ticket.status==='SERVING'?'服罚中':'可过线 '+ticket.crossings_remaining+' 次'))
+        }
       }
-      flag.hidden=!status.length
-      const delta=get('vsc_delta')
-      if (delta!=null && global?.startsWith('VSC')) status.push('Δ '+(delta>=0?'+':'')+delta.toFixed(2)+'s')
-      flag.textContent=status.join(' · ')
-      flag.dataset.state=penalty||ruling==='BLACK'?'penalty':status[0]==='绿旗'?'green':status[0]==='蓝旗'?'blue':'warn'
-      if (panel.hidden) return
+      const hideFlag=!status.length
+      if(flag.hidden!==hideFlag)flag.hidden=hideFlag
+      const delta=kVscDelta>=0?row?.[kVscDelta]:undefined
+      if(delta!=null&&global?.startsWith('VSC'))status.push('Δ '+(delta>=0?'+':'')+delta.toFixed(2)+'s')
+      writeText('flag',flag,status.join(' · '))
+      const fState=penalty||ruling==='BLACK'?'penalty':status[0]==='绿旗'?'green':status[0]==='蓝旗'?'blue':'warn'
+      if(last.flagState!==fState){last.flagState=fState;flag.dataset.state=fState}
+      if(panel.hidden)return
+      const mixIdx=k=>{
+        const s=k>=0?rowLo?.[k]:undefined,e=k>=0?rowHi?.[k]:undefined
+        return Number.isFinite(s)&&Number.isFinite(e)?s+f*(e-s):0
+      }
       const trace=replay.telemetry?.[at]?.[i]||[]
       const [gas,stop,newtons,loads,life,temp,why,kerb]=trace
-      for (const [el,val] of [[throttle,gas],[brake,stop]]) {
+      for(const [kName,el,val] of [['thr',throttle,gas],['brk',brake,stop]]){
         const pct=Number.isFinite(val)?Math.round(val*100)+'%':'—'
-        el.textContent=pct
-        el.parentNode.style.setProperty('--pct',pct==='—'?'0%':pct)
+        if(last[kName]!==pct){
+          last[kName]=pct
+          el.textContent=pct
+          el.parentNode.style.setProperty('--pct',pct==='—'?'0%':pct)
+        }
       }
-      const draw=get('deployment_kw'), regen=get('regen_kw'), energy=get('energy_kj')
-      power.textContent=energy==null?'':'ERS '+Math.round(energy/8)+'% · '+Math.round(energy)+' kJ · '+
-        (get('overtake')?'超车释放':regen>0?'制动回收':draw>0?'增压':get('straight')?'直道减阻':'常规')
-      ers.textContent=[Number.isFinite(trace[11])?'电机 '+Math.round(trace[11]):'',
-        Number.isFinite(draw)?'放电 '+Math.round(draw):'',Number.isFinite(regen)?'回收 '+Math.round(regen):'']
-        .filter(Boolean).map(s=>s+' kW').join(' · ')
-      force.textContent=Number.isFinite(newtons)?'制动力 '+(newtons/1000).toFixed(1)+' kN':''
-      const down=get('aero_front')+get('aero_rear')
-      air.textContent=Number.isFinite(down)?'下压力 '+Math.round(down)+' N'+
+      const draw=kDeploy>=0?row?.[kDeploy]:undefined,regen=kRegen>=0?row?.[kRegen]:undefined,energy=kEnergy>=0?row?.[kEnergy]:undefined
+      writeText('power',power,energy==null?'':'ERS '+Math.round(energy/8)+'% · '+Math.round(energy)+' kJ · '+
+        ((kOvertake>=0&&row?.[kOvertake])?'超车释放':regen>0?'制动回收':draw>0?'增压':(kStraight>=0&&row?.[kStraight])?'直道减阻':'常规'))
+      const ersParts=[]
+      if(Number.isFinite(trace[11]))ersParts.push('电机 '+Math.round(trace[11])+' kW')
+      if(Number.isFinite(draw))ersParts.push('放电 '+Math.round(draw)+' kW')
+      if(Number.isFinite(regen))ersParts.push('回收 '+Math.round(regen)+' kW')
+      writeText('ers',ers,ersParts.join(' · '))
+      writeText('force',force,Number.isFinite(newtons)?'制动力 '+(newtons/1000).toFixed(1)+' kN':'')
+      const down=(kAeroF>=0?row?.[kAeroF]:undefined)+(kAeroR>=0?row?.[kAeroR]:undefined)
+      writeText('air',air,Number.isFinite(down)?'下压力 '+Math.round(down)+' N'+
         (Number.isFinite(trace[8])?' · 阻力 '+Math.round(trace[8])+' N':'')+
-        (trace[9]?' · 尾流 '+Math.round(trace[9]*100)+'%':'')+(trace[10]?' · 后车减阻':''):''
-      const compound=get('compound')
-      stint.textContent=compound?(tyres[compound]||compound)+' · 胎龄 '+get('age')+' 圈 · 进站 '+get('stops')+' 次':''
-      times.textContent=get('lap_start')==null?'':'本圈 '+clock(Math.max(0,(get('finish')??t)-get('lap_start')))+(get('best_lap')?' · 最快 '+clock(get('best_lap')):'')
-      steer.textContent=get('steer')==null?'':'前轮 '+(mix('steer')*180/Math.PI).toFixed(1)+'° · 横向 '+(mix('ay')/9.81).toFixed(2)+' g'
-      offset.textContent=get('left')==null?'':'走线 '+(mix('left')<0?'右':'左')+Math.abs(mix('left')).toFixed(2)+' m'
-      reasons.textContent=[...(why||[]).map(k=>causes[k]),kerb?'压路肩':''].filter(Boolean).join(' · ')
-      wheels.forEach((row,j)=>{
-        row.lastChild.textContent=[loads?.[j]!=null?(loads[j]/1000).toFixed(2)+' kN':'',
-          temp?.[j]!=null?temp[j]+'°C':'',life?.[j]!=null?'余 '+life[j]+'%':''].filter(Boolean).join(' · ')||'—'
-      })
+        (trace[9]?' · 尾流 '+Math.round(trace[9]*100)+'%':'')+(trace[10]?' · 后车减阻':''):'')
+      const compound=kCompound>=0?row?.[kCompound]:undefined
+      writeText('stint',stint,compound?(tyres[compound]||compound)+' · 胎龄 '+(kAge>=0?row?.[kAge]:'')+' 圈 · 进站 '+(kStops>=0?row?.[kStops]:'')+' 次':'')
+      const lapStart=kLapStart>=0?row?.[kLapStart]:undefined
+      const finTime=kFinish>=0?row?.[kFinish]:undefined
+      const bestLap=kBestLap>=0?row?.[kBestLap]:undefined
+      writeText('times',times,lapStart==null?'':'本圈 '+clock(Math.max(0,(finTime??t)-lapStart))+(bestLap?' · 最快 '+clock(bestLap):''))
+      const steerVal=kSteer>=0?row?.[kSteer]:undefined
+      writeText('steer',steer,steerVal==null?'':'前轮 '+(mixIdx(kSteer)*180/Math.PI).toFixed(1)+'° · 横向 '+(mixIdx(kAy)/9.81).toFixed(2)+' g')
+      const leftVal=kLeft>=0?row?.[kLeft]:undefined
+      if(leftVal==null)writeText('offset',offset,'')
+      else{const lv=mixIdx(kLeft);writeText('offset',offset,'走线 '+(lv<0?'右':'左')+Math.abs(lv).toFixed(2)+' m')}
+      const rParts=[]
+      if(why)for(let j=0;j<why.length;j++){const lbl=causes[why[j]];if(lbl)rParts.push(lbl)}
+      if(kerb)rParts.push('压路肩')
+      writeText('reasons',reasons,rParts.join(' · '))
+      for(let j=0;j<wheels.length;j++){
+        const wParts=[]
+        if(loads?.[j]!=null)wParts.push((loads[j]/1000).toFixed(2)+' kN')
+        if(temp?.[j]!=null)wParts.push(temp[j]+'°C')
+        if(life?.[j]!=null)wParts.push('余 '+life[j]+'%')
+        writeText('w'+j,wheels[j].lastChild,wParts.join(' · ')||'—')
+      }
     }
     return hud
   }
@@ -2204,7 +2263,7 @@
     const update=hud.update
     hud.update=(frame,focus)=>{
       const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
-      drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)))
+      drawGuide(Boolean(geometry?.ribbon&&PIT_GUIDE_PHASES.has(phase)))
       update.call(hud,frame,focus)
     }
     hud.refresh=()=>{line.style.display=hud.line?'':'none';view.draw()}
@@ -2241,36 +2300,63 @@
       if (now >= duration) pause()
       else raf = requestAnimationFrame(tick)
     }
+    const kGhost=keys.ghost??-1,kFinishS=keys.finish??-1,kFlagS=keys.flag??-1,kLaneS=keys.lane??-1
+    const dotOpacity=new Float32Array(dots.length).fill(-1)
+    const dotTransform=new Array(dots.length).fill('')
+    const dotFirst=dots.map(d=>d.firstChild)
+    const durationText=clock(duration).slice(0,-2)
+    let lastLo=0,lastStepText='',lastTimeText='',lastSliderVal=NaN
     function seek(t) {
       now = t
-      step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
-      slider.value = t
-      time.textContent = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
-      let lo = 0, hi = frames.length-1
-      while (hi-lo > 1) {
-        const mid = (lo+hi)>>1
-        if (frames[mid][0] <= t) lo = mid
-        else hi = mid
+      const stepText='第 '+Math.round(t/(replay.dt || .1))+' 步'
+      if(stepText!==lastStepText){lastStepText=stepText;step.textContent=stepText}
+      if(!(Math.abs(t-lastSliderVal)<.005)||t===0||t===duration){lastSliderVal=t;slider.value=t}
+      const timeText=clock(t).slice(0,-2)+' / '+durationText
+      if(timeText!==lastTimeText){lastTimeText=timeText;time.textContent=timeText}
+      const lastIdx=frames.length-1
+      let lo=lastLo<lastIdx?lastLo:0,hi=lo+1
+      // 顺序播放走 O(1) 步进，跳转时回退二分。 Fast O(1) cursor for sequential playback.
+      if(frames[lo][0]<=t){
+        if(hi<lastIdx&&frames[hi][0]<=t){
+          lo=hi;hi=lo+1
+          if(hi<lastIdx&&frames[hi][0]<=t){
+            hi=lastIdx
+            while(hi-lo>1){const mid=(lo+hi)>>1;if(frames[mid][0]<=t)lo=mid;else hi=mid}
+          }
+        }
+      }else{
+        hi=lo;lo=0
+        while(hi-lo>1){const mid=(lo+hi)>>1;if(frames[mid][0]<=t)lo=mid;else hi=mid}
       }
+      if(hi<=lo)hi=Math.min(lastIdx,lo+1)
+      lastLo=lo
       const a = frames[lo], b = frames[hi], f = (t-a[0])/(b[0]-a[0])
       view.paint(lo,hi,f,raf?rate:0)
+      const poseSnap=replay.poses?.[f>=1?hi:lo],poseLo=replay.poses?.[lo],poseHi=replay.poses?.[hi]
+      const pathLen=path.length
       // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
-      dots.forEach((dot,i) => {
-        const snap=replay.poses?.[f>=1?hi:lo]?.[i]
-        const ghost=snap?.[keys.ghost] || snap?.[keys.finish]!=null ||
-          ['CHEQUERED','RETIRED','BLACK'].includes(snap?.[keys.flag]) ||
-          ['IN','SERVICE','OUT'].includes(snap?.[keys.lane])
-        dot.firstChild.setAttribute('opacity',ghost ? .45 : 1)
+      for(let i=0;i<dots.length;i++) {
+        const snap=poseSnap?.[i]
+        const fl=kFlagS>=0?snap?.[kFlagS]:undefined
+        const ln=kLaneS>=0?snap?.[kLaneS]:undefined
+        const ghost=(kGhost>=0&&snap?.[kGhost])||(kFinishS>=0&&snap?.[kFinishS]!=null)||
+          fl==='CHEQUERED'||fl==='RETIRED'||fl==='BLACK'||
+          ln==='IN'||ln==='SERVICE'||ln==='OUT'
+        const op=ghost?.45:1
+        if(dotOpacity[i]!==op){dotOpacity[i]=op;dotFirst[i].setAttribute('opacity',op)}
         const s = a[i+1]+f*(b[i+1]-a[i+1])
-        const u = ((s%length+length)%length)*path.length/length
-        const j = Math.floor(u), from = path[j], to = path[(j+1)%path.length]
-        const at = k => from[k]+(u-j)*(to[k]-from[k])
-        const left=replay.poses?.[lo]?.[i]?.[lateral]??0
-        const nextLeft=replay.poses?.[hi]?.[i]?.[lateral]??left
+        const u = ((s%length+length)%length)*pathLen/length
+        const j = Math.floor(u), from = path[j], to = path[(j+1)%pathLen]
+        const frac=u-j
+        const left=(lateral>=0?poseLo?.[i]?.[lateral]:undefined)??0
+        const nextLeft=(lateral>=0?poseHi?.[i]?.[lateral]:undefined)??left
         const dx=to[0]-from[0],dz=to[1]-from[1]
         const scale=(left+(nextLeft-left)*f)/(Math.hypot(dx,dz)||1)
-        dot.setAttribute('transform','translate('+(at(0)+dz*scale)+' '+(at(1)-dx*scale)+')')
-      })
+        const tx=(from[0]+frac*dx+dz*scale).toFixed(1)
+        const ty=(from[1]+frac*dz-dx*scale).toFixed(1)
+        const tr='translate('+tx+' '+ty+')'
+        if(dotTransform[i]!==tr){dotTransform[i]=tr;dots[i].setAttribute('transform',tr)}
+      }
     }
     slider.oninput = () => {pause();seek(Number(slider.value))}
     signal.addEventListener('abort',pause,{once:true})

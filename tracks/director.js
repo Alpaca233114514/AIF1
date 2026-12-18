@@ -15,14 +15,37 @@ function download(blob,name){
 }
 
 // 按实际回合插值，兼容长赛稀疏采样和最后一段。 Use turn numbers even for a partial GP interval.
+const frameCursor=new WeakMap()
 export function frameAt({frames,header},time){
-  const tick=time/header.dt
-  let idx=0,hi=frames.length
-  while(hi-idx>1){
-    const mid=(idx+hi)>>1
-    if(frames[mid].turn<=tick+1e-7)idx=mid
-    else hi=mid
+  const tick=time/header.dt,len=frames.length
+  let idx=frameCursor.get(frames)??0
+  if(idx>=len)idx=len-1
+  const threshold=tick+1e-7
+  // 顺序播放走 O(1) 游标，跳转回退二分查找。 Fast O(1) cursor for sequential playback, binary search on seek.
+  if(frames[idx].turn<=threshold){
+    if(idx+1<len&&frames[idx+1].turn<=threshold){
+      idx++
+      if(idx+1<len&&frames[idx+1].turn<=threshold){
+        let hi=len
+        while(hi-idx>1){
+          const mid=(idx+hi)>>1
+          if(frames[mid].turn<=threshold)idx=mid
+          else hi=mid
+        }
+      }
+    }
+  }else if(idx>0&&frames[idx-1].turn<=threshold){
+    idx--
+  }else{
+    let lo=0,hi=idx
+    while(hi-lo>1){
+      const mid=(lo+hi)>>1
+      if(frames[mid].turn<=threshold)lo=mid
+      else hi=mid
+    }
+    idx=lo
   }
+  frameCursor.set(frames,idx)
   const a=frames[idx],b=frames[idx+1]||a,span=b.turn-a.turn||1
   return {idx,a:a.cars,b:b.cars,seconds:span*header.dt,fraction:MathUtils.clamp((tick-a.turn)/span,0,1)}
 }
