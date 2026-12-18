@@ -258,7 +258,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     bindRearLights(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])

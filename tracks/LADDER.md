@@ -1,5 +1,7 @@
 # AIF1 · 本地资格天梯和大奖赛
 
+Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用 board、history、audit 加 --grip18，按原赛制组合天气与计时选项。见 [协议](PROTOCOL.md#grip-19-规则周期)。
+
 [赛制更新](SPORT-FORMAT.md) 雨战实际使用雨胎后免除两种配方要求。旧版天气榜通过 board、history 或 audit 加 --legacy-surface 读取，可与 --energy 组合。逐圈回收实验加 --recharge 访问独立短赛榜，与 --energy 互斥。
 
 [共享放电额度天梯](ENERGY.md) 沿用直接驾驶报名和天气抽签。用 `run --energy`、`next --energy`、`watch --energy`、`board --energy`、`history --energy`、`audit --energy` 访问独立赛程与积分。普通天梯和杯赛不变。
@@ -10,7 +12,7 @@
 
 **同场排位试验**见 [weekend-1](WEEKEND.md)。以下命令中的 `ladder` 子命令后都加 `--shared` 即可使用独立报名和榜单。天梯每站只有一场全员 Q。新杯赛最多 22 车，创建时锁定整季车手、硬件与最多三套调校。下文描述默认旧制。
 
-单车排位使用 constructor-6。日常天梯使用 constructor-gp-10-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。grip-18 的 gp-10 与 gp-9 及更早周期独立建榜，需重新报名。报名时用现行价格复核整车不超过一亿。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
+单车排位使用 constructor-7。日常天梯使用 constructor-gp-11-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。grip-19 的 gp-11 与 gp-10 及更早周期独立建榜，需重新报名。报名时用现行价格复核整车不超过一亿。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
 
 先解压整个 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。在有 aif1.exe 的目录打开 PowerShell。需要 Python 3.10+ 和本机可信的车手程序。编译 C++ 车手另需 g++ 或 clang++。Go CLI 和 Python 裁判共用本地 SQLite 账本，和 Arena 网上榜单没有数据交换。
 

@@ -81,11 +81,11 @@ class SportTests(unittest.TestCase):
             race = read(e["file"])
             self.assertEqual(race["header"]["lap_recharge_kj"],RECHARGE)
             q = read(e["qualifying"]["sessions"][0]["file"])
-            self.assertEqual(q["header"]["physics"],"grip-18")
+            self.assertEqual(q["header"]["physics"],"grip-19")
             q["header"]["physics"] = "grip-17"
             with self.assertRaisesRegex(ValueError,"排位阵容"):
                 audit_grid(e,race,lambda path:q)
-            q["header"]["physics"] = "grip-18"
+            q["header"]["physics"] = "grip-19"
             q["header"]["qualifying"].pop("tie_break")
             with self.assertRaisesRegex(ValueError,"countback qualifying"):
                 audit_grid(e,race,lambda path:q)

@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -101,6 +101,17 @@ function arc(a,b,v,w,seconds,t){
   return a+d*t*(m+t*(3-2*m-n+t*(m+n-2)))
 }
 
+function yawAt(a,b,seconds,t){
+  if(a.yaw===undefined)return null
+  const end=b.yaw??a.yaw,delta=end-a.yaw
+  if(Math.abs(delta)<=Math.PI)return lerp(a.yaw,end,t)
+  // 停车重置可能跨过整圈；稀疏采样里保留横摆率支持的真实旋转。 Preserve measured spins across sparse samples.
+  const short=Math.atan2(Math.sin(delta),Math.cos(delta))
+  const turn=(a.yaw_rate+b.yaw_rate)*.5*seconds
+  if(end!==0&&Math.abs(delta-turn)<Math.abs(short-turn))return lerp(a.yaw,end,t)
+  return a.yaw+short*t
+}
+
 export function motion(a,b,seconds,t){
   const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
   const side=(b.left-a.left)/seconds
@@ -111,7 +122,7 @@ export function motion(a,b,seconds,t){
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
           heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
           stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
-          yaw:a.yaw===undefined?null:k('yaw'),
+          yaw:yawAt(a,b,seconds,t),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
 }
 

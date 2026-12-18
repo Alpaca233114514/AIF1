@@ -66,6 +66,15 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     base_kw = machine.engine_kw if machine else 620.
     normal = machine.motor*machine.deploy if machine else 100.
     motor = normal*(1.65 if c["attack_ticks"] else 1.)
+    efficiency = 1.
+    if game.strategy:
+        # 普通模式高速削减，攻防窗口保留电机功率。 High speed taper outside the attack window.
+        if not c["attack_ticks"]:
+            motor *= clamp((96-v)/24,0.,1.)
+        # 低荷电时限制峰值电流。 Restrict discharge current at low state of charge.
+        reserve = min(1.,c["energy_kj"]/200.)
+        motor *= .35+.65*reserve
+        efficiency -= .15*(1-reserve)**2
     derate = clamp((c.get("temperature",80.)-108)*.018,0.,.45)
     heat_work = 0.
     dist = work = electric = recovery = ay = 0.
@@ -118,6 +127,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
             budget = c["energy_kj"]/h
             if "allowance_kj" in c:
                 budget = min(budget,c["allowance_kj"]/h)
+            budget *= efficiency
             deployment = min(motor,motor_scale*motor_limit(budget/motor_scale) if updated else budget)
         engine_kw = base_kw
         if has_gears:
@@ -203,7 +213,7 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
         scrub_loss += scrub
         delivered = deployment*throttle
         output += delivered*h
-        used = (motor_scale*battery_draw(delivered/motor_scale) if updated else delivered)*h
+        used = (motor_scale*battery_draw(delivered/motor_scale) if updated else delivered)*h/efficiency
         recovered = min(CAPACITY-c["energy_kj"],h*min(regen_cap,max(0.,-force)*mass*(v+v1)*.00024))
         if neutral:
             recovered = 0.
@@ -260,7 +270,9 @@ def integrate(game, i, c, command, draft, boost, dt, trace, route=None, *, relie
     if pressure and target<c["v"]:
         reasons.add("driver" if route is None else "pit_brake")
     if machine:
-        c.update(power_kw=work/dt,derate=derate,temperature=machine.heat(c["v"],c["temperature"],(heat_work if game.balanced else work)/dt,dt))
+        airspeed = c["v"]*(1-.32*draft) if game.strategy else c["v"]
+        thermal_kw = (heat_work if game.balanced else work)/dt
+        c.update(power_kw=work/dt,derate=derate,temperature=machine.heat(airspeed,c["temperature"],thermal_kw,dt))
     if direct:
         offset = left
     c.update(lateral_v=side,ay=ay,line_target=offset,slip_front=slide_f,slip_rear=slide_r,
@@ -274,7 +286,7 @@ class PhysicsEngine:
         self.game = game
         self.parking = {}
         self.parked = []
-        game.rubber = [Tyres(2,balanced=game.balanced) for _ in game.cars]
+        game.rubber = [Tyres(2,balanced=game.balanced,range_top=game.range_top) for _ in game.cars]
         for c,t in zip(game.cars,game.rubber):
             attitude(c)
             if not game.multi and c.get("wear"):
@@ -442,6 +454,10 @@ class PhysicsEngine:
         # 轮胎按碰撞前实际做功结算一次。 Charge tyre work once, independently of impact resets.
         t = g.rubber[i]
         scrub = g.machines[i].scrub if g.machines else 1.
+        if g.strategy and t.compound:
+            # 轮胎承受的气动载荷也会增加磨耗。 Include vertical aero load in tyre work.
+            mass = g.machines[i].mass if g.machines else 800.
+            scrub *= 1+.12*max(0.,sum(work.loads)/(mass*9.81)-1)
         t.update(travel,motion.speed,0.,0.,work.slip,motion.boost,scrub,getattr(g,"scale",1.),
                  work.loads,forces=work,progressive=g.progressive_grip)
         if "wall" in reasons or "contact" in reasons or not v:

@@ -117,8 +117,8 @@ def _verify(doc, expand):
     else:
         g = (DirectSprint if direct else Game)(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
                  legacy_limits=legacy_limits, aero_model=h.get("aero_model"),
-                 classic=h.get("rules") not in ("constructor-4","sprint-5","sprint-6","constructor-5",CONSTRUCTOR,SPRINT),
-                 penalties=h.get("rules") in ("constructor-5","sprint-6",CONSTRUCTOR,SPRINT),
+                 classic=h.get("rules") not in ("constructor-4","sprint-5","sprint-6","constructor-5","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),
+                 penalties=h.get("rules") in ("constructor-5","sprint-6","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
     if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):
         g.record_telemetry = False

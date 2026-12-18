@@ -12,11 +12,11 @@ from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
-VERSION = "constructor-gp-10"
+VERSION = "constructor-gp-11"
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
-LANES = {"abudhabi": (-160, 542, -82, -1, 80), "baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
+LANES = {"abudhabi": (-160, 530, -82, -1, 80), "baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
          "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80),
          "monza": (-250, 350, -125, -1, 80), "silverstone": (-108, 295, -39, -1, 80),
          "suzuka": (-172, 315, -85, -1, 80), "spa": (-154, 255, -70, -1, 80)}
@@ -43,7 +43,7 @@ class GrandPrix(Game):
                          aero_model=aero_model)
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
-        self.finish_review = self.physics in ("grip-17","grip-18") and not legacy_finish_review
+        self.finish_review = self.physics in ("grip-17","grip-18","grip-19") and not legacy_finish_review
         # 原版 Grip-18 已按领跑车计时。 Original Grip-18 used this clock before the replay marker.
         self.leader_clock = mode=="gp" and (self.balanced or (self.finish_review and not legacy_clock))
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
@@ -60,6 +60,8 @@ class GrandPrix(Game):
             self.rules = "constructor-gp-8"
         elif self.physics=="grip-17" and self.rules==VERSION:
             self.rules = "constructor-gp-9"
+        elif self.physics=="grip-18" and self.rules==VERSION:
+            self.rules = "constructor-gp-10"
         if not designs:
             self.rules = self.rules.replace("constructor","spec")
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
@@ -230,7 +232,7 @@ class GrandPrix(Game):
     starting_tyres = (1,2,3)
 
     def make_tyre(self,kind):
-        return Tyres(kind,balanced=self.balanced)
+        return Tyres(kind,balanced=self.balanced,range_top=self.range_top)
 
     def fit(self,i,kind):
         c = self.cars[i]

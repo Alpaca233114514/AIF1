@@ -8,6 +8,7 @@ import {loadFleet} from './fleet.js'
 import {updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
+import {applyNumber,startTime} from './showcase.js'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome,nightLighting} from 'detail'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
@@ -35,7 +36,7 @@ const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
 const featured=window.liveryDriver||Object.keys(window.special).length
 const requested=new URLSearchParams(location.search).get('track')
-const opening=featured&&ids.includes('abudhabi')?'abudhabi':ids.includes('baku')&&!featured?'baku':ids[0]
+const opening=window.showcase22?ids[0]:featured&&ids.includes('abudhabi')?'abudhabi':ids.includes('baku')&&!featured?'baku':ids[0]
 const initialTrack=ids.includes(requested)?requested:opening
 const largeNight=quality==='uhd'&&initialTrack==='abudhabi'&&innerWidth*innerHeight*Math.min(2,Math.max(1.5,devicePixelRatio))**2>4000000
 const antialias=!largeNight||new URLSearchParams(location.search).get('msaa')==='1'
@@ -332,6 +333,7 @@ async function choose(id,custom){
   replay.names.forEach((name,i)=>{
     $('#driver').add(new Option(name,i))
     const car=makeCar(name,i)
+    if(!custom&&replay.showcase)applyNumber(car,name,i,carColors[i],atlas)
     if(replay.header.mode){
       car.stripes=new T.MeshBasicMaterial()
       for(const pos of ['LF','RF','LR','RR']){
@@ -339,7 +341,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     uhd?.bindShadows(car)
     if(film)car.driverPose=bindDriver(car)
     bindRearLights(car)
@@ -348,7 +350,9 @@ async function choose(id,custom){
     dots.push(dot)
     group.add(dot,car)
   })
-  $('#driver').selectedIndex=defaultDriver(replay)
+  const showcase=!custom&&replay.showcase&&!live
+  const query=new URLSearchParams(location.search)
+  $('#driver').selectedIndex=showcase&&!query.has('driver')?2:defaultDriver(replay)
   const clips=live?[]:highlights(replay),jump=$('#clips')
   jump.hidden=!clips.length
   jump.replaceChildren(new Option('精彩片段',''),...clips.map((clip,j)=>new Option(clip.label,j)))
@@ -378,6 +382,10 @@ async function choose(id,custom){
   $('#status').hidden=true
   document.body.dataset.track=id
   studio.ready()
+  if(showcase){
+    if(!loopStarted)now=startTime(query,duration)
+    setPlay(!query.has('still'))
+  }
   // 首站请求可能已被切站取代。 Only the first completed selection starts the render loop.
   if(!loopStarted){
     loopStarted=true
@@ -769,7 +777,7 @@ if(live){
   await startLive()
 }else{
   const params=new URLSearchParams(location.search)
-  const initial=params.get('view')??(featured?'orbit':null)
+  const initial=params.get('view')??(window.showcase22?'chase':featured?'orbit':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
   await choose(initialTrack)
 }

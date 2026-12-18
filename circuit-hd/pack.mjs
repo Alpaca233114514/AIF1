@@ -9,18 +9,22 @@ const read=p=>readFile(p,'utf8')
 const fuhd=process.argv.includes('--fuhd'),uhd=fuhd||process.argv.includes('--uhd')
 const base=process.argv[2]||'tmp/gp-demo-final/short'
 const dest=process.argv[3]||'circuit-hd/AIF1-Circuits.html'
-const replays={},inputs={}
+const showcase=process.argv.includes('--showcase')
+if(showcase&&(!uhd||fuhd||process.argv.includes('--livery')))throw Error('Use --showcase with --uhd and no --livery')
+const replays={},inputs=Object.create(null)
 const unpackRace=async file=>JSON.parse(gunzipSync(await readFile(file)))
 let modern=false
 for(const file of (await readdir(base+'/回放')).sort()){
   if(!file.endsWith('.json.gz'))continue
   const source=base+'/回放/'+file
   const replay=await unpackRace(source)
+  if(showcase&&(!replay.spectator_only||replay.names?.length!==22||inputs[replay.header.track]))
+    throw Error('Expected one showcase22 replay per track')
   inputs[replay.header.track]??=source
   if(replay.header.track==='shanghai')modern=replay.frames[0].cars[0].travel!==undefined
 }
 const single=process.argv.includes('--single')
-if(!single&&!inputs.baku){
+if(!single&&!showcase&&!inputs.baku){
   const demo=modern?base+'/baku-dynamics.json.gz':'circuit-hd/baku/baku.json.gz'
   if(!existsSync(demo))execFileSync('python',['-B','-X','utf8','circuit-hd/baku/demo.py',...(modern?[demo]:[])],{stdio:'inherit'})
   inputs.baku=demo
@@ -48,6 +52,8 @@ const modules={
   './temporal.js':'./circuit-hd/temporal.js',
   './fuhd.js':'./circuit-hd/fuhd.js',
   'driver':'./tracks/arena-driver.mjs',
+  './paint.js':'./paint.js',
+  './showcase.js':'./circuit-hd/showcase.js',
   'main':'./circuit-hd/viewer.js'
 }
 const sources={}
@@ -62,12 +68,14 @@ function add(id,bytes){
 }
 const catalog=Object.keys(JSON.parse(await read('tracks/circuits.json')))
 const extra=catalog.slice(4)
-const ids=single?Object.keys(inputs):[...catalog.slice(0,4),'baku',...extra.filter(id=>inputs[id])]
+const ids=single?Object.keys(inputs):showcase?[...catalog,"baku"].filter(id=>inputs[id]):[...catalog.slice(0,4),'baku',...extra.filter(id=>inputs[id])]
 if(single&&ids.length!==1)throw Error('Expected one circuit for --single')
 // 每站独立压缩，避免九站回放合成超大 JSON。 Bound memory and string length by packing one race at a time.
+if(showcase&&(!ids.length||ids.length!==Object.keys(inputs).length))throw Error('Missing or unsupported showcase track')
 for(const id of ids){
   if(!inputs[id])throw Error('Missing replay for '+id)
   const race=await unpackRace(inputs[id])
+  if(showcase)race.showcase=true
   const data=await readFile((id==='baku'?'circuit-hd/baku/':'tracks/')+id+'.json')
   const track=JSON.parse(data)
   if(JSON.stringify(race.header.checkpoints)!==JSON.stringify(track.checkpoints))
@@ -82,7 +90,7 @@ for(const id of ids){
   console.log(id,model.length)
 }
 const {liveryDriver,special}=await packCars(add)
-add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver,special})))
+add('data',Buffer.from(JSON.stringify({sources,replays,liveryDriver,special,showcase})))
 async function boot(){
   try{
     window.unpack=async id=>{
@@ -92,8 +100,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays,liveryDriver,special}=JSON.parse(new TextDecoder().decode(await unpack('data')))
-    window.liveryDriver=liveryDriver;window.special=special
+    const {sources,replays,liveryDriver,special,showcase}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver;window.special=special;window.showcase22=showcase
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){

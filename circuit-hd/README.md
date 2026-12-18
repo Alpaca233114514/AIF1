@@ -106,3 +106,16 @@ node circuit-hd/test-view.mjs circuit-hd/preview-new.html
 独立 UHD 回放在加载时计算整圈固定灯光，主路接收赛车动态阴影。以阿布扎比启动且初始画布超过 400 万像素时，默认关闭 MSAA，画布分辨率保持不变。文件地址后加 `?msaa=1` 可优先保留边缘抗锯齿。WebGL 上下文创建后，改变窗口大小或切站不会重选 MSAA。
 
 使用 `node circuit-hd/bench-night.mjs 旧版.html 新版.html` 顺序测量同一场离线比赛的发车跟车视角。Chrome 每次预热 18 帧，采样 120 次动画回调，输出实际画布尺寸、MSAA、平均回调帧率、P95 帧间隔及回放进度。只代表本机短时播放，无法推断整场或不同车阵的最低帧率。
+
+## 22 车 UHD 展示
+
+从仓库根目录运行，先按项目说明安装锁定依赖并生成三款基础模型。输出目录与 HTML 使用新路径，避免覆盖已有回放。
+
+~~~powershell
+python -X utf8 tracks/showcase22.py dist/grid22 --track shanghai
+node --max-old-space-size=6144 circuit-hd/pack.mjs dist/grid22 dist/grid22.html --uhd --showcase
+~~~
+
+省略 --track 可跑九站和巴库。七款基础设计和十五款衍生车使用不同硬件，统一在本地进程内驾驶，银石为持续降雨，其他站为干地。展示页按发车席位配色编号。展示快照只用于观赛，不能作为裁判复算文件或天梯成绩。全站包较大，建议先跑单站。
+
+地址后可加 `?track=shanghai&driver=Astra-01&at=300&still`。at 以秒计，still 表示定位后暂停，省略时自动播放。未指定车手时默认跟拍 Meridian 07。原有打包命令和用户导入的回放保留原来的涂装逻辑。阿布扎比支持夜赛，动态雨效依赖单独的渲染版本。

@@ -117,6 +117,15 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},state)
   assert.ok(Math.abs(car.rotation.y-.15)<1e-8)
   assert.ok(Math.abs(car.parts.wings[2].rotation.x-Math.PI/18)<1e-8)
+  for(const sign of [-1,1]){
+    const from={...a,yaw:sign*6.1292,yaw_rate:sign*7.04}
+    const reset=motion(from,{...a,yaw:0,yaw_rate:0},.4,.5)
+    assert.ok(Math.abs(reset.yaw-from.yaw)<.08)
+    const crossing=motion({...a,yaw:sign*3.1},{...a,yaw:-sign*3.1},.1,.5)
+    assert.ok(Math.abs(crossing.yaw-sign*Math.PI)<1e-8)
+    const spin=motion({...a,yaw:0,yaw_rate:sign*4},{...a,yaw:sign*4,yaw_rate:sign*4},1,.5)
+    assert.equal(spin.yaw,sign*2)
+  }
   const compressed={...a,stroke_mm:[14,22,-2,6]}
   const pitch=motion({...a,stroke_mm:[0,0,0,0]},compressed,.1,.5)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pitch)
@@ -175,7 +184,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -251,7 +260,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
 {
   const t=JSON.parse(await readFile('tracks/abudhabi.json','utf8'))
   const {portal,open}=t.pitUnderpass
-  const pit={entry:-160,exit:542,side:-1,boxes:[-82],geometry:{bend:80}}
+  const pit={entry:-160,exit:530,side:-1,boxes:[-82],geometry:{bend:80}}
   const {makeModel:hd}=await import('../circuit-hd/model.mjs')
   function checkPassage(batches){
     checkRoadClearance(t,batches)
@@ -369,13 +378,13 @@ if(process.argv[2]){
     if(!file.endsWith('.json.gz'))continue
     const {header,names,result,frames}=JSON.parse(gunzipSync(await readFile(dir+file)))
     const id=header.track
-    assert.ok(['sprint-4','sprint-5','sprint-6','sprint-7'].includes(header.rules))
+    assert.ok(['sprint-4','sprint-5','sprint-6','sprint-7','sprint-8'].includes(header.rules))
     for(const [i,bot] of result.bots.entries()){
       assert.ok(!bot.dead&&!bot.faults.length)
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])
