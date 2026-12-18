@@ -30,7 +30,9 @@ if(quality==='fuhd'){
     if(id===quality)break
   }
 }
-const smooth=quality==='fuhd'&&new URLSearchParams(location.search).get('native')!=='1'
+const native=new URLSearchParams(location.search).get('native')==='1'
+const smooth=quality==='fuhd'&&!native
+let playing=false
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
 // 多重采样在创建上下文时固定。 Select MSAA once, keeping the full UHD drawing buffer.
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
@@ -45,7 +47,9 @@ function fitPixels(){
   let ratio=budget?budget.ratio(innerWidth,innerHeight,devicePixelRatio):Math.min(2,devicePixelRatio)
   if(levels[level]){
     const [,pixels,cap]=levels[level]
-    ratio=Math.min(cap,level==='uhd'?Math.max(1.5,devicePixelRatio):devicePixelRatio,
+    // 播放按屏幕像素渲染，暂停恢复超采样。 Supersample stills and native captures.
+    const floor=level==='uhd'?(native||!playing?1.5:1):0
+    ratio=Math.min(cap,Math.max(floor,devicePixelRatio),
                    Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight)))
   }
   if(web.getPixelRatio()!==ratio)web.setPixelRatio(ratio)
@@ -115,7 +119,7 @@ const atlas=shadowAtlas(web,film?{nearEnd:23,farStart:32,filter:uhd.shadow.filte
 const loader=new GLTFLoader(),cache=new Map()
 let showProfile
 const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,window.stockArt,uhd,film,film?seatDriver:null)
-let circuit,track,replay,mode='model',playing=false,now=0,duration=0,request=0,last=0,dirty=true
+let circuit,track,replay,mode='model',now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
 const orders=[0,0]
@@ -281,7 +285,10 @@ function setPlay(on){
   budget?.reset()
   film?.reset?.()
   if(on)padWarning=''
-  playing=on;last=performance.now()
+  const changed=playing!==on
+  playing=on
+  if(changed&&level==='uhd'){fitPixels();dirty=true}
+  last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
 }
 let loopStarted=false
@@ -307,6 +314,7 @@ async function choose(id,custom){
     old.then(releaseCircuit,()=>{})
   }
   replays[id]=next.demo
+  boardState=null
   replay=custom||replays[id]
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
@@ -517,15 +525,18 @@ function showStrategy(c,focus,turn){
     cell.style.setProperty('--life',pct)
     cell.style.setProperty('--color',t.life[i]<.2?'#ff5959':shade)
   })
-  const list=replay.stints[focus].filter(s=>s.turn<=turn)
-  $('#stints').replaceChildren(...list.map((s,i)=>{
-    const el=document.createElement('span')
-    el.textContent=s.compound[0]
-    el.style.flex=(list[i+1]?.turn??turn+1)-s.turn
-    el.style.setProperty('--compound',compoundColor[s.compound])
-    return el
-  }))
-
+  const stints=replay.stints[focus],bar=$('#stints')
+  let count=0
+  for(const stint of stints){
+    if(stint.turn>turn)break
+    const el=bar.children[count]??bar.appendChild(document.createElement('span'))
+    const label=stint.compound[0]
+    if(el.textContent!==label)el.textContent=label
+    count++
+    el.style.flex=Math.min(stints[count]?.turn??Infinity,turn+1)-stint.turn
+    el.style.setProperty('--compound',compoundColor[stint.compound])
+  }
+  while(bar.childElementCount>count)bar.lastChild.remove()
 }
 function flags(idx,focus){
   const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
@@ -566,6 +577,23 @@ guideButton.onclick=()=>{
   guideButton.setAttribute('aria-pressed',String(on))
   dirty=true
 }
+// 离散数据随采样帧刷新，速度和计时仍逐帧插值。 Keep timing and speed continuous between samples.
+let boardState
+function refreshBoard(a,idx,focus,atEnd,gp,checkpoints){
+  flags(idx,focus)
+  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  const scores=a.map(progress)
+  const ranking=a.map((c,i)=>i).sort((i,j)=>scores[j]-scores[i])
+  const ranks=[]
+  ranking.forEach((i,j)=>{
+    const prev=ranking[j-1]
+    ranks[i]=j&&scores[i]===scores[prev]?ranks[prev]:j+1
+  })
+  standings({cars:a,names:replay.names,carColors,ranking,rank:i=>ranks[i],focus,progress,gp,atEnd,compoundColor})
+  if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
+  showTelemetry(replay.frames[idx],focus)
+  return {cars:a,focus,atEnd,ranks}
+}
 function render(take){
   const {idx,a,b,seconds,fraction}=frameAt(replay,now)
   const raining=replay.frames[idx].surface?.raining??(replay.header.surface?.weather==='lasting')
@@ -574,16 +602,12 @@ function render(take){
   showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'),undefined,undefined,
     a[focus].v+fraction*(b[focus].v-a[focus].v))
-  flags(idx,focus)
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
   const gp=!!replay.header.mode
-  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
-  const ranking=a.map((c,i)=>i).sort((i,j)=>progress(a[j])-progress(a[i]))
-  const rank=i=>1+ranking.findIndex(j=>progress(a[j])===progress(a[i]))
-  standings({cars:a,names:replay.names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor})
+  if(live||boardState?.cars!==a||boardState.focus!==focus||boardState.atEnd!==atEnd)
+    boardState=refreshBoard(a,idx,focus,atEnd,gp,checkpoints)
   updateStrategy(a[focus],grid[focus],replay.header.laps,now,replay.header.pit_lane?.limit,gp,atEnd,replay.frames[idx].control?.vsc)
-  if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
   const views=[]
   let nextGate
   for(const [i,car] of vehicles.entries()){
@@ -595,7 +619,7 @@ function render(take){
     const state=motion(a[i],b[i],seconds,fraction)
     const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
     car.passagePoint=point.passage?point:null
-    place(car,point,state)
+    if(mode!=='map'||i===focus)place(car,point,state)
     car.driverPose?.(state)
     const chosen=i===focus
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
@@ -612,6 +636,7 @@ function render(take){
     }else if(following(mode)&&(split?i<2:chosen)){
       views.push([...chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null),state.speed])
     }
+    if(!chosen&&i>=humans&&!(split&&i<2))continue
     const power=powerStatus(a[i])
     const energy=power?power.percent+'%  '+power.text:Math.round(a[i].boost??0)/10+' s 增压'
     const speed=Math.round(k('v')*3.6)
@@ -637,10 +662,9 @@ function render(take){
     }
     const request=split&&gp&&a[i].lane==='TRACK'&&!atEnd?a[i].pit?.request:0
     const strategy=request?'　预约 '+['','软','中','硬'][request]+'胎':''
-    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+rank(i)+'\n'+info+strategy+'\n'+cp
+    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+boardState.ranks[i]+'\n'+info+strategy+'\n'+cp
     if(chosen){
       speedometer(speed,power,a[i],b[i],fraction)
-      showTelemetry(replay.frames[idx],i)
       $('#distance').textContent=info
       $('#checkpoint').textContent=cp
       $('#checkpoint').classList.toggle('missed',missed)

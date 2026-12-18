@@ -38,8 +38,10 @@ function simplify(g){
   }
   const mid=reduce(source,.36,.0025)
   const far=reduce(mid.index.array,.082,.008)
-  g.addEventListener('dispose',()=>{mid.dispose();far.dispose();levels.delete(g)})
-  levels.set(g,{mid,far})
+  // 远景共用顶点，仅追加索引。 Distant cars reuse the same vertex buffers.
+  const distant=rainLight?far:reduce(far.index.array,.026,.023)
+  g.addEventListener('dispose',()=>{mid.dispose();far.dispose();if(distant!==far)distant.dispose();levels.delete(g)})
+  levels.set(g,{mid,far,distant})
   return levels.get(g)
 }
 
@@ -65,12 +67,13 @@ export function updateDetail(cars,camera){
   for(const car of cars){
     if(!car.visible||!car.detailParts)continue
     const distance=car.position.distanceToSquared(camera.position)/(focal*focal)
-    const level=distance>(car.detailLevel===2?8:10)**2?2:distance>(car.detailLevel?3.2:4)**2?1:0
+    const level=distance>(car.detailLevel===3?30:36)**2?3:
+      distance>(car.detailLevel>=2?8:10)**2?2:distance>(car.detailLevel?3.2:4)**2?1:0
     if(car.detailLevel===level)continue
     car.detailLevel=level
-    for(const {mesh,near,mid,far} of car.detailParts){
+    for(const {mesh,near,mid,far,distant} of car.detailParts){
       if(!far)mesh.visible=level===0
-      else mesh.geometry=level===2?far:level===1?mid:near
+      else mesh.geometry=level===3?distant:level===2?far:level===1?mid:near
     }
     // 同步幽灵车的深度预绘。 Keep the ghost depth pass aligned with its shell.
     if(car.ghost)for(const part of car.ghost.parts)if(part.depth)part.depth.geometry=part.mesh.geometry
