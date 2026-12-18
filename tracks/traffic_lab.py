@@ -2,6 +2,7 @@
 import argparse
 from collections import deque
 import json
+from math import sqrt
 from pathlib import Path
 
 from direct_lab import run
@@ -55,6 +56,9 @@ class ExitPilot(WeekendPilot):
 
 
 class PackPilot(ExitPilot):
+    adaptive_traffic = True
+    waiting_for = None
+
     def traffic(self,obs,k,speed,aim):
         speed,aim = super().traffic(obs,k,speed,aim)
         c = obs["car"]
@@ -62,6 +66,30 @@ class PackPilot(ExitPilot):
             return speed,aim
         s,x,v = c["s"],c["left"],c["v"]
         lo,hi = 1.6-obs["halfWidth"],obs["halfWidth"]-1.6
+        green = (self.adaptive_traffic and obs["turn"]>=150 and c["pit"]["phase"]=="RACING" and c["race_flag"]=="GREEN"
+                 and c.get("vsc_reference") is None and not obs.get("surface",{}).get("raining")
+                 and "qualifying" not in obs and not c.get("aero_damage") and c.get("wear",0)<.9)
+        if not green or self.rival!=self.waiting_for:
+            self.waiting_for = None
+        if green and self.rival is not None:
+            car = obs["cars"][self.rival]
+            gap = (car["s"]-s+.5*self.length)%self.length-.5*self.length
+            # 抽头前保留尾流，接近越快越早变线。 Stay in tow until the closing rate calls for a pull-out.
+            if (gap>17+.08*v+1.55*max(0.,v-car["v"]) and abs(x-car["left"])<.8
+                    and abs(k)<.002 and abs(c["lateral_v"])<.8):
+                aim = x
+                self.waiting_for = self.rival
+            elif self.waiting_for is not None:
+                # 延后进攻时重查剩余直道。 A delayed pull-out may now be too close to braking.
+                p = int(s/self.ds)
+                if (self.tight[p%self.n]<max(90.,3*v) or
+                        any(abs(self.k[r%self.n])>.004 for r in range(p,p+int(v*1.6/self.ds),3))):
+                    aim = 0. if abs(x)<1.6 else x
+                else:
+                    self.waiting_for = None
+            # 内线半径缩小，保持同等横向加速度。 Scale corner speed by the square root of the radius ratio.
+            if k*x>.04 and abs(x)>2.5:
+                speed *= sqrt(max(.65,1-k*x))
         for j,o in enumerate(obs["cars"]):
             if j==obs["seat"] or o["lane"]!="TRACK" or o["flag"] in ("BLACK","RETIRED","CHEQUERED"):
                 continue
@@ -75,14 +103,36 @@ class PackPilot(ExitPilot):
                     lo = max(lo,o["left"]+2.65)
                 else:
                     hi = min(hi,o["left"]-2.65)
-            if 0<d and abs(dx)<2.55:
-                closing = max(0.,v-o["v"])
-                headway = 8.5+.20*v+.28*closing
-                speed = min(speed,o["v"]+.8*(d-headway))
+            if d<=0:
+                continue
+            closing = max(0.,v-o["v"])
+            headway = 8.5+.20*v+.28*closing
+            if abs(dx)<2.55:
+                # 保留上层规划的速度上限。 Keep Passer's speed cap while reducing the extra buffer.
+                if green and d>8+.75*closing:
+                    if j==self.rival and abs(k)<.003:
+                        headway = 9+.08*v+.25*closing
+                    elif self.rival is None and closing<6:
+                        headway = 7+.16*v
+            elif (green and abs(dx)<5.5 and dx*(aim-o["left"])<2.55*abs(dx)
+                  and d<max(.70*headway,10+1.35*closing)):
+                # 放弃超车先减速再回线。 Brake before crossing back behind a slower car.
+                if dx>0:
+                    lo = max(lo,o["left"]+2.75)
+                else:
+                    hi = min(hi,o["left"]-2.75)
+            else:
+                continue
+            speed = min(speed,o["v"]+.8*(d-headway))
         return speed,max(lo,min(hi,aim)) if lo<=hi else x
 
 
-class WindowPilot(PackPilot):
+class ReferencePackPilot(PackPilot):
+    # 进站窗口和出口实验保留原基线。 Keep the pit-window and corridor experiments on their original controller.
+    adaptive_traffic = False
+
+
+class WindowPilot(ReferencePackPilot):
     def __init__(self,obs,*spec):
         super().__init__(obs,*spec)
         self.anchor = {}

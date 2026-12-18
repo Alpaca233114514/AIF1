@@ -1,4 +1,4 @@
-"""Offline, fixed-grid 12-lap comparisons. No changes to drivers or race control."""
+"""Offline, fixed-grid 12-lap comparisons using the drivers in the current checkout."""
 import argparse
 import csv
 import json
@@ -9,7 +9,7 @@ from direct import DirectRace
 from direct_lab import inputs
 from game import PLAY_TRACKS
 from short_lab import Traffic
-from traffic_lab import ExitPilot, PackPilot
+from traffic_lab import ExitPilot, PackPilot, ReferencePackPilot
 from workshop import PRESETS
 
 CASES = {**{f"solo{p}":[p] for p in (106,102,98)},
@@ -18,13 +18,15 @@ CASES = {**{f"solo{p}":[p] for p in (106,102,98)},
          "alternate":[102,106]+[102]*20}
 
 
-def race(track,pace,alternate=False):
+def race(track,pace,alternate=False,reference=False):
     n = len(pace)
     g = DirectRace(n,0,[PRESETS[0]]*n,track=track,mode="short")
     g.sample_stride = 0
-    pilots = [(ExitPilot if alternate and i==1 else PackPilot)(g.observe(i),"normal","base",p)
+    driver = ReferencePackPilot if reference else PackPilot
+    pilots = [(ExitPilot if alternate and i==1 else driver)(g.observe(i),"normal","base",p)
               for i,p in enumerate(pace)]
     traffic = Traffic(n)
+    contacts = []
     start = {}
     attempts = []
     close = [0]*n
@@ -34,6 +36,8 @@ def race(track,pace,alternate=False):
     while not g.done:
         orders = {i:inputs(g,i,b,g.observe(i)) for i,b in enumerate(pilots) if g.driver_active(i)}
         g.step(orders)
+        for i,j in g.control.touching-traffic.active:
+            contacts.append([g.turn,i,j])
         traffic.sample(g)
         if n==1:
             continue
@@ -68,21 +72,28 @@ def race(track,pace,alternate=False):
     stats = result["stats"]
     order = sorted(range(n),key=lambda i:-result["score"][i])
     fields = "completed classified adjusted_time finish stops flag reason best_lap".split()
-    return dict(track=track,pace=pace,alternate=alternate,physics=g.physics,turn=g.turn,order=[i+1 for i in order],
+    return dict(track=track,pace=pace,alternate=alternate,reference=reference,
+                controller="reference" if reference else "pack-gap-1",
+                physics=g.physics,turn=g.turn,order=[i+1 for i in order],
                 cars=[{k:c.get(k) for k in fields} for c in stats["cars"]],
                 passes=traffic.moves,attempts=attempts,close=close,longest=longest,
-                hits=traffic.hits,penalties=stats["penalties"],snapshots=snapshots)
+                contacts=contacts,hits=traffic.hits,penalties=stats["penalties"],snapshots=snapshots)
 
 
-def run(folder,cases,workers):
+def run(folder,cases,workers,reference=False):
     folder.mkdir(parents=True,exist_ok=True)
     with ProcessPoolExecutor(workers) as pool:
         jobs = {}
         for name,pace in cases.items():
             for track in PLAY_TRACKS:
                 dest = folder/f"{name}-{track}.json"
-                if not dest.exists():
-                    jobs[pool.submit(race,track,pace,name=="alternate")] = dest
+                if dest.exists():
+                    data = json.loads(dest.read_text(encoding="utf8"))
+                    if (data["track"]!=track or data["pace"]!=pace or data.get("reference",False)!=reference
+                            or data.get("alternate",False)!=(name=="alternate")):
+                        raise ValueError(f"Different probe settings in {dest}. Choose a fresh directory.")
+                else:
+                    jobs[pool.submit(race,track,pace,name=="alternate",reference)] = dest
         for job in as_completed(jobs):
             data = job.result()
             with jobs[job].open("x",encoding="utf8") as out:
@@ -123,6 +134,7 @@ if __name__=="__main__":
     cli.add_argument("--cases",nargs="+",choices=CASES,default=list(CASES))
     cli.add_argument("--csv",type=Path)
     cli.add_argument("--workers",type=int,default=8)
+    cli.add_argument("--reference",action="store_true",help="use the original PackPilot for comparisons")
     args = cli.parse_args()
     if args.csv:
         rows = list(summarize(args.folder))
@@ -131,4 +143,4 @@ if __name__=="__main__":
             writer.writeheader()
             writer.writerows(rows)
     else:
-        run(args.folder,{k:CASES[k] for k in args.cases},args.workers)
+        run(args.folder,{k:CASES[k] for k in args.cases},args.workers,args.reference)

@@ -61,9 +61,11 @@
 
 ## 复测
 
+本文表格对应旧控制器。引入 PackPilot 跟车优化后，以下命令使用 `--reference` 复现原版。去掉该选项并使用另一输出目录可测试新版。新旧结果对照见 [跟车和超车实验](PACK-PASSING.md)。
+
 在仓库根目录用一个新的输出目录运行。探针会跳过已有结果，切换规则或车手版本时请换目录。每场一个 JSON，含 15 秒和逐分钟累计里程排序、有效超越事件、进攻目标、罚单及成绩。JSON 中发车格顺序从 1 起，事件中的座号从 0 起，CSV 一律从 1 起。
 
 ```powershell
-python tracks/pole_probe.py dist/pole-repeat --workers 8
+python tracks/pole_probe.py dist/pole-repeat --workers 8 --reference
 python tracks/pole_probe.py dist/pole-repeat --csv dist/pole-repeat/results.csv
 ```

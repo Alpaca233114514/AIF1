@@ -3,11 +3,96 @@ import unittest
 from direct_lab import create
 from game import IDS
 from short_lab import entrants, PLANS
-from traffic_lab import CorridorPilot, EarlyPilot, allocation, ExitPilot, PackPilot, WindowPilot
+from traffic_lab import CorridorPilot, EarlyPilot, allocation, ExitPilot, PackPilot, ReferencePackPilot, WindowPilot
 from workshop import PRESETS
 
 
 class TrafficTests(unittest.TestCase):
+    def straight(self,gap=30.,closing=0.,left=0.):
+        g = create("monza",[PRESETS[0]]*2,False)
+        obs = g.observe(1)
+        obs.update(turn=250)
+        obs["car"].update(s=100.,left=left,v=60.,lateral_v=0.)
+        obs["cars"][0].update(s=100.+gap,left=0.,v=60.-closing)
+        return obs,PackPilot(obs,"normal","base",106)
+
+    def test_tow_and_early_pullout(self):
+        obs,bot = self.straight()
+        _,aim = bot.traffic(obs,0.,90.,0.)
+        self.assertEqual(bot.rival,0)
+        self.assertEqual(aim,0.)
+        obs["cars"][0]["v"] = 52.
+        _,aim = bot.traffic(obs,0.,90.,0.)
+        self.assertGreater(abs(aim),2.9)
+        obs["car"].update(left=aim*.5,lateral_v=1.)
+        obs["cars"][0]["v"] = 60.
+        self.assertEqual(bot.traffic(obs,0.,90.,0.)[1],aim)
+
+    def test_delayed_move_rechecks_straight(self):
+        obs,bot = self.straight()
+        self.assertEqual(bot.traffic(obs,0.,90.,0.)[1],0.)
+        self.assertEqual(bot.waiting_for,0)
+        obs["cars"][0]["s"] = 121.
+        p = int(obs["car"]["s"]/bot.ds)
+        bot.k[p+9] = .012
+        self.assertEqual(bot.traffic(obs,0.,90.,0.)[1],0.)
+        bot.k[p+9] = 0.
+        self.assertGreater(abs(bot.traffic(obs,0.,90.,0.)[1]),2.9)
+        self.assertIsNone(bot.waiting_for)
+
+    def test_speed_cap_and_emergency(self):
+        obs,bot = self.straight(18.)
+        speed,aim = bot.traffic(obs,0.,90.,0.)
+        self.assertGreater(speed,60.)
+        self.assertLessEqual(speed,ExitPilot(obs,"normal","base",106).traffic(obs,0.,90.,0.)[0])
+        self.assertGreater(abs(aim),2.9)
+        obs["cars"][0].update(s=111.,v=47.)
+        self.assertLess(bot.traffic(obs,0.,90.,0.)[0],47.)
+
+    def test_inside_corner_reduces_speed_only_on_inside(self):
+        for side in (-1,1):
+            for sign in (-1,1):
+                obs,bot = self.straight(3.,0.,3.5*side)
+                bot.rival,bot.side = 0,side
+                speed,aim = bot.traffic(obs,.02*sign,35.,0.)
+                self.assertAlmostEqual(speed,35.*(.93**.5 if sign==side else 1.))
+                self.assertGreaterEqual(aim*side,2.65)
+
+    def test_reference_and_traffic_across_start_line(self):
+        obs,bot = self.straight()
+        obs["car"]["s"] = bot.length-10
+        obs["cars"][0]["s"] = 20.
+        old = ReferencePackPilot(obs,"normal","base",106)
+        self.assertEqual(bot.traffic(obs,0.,90.,0.)[1],0.)
+        self.assertGreater(abs(old.traffic(obs,0.,90.,0.)[1]),2.9)
+        self.assertEqual(bot.rival,0)
+
+    def test_abort_holds_both_sides_while_braking(self):
+        for sign in (-1,1):
+            obs,bot = self.straight(19.,16.,3.1*sign)
+            bot.tight = [0.]*bot.n
+            speed,aim = bot.traffic(obs,.008,80.,0.)
+            self.assertIsNone(bot.rival)
+            self.assertLess(speed,44.)
+            self.assertGreaterEqual(aim*sign,2.75)
+            obs["cars"][0].update(s=135.,v=60.)
+            self.assertEqual(bot.traffic(obs,.008,80.,0.)[1],0.)
+
+    def test_protected_following(self):
+        for case in ("rain","yellow","vsc","start","merging","damage","wear","qualifying"):
+            with self.subTest(case=case):
+                obs,bot = self.straight(18.)
+                c = obs["car"]
+                if case=="rain": obs["surface"] = dict(raining=True)
+                if case=="yellow": c["race_flag"]="YELLOW"
+                if case=="vsc": c["vsc_reference"]=35.
+                if case=="start": obs["turn"]=100
+                if case=="merging": c["pit"]["phase"]="MERGING"
+                if case=="damage": c["aero_damage"]=.05
+                if case=="wear": c["wear"]=.95
+                if case=="qualifying": obs["qualifying"]={}
+                self.assertAlmostEqual(bot.traffic(obs,0.,90.,0.)[0],60.+.8*(18.-20.5))
+
     def test_nested_fields_keep_driver_and_qualifying(self):
         for track in IDS:
             for seed in (7,11):
