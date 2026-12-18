@@ -79,6 +79,7 @@ export async function createCar(layout){
     paint.color.set(map?'#ffffff':'#e8ebee')
     paint.needsUpdate=true
     car.userData.livery=key
+    car.userData.numbered=numbered
     car.userData.credits=numbered?credits+' AIF1 team colours and numbers.':team?credits+' '+team.credit:credits
     return true
   }

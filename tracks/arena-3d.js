@@ -15,7 +15,7 @@ import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
-import {paintAtlas,unwrap} from './paint.js'
+import {paintAtlas,alignRaceWrap,unwrap} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
@@ -261,7 +261,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           autumnCar=base.clone()
           autumnCar.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o,autumn)})
         }
-        base.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o)})
+        alignRaceWrap(base.getObjectByName('BODY_1'),false)
         let i=0
         for(const t of unique.values()){
           const img=images[i++]

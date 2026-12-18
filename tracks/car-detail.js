@@ -1,32 +1,46 @@
 import * as T from 'three'
+import {MeshoptSimplifier} from 'meshoptimizer'
 
-// 保留 UV 岛边界，远景只换索引。 Share vertex buffers and avoid collapsing across UV islands.
-const middle=new WeakMap(),distant=new WeakMap()
-function simplify(g,reduced,scale){
-  if(reduced.has(g))return reduced.get(g)
-  const {position:p,uv}=g.attributes,source=g.index.array
-  const count=Math.min(source.length,g.drawRange.count)
-  const buckets=new Map(),ids=new Uint32Array(p.count)
-  for(let i=0;i<p.count;i++){
-    let key=Math.round(p.getX(i)*scale)+512*(Math.round(p.getY(i)*scale)+512*Math.round(p.getZ(i)*scale))
-    if(uv)key+=134217728*(Math.floor(uv.getX(i)*12)+64*Math.floor(uv.getY(i)*12))
-    if(!buckets.has(key))buckets.set(key,i)
-    ids[i]=buckets.get(key)
+await MeshoptSimplifier.ready
+
+// Collapse connected edges instead of welding nearby panels through air.
+// Normals and UVs participate in the error metric. All cars share the indices.
+const levels=new WeakMap()
+function simplify(g){
+  if(levels.has(g))return levels.get(g)
+  const {position:p,normal:n,uv,rainLight}=g.attributes
+  const xyz=p.isInterleavedBufferAttribute||!(p.array instanceof Float32Array)
+    ?new Float32Array(p.count*3):p.array
+  const weights=[.022,.022,.022]
+  if(uv)weights.push(.85,.85)
+  if(rainLight)weights.push(.018)
+  const attrs=new Float32Array(p.count*weights.length)
+  for(let i=0,j=0;i<p.count;i++){
+    if(xyz!==p.array){
+      xyz[3*i]=p.getX(i);xyz[3*i+1]=p.getY(i);xyz[3*i+2]=p.getZ(i)
+    }
+    attrs[j++]=n.getX(i);attrs[j++]=n.getY(i);attrs[j++]=n.getZ(i)
+    if(uv){attrs[j++]=uv.getX(i);attrs[j++]=uv.getY(i)}
+    if(rainLight)attrs[j++]=rainLight.getX(i)
   }
-  const indices=[]
-  for(let i=0;i<count;i+=3){
-    const a=ids[source[i]],b=ids[source[i+1]],c=ids[source[i+2]]
-    if(a!==b&&b!==c&&c!==a)indices.push(a,b,c)
+
+  // UHD appends a shadow-only range to the same index buffer.
+  const {start,count}=g.drawRange
+  const source=g.index.array.subarray(start,start+count)
+  function reduce(indices,ratio,error){
+    const target=3*Math.floor(source.length/3*ratio)
+    const [next]=MeshoptSimplifier.simplifyWithAttributes(indices,xyz,3,attrs,weights.length,
+      weights,null,target,error,['ErrorAbsolute'])
+    const lod=new T.BufferGeometry()
+    for(const [name,attr] of Object.entries(g.attributes))lod.setAttribute(name,attr)
+    lod.setIndex(new T.BufferAttribute(next,1))
+    return lod
   }
-  let far=g
-  if(indices.length&&indices.length<count*.85){
-    far=new T.BufferGeometry()
-    for(const [name,attr] of Object.entries(g.attributes))far.setAttribute(name,attr)
-    far.setIndex(indices)
-    g.addEventListener('dispose',()=>far.dispose())
-  }
-  reduced.set(g,far)
-  return far
+  const mid=reduce(source,.36,.0025)
+  const far=reduce(mid.index.array,.082,.008)
+  g.addEventListener('dispose',()=>{mid.dispose();far.dispose();levels.delete(g)})
+  levels.set(g,{mid,far})
+  return levels.get(g)
 }
 
 export function bindDetail(car){
@@ -34,9 +48,13 @@ export function bindDetail(car){
   car.traverse(mesh=>{
     if(!mesh.isMesh||mesh.name==='GroundShadow')return
     const near=mesh.geometry
-    const hidden=mesh.parent.name==='STEER_BASE'||/^BODY_[689]$|^BODY_10$/.test(mesh.name)
-    if(!hidden&&(!near.index||near.index.count<3000))return
-    parts.push({mesh,near,mid:hidden?null:simplify(near,middle,52),far:hidden?null:simplify(near,distant,20)})
+    if(mesh.parent.name==='STEER_BASE'){
+      parts.push({mesh,near,mid:null,far:null})
+      return
+    }
+    if(!near.index||near.index.count<3000||!near.attributes.normal)return
+    if(mesh.material.name==='Optics · lenses')lensEmission(near)
+    parts.push({mesh,near,...simplify(near)})
   })
   car.detailParts=parts
   car.detailLevel=0
@@ -59,8 +77,50 @@ export function updateDetail(cars,camera){
   }
 }
 
-// 三组灯片共用一次绘制，跟随车身俯仰。 One draw for the centre and both endplate LEDs.
+// Only the red glass on the rear of the optics assembly emits. Keep the camera,
+// mounting screws, mirror indicators and bezels on the same shaded draw.
+function lensEmission(g){
+  if(g.attributes.rainLight)return
+  const {position:p,color:c}=g.attributes
+  const glow=new T.Uint8BufferAttribute(new Uint8Array(3*p.count),3,true)
+  for(let i=0;i<p.count;i++){
+    const z=p.getZ(i),x=p.getX(i),y=p.getY(i)
+    if(z>-2.6||c.getX(i)<.025||c.getX(i)<4*Math.max(c.getY(i),c.getZ(i)))continue
+    let strength,core
+    if(Math.abs(x)<.1){
+      // The elliptic lens has 96 angular stations. Leave the central camera dark.
+      const a=Math.atan2((y-.311)/.067,x/.038)
+      core=T.MathUtils.smoothstep(-z,2.6476,2.6487)*(.5+.5*Math.cos(16*a))**2
+      strength=.09+.54*T.MathUtils.smoothstep(-z,2.646,2.6487)+.35*core
+    }else{
+      // The two tilted strips already have individual domed LEDs.
+      core=T.MathUtils.smoothstep(-z,2.6486,2.6500)
+      strength=.055+.92*T.MathUtils.smoothstep(-z,2.6485,2.6493)
+    }
+    glow.setXYZ(i,strength,.004*strength+.055*core,.002*strength+.016*core)
+  }
+  g.setAttribute('rainLight',glow)
+}
+
 export function bindRearLights(car){
+  const optics=car.parts.body.getObjectByName('BODY_6')
+  if(optics?.geometry.attributes.color&&optics.material.name==='Optics · lenses'){
+    lensEmission(optics.geometry)
+    const original=optics.material,material=original.clone(),power={value:0}
+    material.customProgramCacheKey=()=>original.customProgramCacheKey()+'-rain-light'
+    material.onBeforeCompile=(shader,renderer)=>{
+      original.onBeforeCompile(shader,renderer)
+      shader.uniforms.rainPower=power
+      shader.vertexShader='attribute vec3 rainLight; varying vec3 vRainLight;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\nvRainLight=rainLight;')
+      shader.fragmentShader='uniform float rainPower; varying vec3 vRainLight;\n'+shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vRainLight*rainPower;')
+    }
+    optics.material=material
+    car.rearLights={visible:false,power,dispose(){optics.material=original;material.dispose()}}
+    return
+  }
+  // Older, externally supplied garage exports have no coloured optics.
   const vertices=[]
   for(const [x,y,w] of [[0,.311,.05],[-.567,.806,.009],[.567,.806,.009]]){
     for(let i=-4;i<=4;i++){
@@ -70,9 +130,11 @@ export function bindRearLights(car){
   }
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
-  const lights=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0xff2010,toneMapped:false}))
+  const material=new T.MeshBasicMaterial({color:0xff2010,toneMapped:false})
+  const lights=new T.Mesh(geometry,material)
   lights.name='RearLights'
   lights.visible=false
+  lights.dispose=()=>{lights.removeFromParent();geometry.dispose();material.dispose()}
   car.parts.body.add(lights)
   car.rearLights=lights
 }
@@ -83,6 +145,7 @@ export function updateRearLights(cars,time,raining,night){
   for(const car of cars){
     const lamp=car.rearLights
     lamp.visible=on
-    if(on)lamp.material.color.setHex(raining?0xff2010:0xc61209)
+    if(lamp.power)lamp.power.value=on?(raining?1.85:.82):0
+    else if(on)lamp.material.color.setHex(raining?0xff2010:0xc61209)
   }
 }

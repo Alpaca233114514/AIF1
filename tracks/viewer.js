@@ -46,7 +46,7 @@ const atlas=shadowAtlas(web)
 const loader=new GLTFLoader(),cache=new Map()
 let showProfile
 const ids=['shanghai','monaco','barcelona','miami']
-const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special)
+const makeCar=await loadFleet(loader,unpack,atlas,window.liveryDriver,window.special,window.stockArt)
 let circuit,track,replay,mode='map',playing=false,now=0,duration=0,request=0,last=0,dirty=true
 const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]

@@ -55,8 +55,16 @@ try {
   const panel = page.locator('aif1-arena')
   const pick = s => panel.locator(s)
   const visit = async label=>panel.getByText(label,{exact:true}).first().click()
-  await page.goto(origin)
-  await visit('重试')
+  // Wait for the mocked feed separately from the 5 s UI render deadline.
+  async function expectFeed(status,trigger) {
+    const [response] = await Promise.all([
+      page.waitForResponse(origin+'feed',{timeout:15000}),
+      trigger()
+    ])
+    assert.equal(response.status(),status)
+  }
+  await expectFeed(503,()=>page.goto(origin))
+  await expectFeed(200,()=>visit('重试'))
   await pick('#race tbody').waitFor()
   assert.deepEqual(await pick('#race tbody td:first-child').allTextContents(),['1','1','—'])
   assert.equal(await pick('#rank').isVisible(),false)

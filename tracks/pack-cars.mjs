@@ -29,15 +29,19 @@ export async function packCars(add,args=process.argv.slice(4)){
   }
   // 旧导出只取车衣，三款共用一份精模。 Keep only the wrap image from each legacy export.
   add('chassis',await readFile('assets/chassis-low.glb'))
+  const artwork=[]
   for(const name of ['04-gemini','06-gpt','03-claude']){
     const bytes=await readFile('models/'+name+'.glb')
     const start=28+bytes.readUInt32LE(12)
     const doc=JSON.parse(bytes.toString('utf8',20,start-8))
+    const meta=doc.nodes.find(o=>o.name==='AIF1')?.extras
+    // Earlier garage exports recorded the numbered layout only in the credit.
+    if(meta?.livery&&!(meta.numbered??meta.credits?.endsWith('AIF1 team colours and numbers.')))artwork.push(name)
     const paint=doc.materials.find(m=>m.name==='AIF1_Wrap')
     const texture=doc.textures[paint.pbrMetallicRoughness.baseColorTexture.index]
     const view=doc.bufferViews[doc.images[texture.source].bufferView]
     const offset=start+(view.byteOffset??0)
     add(name,bytes.subarray(offset,offset+view.byteLength))
   }
-  return {liveryDriver,special}
+  return {liveryDriver,special,artwork}
 }

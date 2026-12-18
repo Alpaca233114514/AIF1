@@ -19,6 +19,7 @@ const modules={
   'three':'build/three.module.min.js',
   '../utils/BufferGeometryUtils.js':'examples/jsm/utils/BufferGeometryUtils.js',
   'meshopt':'examples/jsm/libs/meshopt_decoder.module.js',
+  'meshoptimizer':'./node_modules/meshoptimizer/meshopt_simplifier.module.js',
   './paint.js':'./paint.js',
   './car-detail.js':'./tracks/car-detail.js',
   'loader':'examples/jsm/loaders/GLTFLoader.js',
@@ -46,8 +47,8 @@ for(const id of ids){
   if(JSON.stringify(replays[id].header.checkpoints)!==JSON.stringify(JSON.parse(files[id+'.json']).checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
 }
-const {liveryDriver,special}=await packCars((key,bytes)=>{files[key]=bytes})
-files.data=Buffer.from(JSON.stringify({sources,replays,liveryDriver,special}))
+const cars=await packCars((key,bytes)=>{files[key]=bytes})
+files.data=Buffer.from(JSON.stringify({sources,replays,...cars}))
 const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/octet-stream" id="pkg-'+id+'">'+gzipSync(bytes,{level:7}).toString('base64')+'</script>').join('\n')
 async function boot(){
   try{
@@ -58,8 +59,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays,liveryDriver,special}=JSON.parse(new TextDecoder().decode(await unpack('data')))
-    window.liveryDriver=liveryDriver;window.special=special
+    const {sources,replays,liveryDriver,special,artwork}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver;window.special=special;window.stockArt=artwork
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){
@@ -73,6 +74,7 @@ async function boot(){
   }
 }
 const credits=['Layout data: https://github.com/bacinger/f1-circuits',await read('tracks/source/LICENSE.md'),
+  'Meshoptimizer',await read('node_modules/meshoptimizer/LICENSE.md'),
   'Mediabunny 1.66.7, MPL-2.0, source: https://github.com/Vanilagy/mediabunny/tree/v1.66.7',await read('node_modules/mediabunny/LICENSE'),
   'Three.js',await read('node_modules/three/LICENSE'),'Local race runner: https://github.com/chen-006/meow-ai-arena',await read('tracks/arena/LICENSE'),
   'F1 2026 concept by Qvist Designs https://qvistdesigns.framer.website/ and AM26 steering wheel by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',

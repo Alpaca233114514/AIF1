@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "mediabunny": "1.66.7",
+    "meshoptimizer": "0.24.0",
     "three": "0.180.0",
     "three-gpu-pathtracer": "0.0.24",
     "three-mesh-bvh": "0.9.3"
