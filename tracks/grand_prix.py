@@ -34,7 +34,7 @@ class GrandPrix(Game):
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
-                 aero_model=None,legacy_clock=True,legacy_blue=False):
+                 aero_model=None,legacy_clock=True,legacy_blue=False,legacy_weaving=False):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
@@ -70,6 +70,9 @@ class GrandPrix(Game):
         if self.physics=="grip-19" and penalties and not self.classic and not legacy_blue:
             from blue_flags import BlueFlags
             self.control.blue = BlueFlags()
+            if not legacy_weaving:
+                from weaving import Weaving
+                self.control.weaving = Weaving()
         key = self.track["id"]
         full = int((260000 if key=="monaco" else 290000)//self.length)+1
         self.laps = full if ruleset.laps is None else (6 if legacy_six else ruleset.laps)
@@ -131,6 +134,7 @@ class GrandPrix(Game):
     def header(self):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
                     **(dict(blue_review=1) if getattr(self.control,"blue",None) else {}),
+                    **(dict(weaving_review=1) if getattr(self.control,"weaving",None) else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,

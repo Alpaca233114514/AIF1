@@ -172,7 +172,7 @@ const causes={
 const rulings={collision_loss:'碰撞致损',repeat_contact:'重复撞击',no_return:'未按时还位',rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压',
-  blue_flag:'蓝旗未让行',slow_driving:'持续慢驶',race_time_limit:'比赛时间到 · 未完赛',driver_retired:'车手程序终止'}
+  weaving:'反复变线封堵',blue_flag:'蓝旗未让行',slow_driving:'持续慢驶',race_time_limit:'比赛时间到 · 未完赛',driver_retired:'车手程序终止'}
 
 function pitSpeedLabel(prior,recent,i,lane){
   if(!Number.isFinite(lane?.limit))return '维修区超速'
@@ -238,6 +238,7 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
   const resolved=new Set()
   for(const f of [...recent].reverse()){
     for(const r of [...(f.control?.reviews||[])].reverse()){
+      if(r.reason==='weaving')continue
       if(r.reason==='blue_flag'){
         if(r.seat===focus&&r.decision==='warning')alerts.push(name(r.seat)+'　蓝旗让行警告')
         continue

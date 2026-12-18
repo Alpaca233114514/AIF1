@@ -9,6 +9,16 @@ from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_weaving_is_not_a_collision(self):
+        names = ["A","B"]
+        review = dict(turn=59,seat=0,other=1,reason="weaving",decision="penalty",covers=[13,38,59])
+        penalty = dict(turn=59,seat=0,reason="weaving",seconds=5)
+        doc = dict(header=dict(format="AIF1/1",track="shanghai",dt=.1),names=names,
+                   frames=[dict(turn=i,cars=[dict(s=i),dict(s=i-10)]) for i in (0,13,38,59)],
+                   result=dict(stats=dict(reviews=[review],penalties=[penalty])))
+        labels = [m["label"] for m in project(doc,"shanghai",names,{})["moments"]]
+        self.assertEqual(labels,["A · 反复变线封堵 B +5s"])
+
     def test_blue_flag_is_not_a_collision(self):
         names = ["A","B"]
         reviews = [dict(turn=i,seat=0,other=1,reason="blue_flag",decision=d)

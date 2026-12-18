@@ -34,6 +34,15 @@ class ScriptedDriver:
 
 class RecordingTests(unittest.TestCase):
     @patch.object(core, "Bot", ScriptedDriver)
+    def test_before_and_after_weaving_review(self):
+        for legacy in (True,False):
+            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp",legacy_weaving=legacy),
+                                   [["stub"]],["Driver"],0,record="actions")
+            self.assertIn("blue_review",doc["header"])
+            self.assertEqual("weaving_review" in doc["header"],not legacy)
+            self.assertEqual(verify(doc),13)
+
+    @patch.object(core, "Bot", ScriptedDriver)
     def test_blue_review_replay_versions(self):
         for legacy in (True,False):
             _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="short",legacy_blue=legacy),

@@ -11,6 +11,7 @@ class SportingControl(RaceControl):
         super().__init__(game.cars,game.machines,penalties=penalties)
         self.game=game
         self.blue=None
+        self.weaving=None
         self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
@@ -506,3 +507,5 @@ class SportingControl(RaceControl):
             c["vsc_reference"]=round(self.reference(c["s"]),3) if road and self.vsc else None
         if self.blue:
             self.blue.review(self,traces)
+        if self.weaving:
+            self.weaving.review(self,traces)
