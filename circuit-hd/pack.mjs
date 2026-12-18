@@ -52,7 +52,6 @@ const modules={
   './temporal.js':'./circuit-hd/temporal.js',
   './fuhd.js':'./circuit-hd/fuhd.js',
   'driver':'./tracks/arena-driver.mjs',
-  './paint.js':'./paint.js',
   './showcase.js':'./circuit-hd/showcase.js',
   'main':'./circuit-hd/viewer.js'
 }
