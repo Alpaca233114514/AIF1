@@ -1,4 +1,7 @@
 from collections import Counter
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from constructor import Machine, AERO_TRIAL, FIELDS
@@ -6,9 +9,35 @@ from direct_lab import create
 from game import IDS
 from grand_prix import LANES
 from regulation_lab import SUPPORT, SETUPS, WING_GRID, CompactRace, car, lineup, PLANS, compact
+from regulation_report import mark_penalties, read
 
 
 class RegulationTests(unittest.TestCase):
+    def test_report_counts_the_same_grid_again_in_another_race(self):
+        first = dict(cars=[dict(grid=1,penalty=0,finish_adjustment_s=0)],
+                     sanctions=[dict(seat=0),dict(seat=0)])
+        second = dict(cars=first["cars"],sanctions=[dict(seat=0)])
+        clean = dict(cars=first["cars"],sanctions=[])
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base/"reg-field.jsonl").write_text("\n".join(map(json.dumps,(first,second,clean))))
+            rows = read(base,"field")
+        self.assertEqual([r["cars"][0]["penalized"] for r in rows],[True,True,False])
+        self.assertFalse(any(r["cars"][0]["finish_addition"] for r in rows))
+
+    def test_served_penalties_and_grid_order(self):
+        cars = [dict(grid=i,penalty=5 if i==3 else 0,finish_adjustment_s=20 if i==4 else 0)
+                for i in (2,4,1,3)]
+        mark_penalties(dict(cars=cars,sanctions=[dict(seat=i) for i in (0,0,2)]))
+        self.assertEqual({c["grid"] for c in cars if c["penalized"]},{1,3,4})
+        self.assertEqual({c["grid"] for c in cars if c["finish_addition"]},{3,4})
+        self.assertEqual([c["penalty"] for c in cars],[0,0,0,5])
+
+    def test_unmatched_sanction(self):
+        with self.assertRaises(ValueError):
+            mark_penalties(dict(cars=[dict(grid=1,penalty=0,finish_adjustment_s=0)],
+                                sanctions=[dict(seat=1)]))
+
     def test_free_and_same_cost(self):
         base = car("stock")
         cost = Machine(base,aero_model=AERO_TRIAL).cost
