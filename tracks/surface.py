@@ -38,6 +38,8 @@ class SurfaceRace(DirectRace):
     def make_tyre(self,kind):
         # 峰值、寿命、最佳温度、升温时间。 Peak, life, optimum and warm-up.
         wet = self.weather=="lasting"
+        if self.strategy and not wet and kind<=3:
+            return super().make_tyre(kind)
         if kind==5:
             return Tyres(kind,name="INTER",spec=(.85 if wet else .91,210.,98.,10.))
         if kind==6:

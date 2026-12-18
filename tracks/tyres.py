@@ -9,14 +9,25 @@ SPECS = ((1.021, 113., 94., 7.), (1., 190., 98., 10.), (.995, 275., 102., 14.))
 RACE_SPECS = ((1.04, 119., 94., 7.), SPECS[1], (.976, 275., 102., 14.))
 
 
+# C1 至 C5 是模拟配方，按赛道负荷提名连续三档。 Nominate three adjacent dry compounds.
+COMPOUNDS = ((.972, 325., 104., 15.), (.991, 260., 101., 12.),
+             (1.009, 202., 98., 10.), (1.028, 151., 95., 8.), (1.042, 114., 92., 6.))
+SOFTEST = {"silverstone":3, "barcelona":3, "suzuka":3, "spa":4,
+           "shanghai":4, "miami":4, "monza":5, "monaco":5, "baku":5}
+
+
 class Tyres:
-    def __init__(self, compound, *, name=None, spec=None, balanced=False):
+    def __init__(self, compound, *, name=None, spec=None, balanced=False, range_top=None):
+        self.compound = range_top-compound+1 if range_top else None
+        if self.compound:
+            spec = COMPOUNDS[self.compound-1]
         self.kind = compound
         self.name = name or NAMES[compound-1]
         self.peak, self.km, self.opt, self.tau = spec or (RACE_SPECS if balanced else SPECS)[compound-1]
         self.slick_peak = None
         self.distance = 0.
         self.life = [1.]*4
+        self.overrun = [0.]*4
         self.skin = [75.]*4
         self.core = [72.]*4
         self.damage = [0.]*4
@@ -30,6 +41,11 @@ class Tyres:
             loss = .045*(1-life)+.45*max(0., .36-life)**1.65+.82*max(0., .15-life)
             # 残余沟深决定排水能力。 Worn grooves approach slick contact on the same wet road.
             peak = self.peak if self.slick_peak is None else self.slick_peak+(self.peak-self.slick_peak)*life
+            if self.compound:
+                # 磨耗末段逐步失速，耗尽时保留回站抓地。 Continuous decline into a worn carcass.
+                loss = .065*(1-life)+.19*max(0.,1-life/.38)**2+min(.14,self.overrun[i]*.7)
+                self.grip[i] = peak*max(.60, 1-heat-loss-self.damage[i])
+                continue
             self.grip[i] = peak*max(.48, 1-heat-loss-self.damage[i]) if life>0 else .30
         self.brake = min(1.04, .33*sum(self.grip[:2])+.17*sum(self.grip[2:]))
         self.drive = min(1.04, sum(self.grip[2:])*.5)
@@ -77,7 +93,10 @@ class Tyres:
             # 按实际滑行距离累积额外磨损。 Extra wear scales with distance spent sliding.
             slide_distance = ds*sliding if isinstance(slide,tuple) else 32*sliding
             wear = (ds*stress*(1+hot*.025)+slide_distance*load)*scrub*scale
-            self.life[i] = max(0., self.life[i]-wear/(1000*self.km))
+            remaining = self.life[i]-wear/(1000*self.km)
+            if self.compound and remaining<0:
+                self.overrun[i] -= remaining
+            self.life[i] = max(0., remaining)
         self.refresh()
 
     def state(self):

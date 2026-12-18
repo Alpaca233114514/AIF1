@@ -100,3 +100,16 @@ node circuit-hd/test-view.mjs circuit-hd/preview-new.html
 新构建的九站演示均为 Attack、Pace 和 Vector 驾驶相同 Astra 的 12 圈比赛，使用 Python 3.10+。直接运行不带参数的巴库脚本仍保留旧六圈演示，生成旧回放需要 g++ 或 clang++。若已构建普通版，可在 `--hd` 后追加 `--replays tmp/viewer-日期时间/short`，路径用上次构建时打印的目录。核验脚本直接读取已打包文件，对照赛道数据、主路面边界和检查门，并可将 GLB 导出到第二个参数指定的目录。浏览器测试的可选第二个参数用于导入摩纳哥回放，需要文件名含 monaco。
 
 沿用[赛道数据许可](../tracks/source/LICENSE.md)与[项目资产署名](../README.md#来源与许可)。完整署名保留在离线文件中。
+
+## 22 车 UHD 展示
+
+从仓库根目录运行，先按项目说明安装锁定依赖并生成三款基础模型。输出目录与 HTML 使用新路径，避免覆盖已有回放。
+
+~~~powershell
+python -X utf8 tracks/showcase22.py dist/grid22 --track shanghai
+node --max-old-space-size=6144 circuit-hd/pack.mjs dist/grid22 dist/grid22.html --uhd --showcase
+~~~
+
+省略 --track 可跑八站和巴库。七款基础设计和十五款衍生车使用不同硬件，统一在本地进程内驾驶，银石为持续降雨，其他站为干地。展示页按发车席位配色编号。展示快照只用于观赛，不能作为裁判复算文件或天梯成绩。全站包较大，建议先跑单站。
+
+地址后可加 `?track=shanghai&driver=Astra-01&at=300&still`。at 以秒计，still 表示定位后暂停，省略时自动播放。未指定车手时默认跟拍 Meridian 07。原有打包命令和用户导入的回放保留原来的涂装逻辑。阿布扎比夜赛和动态雨效依赖单独的渲染版本。

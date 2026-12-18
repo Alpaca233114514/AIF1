@@ -36,6 +36,7 @@ export function simulate(d,kmh,front=d.front_wing.angle,rear=d.rear_wing.angle,h
   const clean = q*wings+floorLoad
   const down = clean*(1-.12*draft)
   const drag = q*(.76+fd+rd+.135*d.cooling.intake_area/.12+.04*d.cooling.core_depth/.055+
+    .08*((fl/d.front_wing.width)**2+(rl/d.rear_wing.width)**2)+
     .055*sensitivity*load**2+.35*sensitivity*(load**2-1)+
     .12*Math.max(0,d.cooling.core_depth/.055-1)**2)*(1-.14*draft)*(1-.025*relief)
   const moment = q*bias-(d.floor.cp_offset_mm??0)/3400*floorLoad
@@ -183,8 +184,8 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
       ' N　1 g 制动前移 '+Math.round(current.transfer)+' N'
     const motor = car.power_unit.boost_kw*car.power_unit.deploy/100
     const attack = battery(motor*1.65,car.power_unit.boost_kw)
-    controls.querySelector('.electric').textContent = 'ERS 满电 '+battery(motor,car.power_unit.boost_kw).seconds.toFixed(1)+' s　超车 '+
-      attack.draw.toFixed(1)+' kW / '+attack.seconds.toFixed(1)+' s'
+    const normal = battery(motor*Math.min(1,Math.max(0,(96-speed/3.6)/24)),car.power_unit.boost_kw)
+    controls.querySelector('.electric').textContent = 'ERS 满电 '+normal.draw.toFixed(1)+' kW　超车 '+attack.draw.toFixed(1)+' kW'
     metrics.forEach(([key,,unit,precision],i)=>{
       const target = controls.querySelector('[data-metric="'+key+'"]')
       target.querySelector('b').textContent = current[key].toFixed(precision)+unit

@@ -79,7 +79,7 @@ def wing(w):
 
 
 class Machine:
-    def __init__(self, raw, legacy=False, *, adjustable=True, balanced=True, aero_model=None):
+    def __init__(self, raw, legacy=False, *, adjustable=True, balanced=True, strategy=True, aero_model=None):
         self.legacy = legacy
         d = self.design = normalize(raw)
         front, fl, fd = wing(d["front_wing"])
@@ -140,6 +140,10 @@ class Machine:
         self.spring = (s["stiffness"]-65)/30
         self.damper = (s["damping"]-.6)/.3
         self.scrub = 1+.28*abs(self.spring)+.22*abs(self.damper)+.6*self.balance+.15*(self.mass-800)/20
+        self.strategy = strategy and balanced and self.adjustable
+        if self.strategy:
+            # 剩余翼尖涡损失按升力与翼展估算。 Residual tip losses scale with squared lift per span.
+            self.drag += .08*((fl/d["front_wing"]["width"])**2+(rl/d["rear_wing"]["width"])**2)
         self.costs = dict(front_wing=3+8*front, rear_wing=3+10*rear,
                           floor=4+5*depth**2+2*ramp**2+12*max(0,depth*ramp-1.2)**2, suspension=5,
                           power_unit=12+12*((self.power-600)/200)**2+5*(self.motor/160)**2
