@@ -9,6 +9,24 @@ from workshop import PRESETS
 
 
 class SportTests(unittest.TestCase):
+    def test_legacy_weather_requires_countback(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import ladder
+        with TemporaryDirectory() as tmp:
+            db = str(Path(tmp)/"season.db")
+            for action in ("board","history","audit"):
+                args = ["ladder.py",action,"--db",db,"--legacy-surface","--legacy-timing"]
+                with self.subTest(action=action), patch("sys.argv",args):
+                    with self.assertRaisesRegex(ValueError,"--legacy-surface"):
+                        ladder.main()
+            args = ["ladder.py","board","--db",db,"--samples","0","--legacy-surface"]
+            with patch("sys.argv",args):
+                self.assertTrue(ladder.main()["rules"].endswith("-"+LEGACY))
+            with patch("sys.argv",args+["--energy"]):
+                self.assertTrue(ladder.main()["rules"].endswith("-"+LEGACY+"-"+ladder.ENERGY))
+
     def test_rain_classification(self):
         for wet,old,kind,ok in ((True,False,5,True),(True,False,6,True),(True,False,3,False),
                                 (False,False,6,False),(True,True,6,False)):
@@ -60,6 +78,10 @@ class SportTests(unittest.TestCase):
                     return json.load(f)
             race = read(e["file"])
             self.assertEqual(race["header"]["lap_recharge_kj"],RECHARGE)
+            q = read(e["qualifying"]["sessions"][0]["file"])
+            q["header"]["qualifying"].pop("tie_break")
+            with self.assertRaisesRegex(ValueError,"countback qualifying"):
+                audit_grid(e,race,lambda path:q)
             race["header"]["designs"][0]["front_wing"]["angle"] += 1
             with self.assertRaises(ValueError):
                 audit_grid(e,race,read)
