@@ -15,7 +15,7 @@ import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
-import {paintAtlas,alignRaceWrap,unwrap} from './paint.js'
+import {paintAtlas,alignRaceWrap,unwrapRaceCar} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
@@ -259,7 +259,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         if(liveries.some(t=>t.layout==='autumn')){
           // Only split seams on the optional car. Stock meshes stay shared.
           autumnCar=base.clone()
-          autumnCar.traverse(o=>{if(o.isMesh&&o.material.name==='AIF1_Wrap')unwrap(o,autumn)})
+          unwrapRaceCar(autumnCar,autumn)
         }
         alignRaceWrap(base.getObjectByName('BODY_1'),false)
         let i=0

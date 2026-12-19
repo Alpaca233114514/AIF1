@@ -5,7 +5,8 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {pitGhost,rig,place,releaseCar} from './motion.js'
-import {alignRaceWrap} from '../paint.js'
+import {alignRaceWrap,unwrapRaceCar} from '../paint.js'
+import {autumn,panelRect} from '../itasha/autumn.js'
 
 // 几何回归不依赖浏览器图片解码。 Skip image decoding for headless geometry checks.
 globalThis.self=globalThis
@@ -59,6 +60,58 @@ function checkWrap(mesh){
   art.geometry.dispose()
 }
 
+function checkAutumn(source){
+  const car=source.clone(),stock=source.getObjectByName('BODY_1').geometry
+  const original=stock.attributes.uv.array.slice()
+  unwrapRaceCar(car,autumn)
+  // Projecting an optional private skin must not change the shared race car.
+  const shell=car.getObjectByName('BODY_1')
+  assert.notEqual(shell.geometry,stock)
+  assert.deepEqual(stock.attributes.uv.array,original)
+  assert.equal(count(source),count(car))
+  const {position:p,uv}=shell.geometry.attributes
+  const hit=new Set()
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i),s=Math.sign(x)
+    const a=uv.getX(i)*autumn.width,b=uv.getY(i)*autumn.height
+    assert.ok(Number.isFinite(a)&&Number.isFinite(b)&&a>0&&a<autumn.width&&b>0&&b<autumn.height)
+    if(Math.abs(x)>.28&&y>.37&&y<.53&&z<-.47&&z>-1.12){
+      assert.ok(a>=panelRect[0]&&a<=panelRect[0]+panelRect[2])
+      assert.ok(b>=panelRect[1]&&b<=panelRect[1]+panelRect[3])
+      hit.add('portrait'+s)
+    }
+    if(z>.68&&z<.87&&Math.abs(x)>.22&&Math.abs(x)<.56&&y>.43&&y<.5){
+      assert.ok(Math.abs(a-(3570+(.78-z)*s*1080))<1,JSON.stringify({x,y,z,a,b}))
+      assert.ok(Math.abs(b-(1132-y*1000))<1)
+      hit.add('word'+s)
+    }
+    if(z>1.99&&z<2.16&&y>.46&&Math.abs(x)<.06){
+      assert.ok(Math.abs(a-575)<95&&Math.abs(b-1650)<60)
+      hit.add('nose')
+    }
+  }
+  assert.equal(hit.size,5)
+  const flap=car.getObjectByName('WING_REAR_2').geometry.attributes.uv
+  for(let i=0;i<flap.count;i++){
+    assert.ok(flap.getY(i)*autumn.height>2080&&flap.getY(i)*autumn.height<2426)
+  }
+  // At full constructor width the movable rear wing used to cut through
+  // the side number. Keep the span inside the plates at either DRS angle.
+  const rear={width:1.2,angle:14,chord:.48}
+  rig(car,{suspension:{ride_height:.044},rear_wing:rear,front_wing:{width:1.99,chord:.36,angle:11}})
+  for(const part of car.parts.wings.slice(0,2)){
+    for(const angle of [part.userData.trim,part.userData.trim-.27]){
+      part.rotation.x=angle
+      const span=new T.Box3().setFromObject(part,true)
+      assert.ok(Math.max(-span.min.x,span.max.x)<.507)
+    }
+  }
+  assert.equal(rear.width,1.2)
+  bindDetail(car)
+  const detail=car.detailParts.find(part=>part.mesh===shell)
+  for(const level of [detail.mid,detail.far])assert.equal(level.attributes.uv,uv)
+}
+
 function checkLamps(car){
   const mesh=car.getObjectByName('BODY_6')
   assert.ok(mesh.visible)
@@ -86,7 +139,10 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   const bytes=await readFile('assets/'+file)
   const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
   scene.updateMatrixWorld(true)
-  if(file==='chassis-low.glb')checkWrap(scene.getObjectByName('BODY_1'))
+  if(file==='chassis-low.glb'){
+    checkAutumn(scene)
+    checkWrap(scene.getObjectByName('BODY_1'))
+  }
   const cars=Array.from({length:22},(_,i)=>{
     const car=scene.clone()
     bindDetail(car)

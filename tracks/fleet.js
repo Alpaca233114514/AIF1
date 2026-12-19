@@ -67,7 +67,7 @@ export async function loadFleet(loader,unpack,atlas,owner,special,artwork=[],uhd
     const id=drivers.indexOf(name)
     const index=id<0?carIndex(name,seat,owner):skin.length+id
     const car=fleet[index].clone()
-    if(index<3||id>=0)bindDetail(car)
+    if(index<3||id>=0||car.getObjectByName('AIF1')?.userData.chassis==='chassis-low')bindDetail(car)
     return car
   }
 }

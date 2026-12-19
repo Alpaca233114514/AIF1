@@ -1,5 +1,7 @@
 # 直接驾驶 · direct-1
 
+单文件 C++17 车手、配套设计和干湿地换位对照见 [Nova N19](NOVA19.md)。
+
 本地合测版默认以方向和踏板控制 AI。车辆零件、造车成本和赛道不变。沿用 Grip-17、#31 的复算及 #30 本地试验开关。2026-12-16 复核 [Arena 首页](https://arena.meowllm.top/rank/)所指的 [agents.md](https://arena.meowllm.top/rank/agents.md)，对应回旋镖。以下是 AIF1 本地扩展，各阶段仍按 [budget.py](arena/budget.py) 各自计时。
 
 ```powershell
