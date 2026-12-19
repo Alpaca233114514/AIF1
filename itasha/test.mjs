@@ -40,6 +40,22 @@ try{
   for(const view of ['hero','left','right','back','top','detail']){
     await page.click('button[data-view='+view+']')
     assert.equal(await page.getAttribute('#studio','data-view'),view)
+    if(view==='left'||view==='right'){
+      // A material with stale vertex colours renders a black shell, even
+      // though a GLB with a fully valid colour texture can still be exported.
+      const ink=await page.locator('#studio canvas').evaluate(canvas=>{
+        const c=document.createElement('canvas')
+        c.width=640;c.height=320
+        const g=c.getContext('2d')
+        g.drawImage(canvas,0,0,c.width,c.height)
+        const {data}=g.getImageData(183,100,274,130)
+        let red=0
+        for(let i=0;i<data.length;i+=4)
+          if(data[i+3]>245&&data[i]>135&&data[i]>data[i+1]*1.65&&data[i]>data[i+2]*1.2)red++
+        return red
+      })
+      assert.ok(ink>90,`${view} side lost the red sidepod graphics (${ink} px)`)
+    }
     await page.mouse.move(1,1)
     await page.screenshot({path:folder+'/'+view+'.jpg',quality:96})
   }
@@ -63,6 +79,12 @@ try{
   const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
   assert.equal(json.nodes.find(n=>n.name==='AIF1').extras.livery,'adachi-autumn')
   assert.equal(json.nodes.filter(n=>/^WHEEL_..$/.test(n.name)).length,4)
+  assert.equal(json.nodes.filter(n=>/^WHEEL_.._BAND$/.test(n.name)).length,4)
+  const mesh=name=>json.meshes[json.nodes.find(n=>n.name===name).mesh].primitives[0]
+  assert.equal(json.materials[mesh('BODY_6').material].name,'Optics · lenses')
+  assert.equal(json.materials[mesh('BODY_1').material].name,'AIF1_Wrap')
+  assert.ok(json.accessors[mesh('BODY_1').attributes.TEXCOORD_0].count>100000)
+  assert.equal(mesh('BODY_1').material,mesh('WING_REAR_2').material)
   if(mascot)assert.match(json.nodes.find(n=>n.name==='AIF1').extras.credits,/军需官/)
   const cars=new Map()
   const {liveryDriver:driver}=await packCars((k,v)=>cars.set(k,v),['--livery','adachi',model])

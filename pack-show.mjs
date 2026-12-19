@@ -46,8 +46,9 @@ for(const [name,file] of Object.entries(modules)){
 const mascot=autumn&&!cover&&existsSync('assets/quartermaster-race.png')
 const artwork=autumn?(cover?['cover']:mascot?['quartermaster-race']:[]):Object.keys(teams)
 const missing=[]
-for(const key of ['chassis',...artwork]){
-  const model=key==='chassis'
+const chassis=autumn?'chassis-low':'chassis'
+for(const key of [chassis,...artwork]){
+  const model=key===chassis
   let bytes,mime=model?'model/gltf-binary':'image/png'
   try{
     bytes=await readFile(key==='cover'?cover:'assets/'+key+(model?'.glb':'.png'))

@@ -3,15 +3,29 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-import { paintAtlas, unwrap } from './paint.js'
+import { paintAtlas, unwrap, unwrapRaceCar } from './paint.js'
 import { teams } from './liveries.js'
 import { assetURL } from './show-car.js'
 
 export { teams }
 
 export async function createCar(layout){
-  const {scene:car}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetURL('chassis'))
+  const {scene:car}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetURL(layout?.chassis??'chassis'))
   car.updateMatrixWorld(true)
+  if(layout?.chassis==='chassis-low'){
+    // Race wheels have their own sidewalls and stripes. Retain the original
+    // optics, moving parts, materials and attribution in the exported GLB.
+    const paint=unwrapRaceCar(car,layout)
+    // The blank chassis uses vertex tints. The printed panels get their
+    // full colour from the new atlas and no longer carry COLOR_0.
+    paint.vertexColors=false
+    paint.clearcoat=.22
+    car.name='AIF1'
+    car.userData.chassis=layout.chassis
+    car.userData.credits=car.getObjectByName('LC26').userData.credits
+    car.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
+    return {car,paint}
+  }
   const paint=new T.MeshStandardMaterial({metalness:.18,roughness:.32})
   paint.name='AIF1_Wrap'
   const marking=new T.MeshStandardMaterial({color:0xe3e0d6,roughness:.72})

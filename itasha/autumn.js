@@ -1,8 +1,43 @@
 // FM · Autumn edition. Coordinates are in atlas pixels, +Z is the nose.
 // Size text and numbers separately on the two sides so the lettering never mirrors.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+const smooth=(a,b,x)=>{
+  const t=clamp((x-a)/(b-a),0,1)
+  return t*t*(3-2*t)
+}
 export const autumn={
+  chassis:'chassis-low',
   width:4096,height:3072,
+  // The current race shell comes with separate UV islands, including the
+  // small folded lips. Classify entire pieces to keep lettering off the halo
+  // and stripes continuous around the sidepod, even on long triangles.
+  zones(mesh,islands){
+    if(mesh.name!=='BODY_1')return
+    const {position:p,uv}=mesh.geometry.attributes
+    const find=islands(mesh.geometry),parts=new Map()
+    for(let i=0;i<p.count;i++){
+      const id=find(i)
+      if(!parts.has(id))parts.set(id,{x:0,y:0,z:-Infinity,minZ:Infinity,zone:null})
+      const piece=parts.get(id),u=uv.getX(i)*3072,v=uv.getY(i)*2048
+      piece.x=Math.max(piece.x,Math.abs(p.getX(i)))
+      piece.y=Math.max(piece.y,p.getY(i))
+      piece.z=Math.max(piece.z,p.getZ(i))
+      piece.minZ=Math.min(piece.minZ,p.getZ(i))
+      if(v>260&&v<1260)piece.zone=u>1419?'side':'word'
+      else if(v>1280&&u<1880)piece.zone='nose'
+      else if(v>1280&&v<1900&&u>2540)piece.zone='front'
+      else if(v>1280&&v<1900&&u>1900&&u<2490)piece.zone='rear'
+    }
+    for(const piece of parts.values()){
+      const {x,y,z,minZ}=piece
+      if(piece.zone)continue
+      piece.zone=z<-.25&&x<.21&&y>.73?'fin':
+        minZ>1.9?'plane':
+        minZ>.15&&x>.7&&y<.53?'barge':
+        minZ>.28&&y<.7?'word':'trim'
+    }
+    return i=>parts.get(find(i)).zone
+  },
   island({x,y,z},mesh){
     const a=Math.abs(x)
     if(mesh.name==='WING_REAR_2')return 'flap'
@@ -19,15 +54,27 @@ export const autumn={
   },
   project(zone,{x,y,z},s){
     switch(zone){
-      case 'side':return [1200-z*1000,1170-y*1000]
-      case 'word':return [clamp(3570+(.727-z)*s*850,3090,4070),1170-y*1000]
-      case 'fin':return [clamp(820+(-.96-z)*1000,40,1580),clamp(2480+(1.08-y)*1150,2450,3050)]
-      case 'nose':return [clamp((2.79-z)*810,12,1860),1650+x*820]
+      case 'side':{
+        // Turn the printed band over the curved shoulder before the flat deck.
+        const crown=clamp((.365-Math.abs(x))/.19,0,1)*clamp((y-.51)/.11,0,1)
+        return [clamp(1200-z*1000,12,3050),1170-y*1000-225*crown*crown]
+      }
+      case 'word':return [clamp(3570+(.78-z)*s*1080,3090,4070),clamp(1132-y*1000,18,1190)]
+      case 'fin':return [clamp(820+(-.96-z)*1000,40,1580),clamp(2480+(1.064-y)*1150,2450,3050)]
+      case 'nose':{
+        // Fade to the navy swatch on the outer radius. Keep the centre
+        // linear so the upright number and Japanese lettering stay legible.
+        const width=.136+.043*(1-smooth(1,1.5,z))-.023*smooth(2.2,2.7,z)
+        const edge=smooth(.67,1,Math.abs(x)/width)
+        const tip=1-smooth(.63,.818,z)+smooth(2.54,2.75,z)
+        const row=Math.min(350,Math.hypot(820*Math.abs(x)+208*edge,328*tip))
+        return [clamp((2.79-z)*810,12,1860),1650+s*row]
+      }
       case 'rear':return [clamp(2210+s*(-z-2.357)*850,1930,2480),clamp(1447+(.765-y)*900,1280,2020)]
       case 'front':return [clamp(2800+s*(2.226-z)*910,2550,3050),clamp(1470+(.226-y)*1390,1305,2010)]
       case 'barge':return [clamp(3590+s*(.695-z)*940,3110,4070),clamp(1310+(.54-y)*1450,1280,2020)]
       case 'plane':return [2820+x*1190,clamp(2120+(z-1.85)*990,2100,3055)]
-      case 'flap':return [740-x*1200,clamp(2110+(.907-y)*2540,2090,2408)]
+      case 'flap':return [740-x*1370,clamp(2096+(.908-y)*3260,2090,2408)]
       default:return [128,86]
     }
   }
@@ -148,14 +195,16 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     shape(navy,'M0 1060L1045 1001L1650 1087L1910 1074L2240 1093L3072 974V1220H0Z')
     rect(navy,0,0,3072,464)
     line(gold,8,'M0 480H1300L1540 462H2600L2940 511H3072')
+    rect(grad(850,0,1180,0,navy,navy+'00'),0,0,1180,1220)
     if(panel&&image)ctx.drawImage(image,...panelRect)
   })
   // Shoulder wordmark.
   tile(3072,0,1024,1220,()=>{
-    rect(ink,0,0,1024,1220)
-    line(gold,9,'M0 542H1024')
+    rect(navy,0,0,1024,1220)
+    line(gold,7,'M120 568Q520 483 896 553')
     label('adachi',492,662,365,90,milk,wordmark)
-    shape(red,'M0 1001L1024 777V836L0 1152Z')
+    shape(red,'M89 873L923 756L725 801L460 807Z')
+    shape(gold,'M188 883L763 812L439 867Z')
     leaf(789,617,100,.37,red);leaf(228,731,54,-.7,gold,true)
   })
   // Nose. Face the number towards the front of the car.
@@ -171,10 +220,10 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     }
     leaf(287,393,108,1.01,red);leaf(359,356,47,1.35,gold,true)
     ctx.save();ctx.translate(575,400);ctx.rotate(Math.PI/2)
-    label('00',0,0,147,176,navy);ctx.restore()
-    label('安達としまむら',1010,398,497,55,navy,jp)
-    leaf(1376,415,89,1.86,red);leaf(1482,360,66,.6,gold,true)
-    label('adachi',1631,398,195,52,ink,wordmark)
+    label('00',0,0,132,165,navy);ctx.restore()
+    label('安達としまむら',1010,398,474,51,navy,jp)
+    leaf(1315,415,76,1.86,red);leaf(1378,341,51,.6,gold,true)
+    label('adachi',1475,398,160,46,ink,wordmark)
   })
   tile(1900,1240,620,815,()=>{
     rect(ink,0,0,620,815)
@@ -190,7 +239,7 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     rect(ink,0,0,550,810)
     shape(red,'M0 704L550 287V700L0 812Z')
     shape(gold,'M0 780L550 482V536L0 815Z')
-    label('FM',256,260,174,76,milk)
+    label('FM',256,279,166,62,milk)
     leaf(404,231,81,.4,red)
     line(gold,11,'M0 407L550 272')
     shape(red,'M0 513L550 238V365L0 543Z')
@@ -220,6 +269,7 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     line(gold,11,'M0 496L1600 216')
     leaf(605,242,137,-.58,red);leaf(906,293,103,.4,milk,true)
     leaf(762,289,65,.44,gold,true)
+    rect(grad(176,0,311,0,navy,navy+'00'),0,0,311,510)
     rect(navy,0,396,1600,236)
   })
   tile(1660,2070,2430,1002,()=>{
