@@ -14,7 +14,7 @@ ENTRY = "team version rank rating provisional races opponents tracks bootstrap_9
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish reason "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
-RULINGS = dict(no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
+RULINGS = dict(weaving="反复变线封堵",blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
                pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
@@ -214,6 +214,8 @@ def project(replay, track, names, layouts):
             r["reason"], "比赛接触 · 不处罚")
         verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
                    "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
+        if r["reason"] == "blue_flag":
+            verdict = "蓝旗让行警告"
         if r["reason"] == "slow_driving":
             verdict = "持续慢驶 · " + ("黑旗" if r["decision"]=="disqualified" else "黑白旗警告")
         moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
@@ -231,7 +233,7 @@ def project(replay, track, names, layouts):
         reason = RULINGS.get(p["reason"], "违规")
         if r:
             reason += " " + names[r["other"]]
-            if r["intent"]=="suspected":
+            if r.get("intent")=="suspected":
                 reason += " · 疑似主动撞击"
         cost = f'+{p["seconds"]}s' if p["seconds"] else ("DT" if p.get("type")=="DRIVE_THROUGH" else "SG")
         label = f'{names[seat]} · {reason} {cost}'

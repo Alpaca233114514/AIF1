@@ -42,7 +42,7 @@ class Qualifying(GrandPrix):
         seconds, self.cut = STAGES[stage]
         super().__init__(n, seed, designs, track=track, mode="short" if stage=="Q" else "gp", physics=physics,
                          legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review,legacy_clock=legacy_clock,
-                         aero_model=aero_model)
+                         aero_model=aero_model,legacy_blue=True)
         self.countback = stage=="Q" and getattr(self,"direct",False) and not legacy_timing
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback

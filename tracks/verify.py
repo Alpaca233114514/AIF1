@@ -110,6 +110,8 @@ def _verify(doc, expand):
                       penalties="-gp-3" not in h["rules"],experimental_limits=h.get("experimental_limits",False),
                       legacy_clock="leader_clock" not in h,
                       legacy_finish_review="finish_review" not in h,
+                      legacy_blue="blue_review" not in h,
+                      legacy_weaving="weaving_review" not in h,
                       legacy_limits=legacy_limits,
                       legacy_guidance=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-1",
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",

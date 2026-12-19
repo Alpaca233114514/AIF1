@@ -10,6 +10,8 @@ class SportingControl(RaceControl):
     def __init__(self,game,penalties):
         super().__init__(game.cars,game.machines,penalties=penalties)
         self.game=game
+        self.blue=None
+        self.weaving=None
         self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
@@ -495,8 +497,15 @@ class SportingControl(RaceControl):
             if road and self.circuit and not self.vsc and not z:
                 behind=[(self.gap(c,o),j) for j,o in enumerate(g.cars)
                         if running(o) and o["lane"]=="TRACK" and o["s"]>c["s"] and
-                        o["v"]>c["v"] and 0<self.gap(c,o)<1.2*o["v"]]
+                        (o["v"]>c["v"] or (self.blue and self.previous[i]["blue_for"]==j
+                         and o["v"]>=c["v"]-.2 and self.gap(c,o)<.8*o["v"])) and
+                        0<self.gap(c,o)<1.2*o["v"] and
+                        (not self.blue or not (c.get("ghost") or o.get("ghost") or self.zone(o["s"])))]
                 if behind:
                     c["blue_for"]=min(behind)[1]
             c["vsc_delta"]=round(self.delta.get(i,0.),4) if road and self.vsc else None
             c["vsc_reference"]=round(self.reference(c["s"]),3) if road and self.vsc else None
+        if self.blue:
+            self.blue.review(self,traces)
+        if self.weaving:
+            self.weaving.review(self,traces)

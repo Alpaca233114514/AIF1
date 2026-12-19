@@ -33,6 +33,23 @@ class ScriptedDriver:
 
 
 class RecordingTests(unittest.TestCase):
+    @patch.object(core, "Bot", ScriptedDriver)
+    def test_before_and_after_weaving_review(self):
+        for legacy in (True,False):
+            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="gp",legacy_weaving=legacy),
+                                   [["stub"]],["Driver"],0,record="actions")
+            self.assertIn("blue_review",doc["header"])
+            self.assertEqual("weaving_review" in doc["header"],not legacy)
+            self.assertEqual(verify(doc),13)
+
+    @patch.object(core, "Bot", ScriptedDriver)
+    def test_blue_review_replay_versions(self):
+        for legacy in (True,False):
+            _,doc = core.run_match(lambda n,s: GrandPrix(n,s,mode="short",legacy_blue=legacy),
+                                   [["stub"]],["Driver"],0,record="actions")
+            self.assertEqual("blue_review" in doc["header"],not legacy)
+            self.assertEqual(verify(doc),13)
+
     def test_formats_have_explicit_limits_and_sampling(self):
         expected = {"sprint": (1, 1, 10000, 35000), "short": (12, 1, 13000, 120000),
                     "gp": (54, 10, 80000, 600000)}
