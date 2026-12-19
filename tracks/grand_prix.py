@@ -103,6 +103,7 @@ class GrandPrix(Game):
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
         self.legacy_guidance = legacy_guidance
         self.stewards = PitControl(self) if self.physics in PIT_VERSIONS else None
+        self.live_pit_penalties = self.physics=="grip-19" and penalties and not self.classic
         if experimental_limits and (not self.stewards or mode!="short" or not penalties):
             raise ValueError("experimental limits require grip-14 or later short with penalties")
         self.experimental_limits = experimental_limits
@@ -135,6 +136,7 @@ class GrandPrix(Game):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
                     **(dict(blue_review=1) if getattr(self.control,"blue",None) else {}),
                     **(dict(weaving_review=1) if getattr(self.control,"weaving",None) else {}),
+                    **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,

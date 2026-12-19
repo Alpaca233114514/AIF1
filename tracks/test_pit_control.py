@@ -12,6 +12,60 @@ def race(n=1,**kw):
 
 
 class CorridorTests(unittest.TestCase):
+    def test_real_crossing_held_until_the_lead_car_enters(self):
+        g = race(2)
+        for i,c in enumerate(g.cars):
+            x = g.side*(4.85 if i==0 else 2.1)
+            c.update(s=g.length+g.entry-28-13*i,v=18.,left=x,line_target=x,splits=[14.,37.])
+            c["passed"] = sum(cp["s"]<=c["s"] for cp in g.checkpoints)
+        g.pits[0].update(request=3,phase="COMMITTED",line=g.length,
+                         guide_start=g.side*4.85,guide_s=g.cars[0]["s"])
+        deferred = False
+        for _ in range(26):
+            g.step({i:dict(v=18.,left=g.side*4.85) for i in (0,1)})
+            if g.stewards.deferred:
+                deferred = True
+                self.assertFalse(g.stewards.tickets[1])
+            if g.cars[0]["lane"]=="IN":
+                break
+        self.assertTrue(deferred)
+        self.assertEqual(g.cars[0]["lane"],"IN")
+        self.assertEqual(g.stewards.tickets[1][0]["status"],"PENDING")
+        self.assertEqual(g.cars[1]["penalty_s"],5)
+
+    def deferred_entry(self,lead,level=5,completed=0):
+        g = race(2)
+        line = (completed+1)*g.length
+        for i,c in enumerate(g.cars):
+            c.update(s=line+g.entry-(1 if i==lead else 14),v=18.,left=g.side*4.8,
+                     splits=[14.,37.],completed=completed,lap=completed+1)
+            c["passed"] = sum(cp["s"]<=c["s"] for cp in g.checkpoints)
+            g.pits[i].update(request=3,phase="COMMITTED",line=line)
+        # The previous review waits to see if the protected car actually enters.
+        g.stewards.deferred[lead] = [(1-lead,dict(level=level,id=1))]
+        g.step({i:dict(v=18.,left=g.side*4.8) for i in range(2)})
+        self.assertEqual(g.cars[lead]["lane"],"IN")
+        return g
+
+    def test_deferred_entry_time_survives_following_car_publication(self):
+        for lead in (0,1):
+            with self.subTest(lead=lead):
+                g = self.deferred_entry(lead)
+                c,t = g.cars[1-lead],g.stewards.tickets[1-lead][0]
+                self.assertEqual(t["status"],"PENDING")
+                self.assertEqual((c["penalty_s"],c["strikes"],c["reason"]),(5,1,"pit_line"))
+                for _ in range(500):
+                    if c["lane"]=="OUT":
+                        break
+                    g.step({1-lead:dict(v=18.,left=g.side*4.8)})
+                self.assertEqual((c["lane"],t["status"],c["penalty_s"]),("OUT","SERVED",0))
+
+    def test_deferred_drive_through_keeps_final_window_adjustment(self):
+        g = self.deferred_entry(0,DRIVE,completed=9)
+        self.assertEqual(g.stewards.tickets[1][0]["status"],"CONVERTED")
+        c = g.cars[1]
+        self.assertEqual((c["finish_adjustment_s"],c["reason"]),(25,"unsafe_pit_crossing"))
+
     def test_crossing_locks_before_next_order(self):
         for track in ("shanghai","monaco"):
             for choice in (1,4):

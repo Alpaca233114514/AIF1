@@ -431,6 +431,12 @@ class PhysicsEngine:
         else:
             c["passed"] = count
         c.update(v=v,left=left)
+        if g.multi and g.live_pit_penalties:
+            # A car committed earlier in this tick can confirm a deferred
+            # crossing against this one. Keep the steward's live ledger
+            # when publishing the motion predicted from the old snapshot.
+            for key in ("penalty_s","strikes","reason","finish_adjustment_s"):
+                c.pop(key,None)
         self.publish(i,old,c,motion,work,ds,trace,dt)
         c = g.cars[i]
         if g.multi:

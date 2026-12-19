@@ -33,6 +33,18 @@ class ScriptedDriver:
 
 
 class RecordingTests(unittest.TestCase):
+    @patch.object(core,"Bot",ScriptedDriver)
+    def test_pit_accounting_replay_versions(self):
+        for legacy in (True,False):
+            def make(n,s):
+                g = GrandPrix(n,s,mode="short")
+                if legacy:
+                    g.live_pit_penalties = False
+                return g
+            _,doc = core.run_match(make,[["stub"]],["Driver"],0,record="actions")
+            self.assertEqual("pit_accounting" in doc["header"],not legacy)
+            self.assertEqual(verify(doc),13)
+
     @patch.object(core, "Bot", ScriptedDriver)
     def test_before_and_after_weaving_review(self):
         for legacy in (True,False):

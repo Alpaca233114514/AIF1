@@ -215,7 +215,7 @@ def _run_locked(out, workers):
         except RuntimeError as exc:
             raise SystemExit(f"{name}：{exc}")
     print(f"已编译 {len(commands)} 个程序，放在 {build}", flush=True)
-    start = time.time()
+    start = time.monotonic()
     # 工作进程只写本轮暂存区，只有持锁的调度器能发布回放。 Only the lock owner publishes worker output.
     replays = out / "回放"
     if doc["replays"]:
@@ -233,8 +233,8 @@ def _run_locked(out, workers):
             prefix = ""
             f.flush()
             if i % 25 == 0 or i == len(todo):
-                rate_ = i / (time.time() - start)
-                print(f"  {len(done) + i}/{len(doc['games'])}  约剩 {(len(todo) - i) / rate_ / 60:.1f} 分钟", flush=True)
+                remaining = (len(todo) - i) * (time.monotonic() - start) / i
+                print(f"  {len(done) + i}/{len(doc['games'])}  约剩 {remaining / 60:.1f} 分钟", flush=True)
 
 
 def rate(outs):
