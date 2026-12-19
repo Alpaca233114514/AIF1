@@ -1,0 +1,35 @@
+{
+  "car_name": "Nova N19",
+  "front_wing": {
+    "width": 1.99,
+    "chord": 0.36,
+    "angle": 11
+  },
+  "rear_wing": {
+    "width": 1.2,
+    "chord": 0.48,
+    "angle": 14
+  },
+  "floor": {
+    "load_pct": 91,
+    "cp_offset_mm": 0,
+    "channel_depth": 0.102,
+    "diffuser_angle": 16
+  },
+  "suspension": {
+    "stiffness": 65,
+    "damping": 0.6,
+    "ride_height": 0.046,
+    "front_weight": 48.5,
+    "cg_offset_mm": -38
+  },
+  "power_unit": {
+    "power_kw": 775,
+    "boost_kw": 140,
+    "deploy": 100
+  },
+  "cooling": {
+    "intake_area": 0.11,
+    "core_depth": 0.072
+  }
+}
