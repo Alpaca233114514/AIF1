@@ -24,9 +24,11 @@ const key=(x,z)=>Math.floor(x/cell)*65536+Math.floor(z/cell)
 const tau=2*Math.PI
 
 // 轨旁立面简化为方位与仰角覆盖。 Rasterize local silhouettes into a small linear-light panorama.
+const panoWidth=128,panoHeight=32,panoDepth=new Float32Array(panoWidth*panoHeight)
 function panorama(center,tiles){
-  const width=128,height=32,rgba=new Uint8Array(width*height*4)
-  const depth=new Float32Array(width*height).fill(Infinity)
+  const width=panoWidth,height=panoHeight,rgba=new Uint8Array(width*height*4)
+  const depth=panoDepth
+  depth.fill(Infinity)
   const x0=Math.floor(center.x/cell),z0=Math.floor(center.z/cell)
   for(let x=x0-2;x<=x0+2;x++)for(let z=z0-2;z<=z0+2;z++){
     const tile=tiles.get(x*65536+z)
@@ -124,13 +126,23 @@ function boughs(model,foliage){
     model.add(mesh)
     meshes.push([mesh,name])
   }
-  const mat=new T.Matrix4(),p=new V()
-  function update(tiles,eye,frustum){
-    for(const [mesh,name] of meshes){
+  const mat=new T.Matrix4(),p=new V(),eyeSq=58*58
+  function boxDistSq(box,eye){
+    const x=eye.x<box.min.x?box.min.x-eye.x:eye.x>box.max.x?eye.x-box.max.x:0
+    const y=eye.y<box.min.y?box.min.y-eye.y:eye.y>box.max.y?eye.y-box.max.y:0
+    const z=eye.z<box.min.z?box.min.z-eye.z:eye.z>box.max.z?eye.z-box.max.z:0
+    return x*x+y*y+z*z
+  }
+  function update(crownTiles,eye,frustum){
+    for(let m=0;m<meshes.length;m++){
+      const [mesh,name]=meshes[m]
       let count=0
-      for(const tile of tiles.values()){
-        if(!tile.crowns||tile.box.distanceToPoint(eye)>58||!frustum.intersectsBox(tile.box))continue
-        for(const crown of tile.crowns){
+      for(let t=0;t<crownTiles.length;t++){
+        const tile=crownTiles[t]
+        if(boxDistSq(tile.box,eye)>eyeSq||!frustum.intersectsBox(tile.box))continue
+        const crowns=tile.crowns
+        for(let c=0;c<crowns.length;c++){
+          const crown=crowns[c]
           if(crown.name!==name)continue
           p.set(crown.x,(crown.low+crown.high)*.5,crown.z)
           const fade=1-T.MathUtils.smoothstep(p.distanceTo(eye),29,54)
@@ -202,17 +214,20 @@ function streetWindows(model,track,atlas){
   const panes=instances('WindowPane',.21,.42,384)
   const position=new V(),scale=new V(),matrix=new T.Matrix4(),color=new T.Color()
   const tones=[0x1a2c38,0x203648,0x344b58,0x152737,0x273746]
-  let last=''
+  let lastVisible=[]
+  const visible=[]
   function update(eye,frustum){
-    const visible=[]
+    visible.length=0
     for(let i=0;i<rows.length;i++){
       const {center,out,bounds}=rows[i]
       if(center.distanceToSquared(eye)>110**2||!frustum.intersectsSphere(bounds))continue
       if(position.subVectors(eye,center).dot(out)>0)visible.push(i)
     }
-    const signature=visible.join(',')
-    if(signature===last)return
-    last=signature
+    let same=visible.length===lastVisible.length
+    if(same)for(let i=0;i<visible.length;i++)if(visible[i]!==lastVisible[i]){same=false;break}
+    if(same)return
+    lastVisible.length=visible.length
+    for(let i=0;i<visible.length;i++)lastVisible[i]=visible[i]
     frames.count=panes.count=0
     for(const i of visible){
       const {center,across,out}=rows[i]
@@ -239,7 +254,11 @@ function streetWindows(model,track,atlas){
     for(const mesh of [frames,panes]){
       mesh.visible=mesh.count>0
       if(mesh.visible){
+        mesh.instanceMatrix.clearUpdateRanges()
+        mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
         mesh.instanceMatrix.needsUpdate=true
+        mesh.instanceColor.clearUpdateRanges()
+        mesh.instanceColor.addUpdateRange(0,mesh.count*3)
         mesh.instanceColor.needsUpdate=true
       }
     }
@@ -324,7 +343,10 @@ export function corridor(model,track,light,renderer,atlas){
     }
   })
   const branches=boughs(model,foliage)
+  const crownTiles=[]
+  for(const tile of tiles.values())if(tile.crowns)crownTiles.push(tile)
   const windows=streetWindows(model,track,atlas)
+  let lastPairA=-1,lastPairB=-1
   function prepare(part){
     if(part.indices)return
     const indices=new Uint32Array(part.starts.length*6)
@@ -359,14 +381,18 @@ export function corridor(model,track,light,renderer,atlas){
     sun.shadow.updateMatrices(sun)
     const shadow=sun.shadow.getFrustum(),eye=camera.position
     for(const {o,box} of draws)o.visible=frustum.intersectsBox(box)||(o.castShadow&&shadow.intersectsBox(box))
-    branches.update(tiles,eye,frustum)
+    branches.update(crownTiles,eye,frustum)
     windows?.update(eye,frustum)
     const zoom=Math.max(1,50/camera.fov)
     for(const {o,g,index,parts,limit} of batches){
       let changed=false
-      for(const part of parts){
-        const b=part.tile.box
-        const active=b.distanceToPoint(eye)<limit*zoom+(part.active?10:0)&&frustum.intersectsBox(b)
+      for(let pi=0;pi<parts.length;pi++){
+        const part=parts[pi],b=part.tile.box
+        const dx=eye.x<b.min.x?b.min.x-eye.x:eye.x>b.max.x?eye.x-b.max.x:0
+        const dy=eye.y<b.min.y?b.min.y-eye.y:eye.y>b.max.y?eye.y-b.max.y:0
+        const dz=eye.z<b.min.z?b.min.z-eye.z:eye.z>b.max.z?eye.z-b.max.z:0
+        const lim=limit*zoom+(part.active?10:0)
+        const active=dx*dx+dy*dy+dz*dz<lim*lim&&frustum.intersectsBox(b)
         if(active!==part.active){changed=true;part.active=active}
       }
       if(!changed){o.visible=g.drawRange.count>0;continue}
@@ -385,9 +411,12 @@ export function corridor(model,track,light,renderer,atlas){
       }
     }
     queue=[]
-    if(!Number.isFinite(s)){light.clear();return}
-    const u=sector(s),i=Math.floor(u)
-    light.bind(probe(i),probe(i+1),u-i)
+    if(!Number.isFinite(s)){lastPairA=lastPairB=-1;light.clear();return}
+    const u=sector(s),i=Math.floor(u),j=(i+1)%sectors
+    const pA=i!==lastPairA||j!==lastPairB?probe(i):probes.get(i)
+    const pB=i!==lastPairA||j!==lastPairB?probe(j):probes.get(j)
+    lastPairA=i;lastPairB=j
+    light.bind(pA||probe(i),pB||probe(j),u-i)
     for(const distance of ahead){
       const j=Math.floor(sector(distance))
       for(const slot of [j,(j+1)%sectors]){

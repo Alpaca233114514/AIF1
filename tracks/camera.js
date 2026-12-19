@@ -1,29 +1,45 @@
 import {Vector3 as V,MathUtils} from 'three'
 
 const up=new V(0,1,0)
+const _pA=new V(),_pB=new V(),_dir=new V(),_ahead=new V(),_center=new V(),_tmpA=new V(),_tmpB=new V(),_screen=new V()
+const _poseA={p:new V(),left:new V(),forward:new V(),curve:0}
+const _poseB={p:new V(),left:new V(),forward:new V(),curve:0}
 
-export function pose(t,s,offset=0,outbound=false){
-  const n=t.samples.length, u=((s%t.length+t.length)%t.length)*n/t.length
+// 零分配采样轨道姿态，供高频回放循环复用。 Reuse output vectors in the hot playback loop.
+export function poseInto(out,t,s,offset=0,outbound=false){
+  const n=t.samples.length,u=((s%t.length+t.length)%t.length)*n/t.length
   const i=Math.floor(u),a=t.samples[i%n],b=t.samples[(i+1)%n]
-  const k=j=>MathUtils.lerp(a[j],b[j],u-i)
-  const forward=new V(k(4),k(5),k(6)).normalize()
-  const left=up.clone().cross(forward).normalize()
   const f=u-i,trackStep=t.length/n
-  const chord=f*(1-f),h=trackStep*chord
-  const axis=j=>k(j)+chord*(1-2*f)*(a[j]-b[j])+h*((1-f)*a[j+3]-f*b[j+3])
-  const p=new V(axis(1),axis(2),axis(3)).addScaledVector(left,offset)
+  const fx=a[4]+(b[4]-a[4])*f,fy=a[5]+(b[5]-a[5])*f,fz=a[6]+(b[6]-a[6])*f
+  const forward=out.forward.set(fx,fy,fz).normalize()
+  const left=out.left.crossVectors(up,forward).normalize()
+  const chord=f*(1-f),h=trackStep*chord,cf=chord*(1-2*f),f1=1-f
+  const px=a[1]+(b[1]-a[1])*f+cf*(a[1]-b[1])+h*(f1*a[4]-f*b[4])
+  const py=a[2]+(b[2]-a[2])*f+cf*(a[2]-b[2])+h*(f1*a[5]-f*b[5])
+  const pz=a[3]+(b[3]-a[3])*f+cf*(a[3]-b[3])+h*(f1*a[6]-f*b[6])
+  const p=out.p.set(px,py,pz).addScaledVector(left,offset)
+  out.curve=a[8]+(b[8]-a[8])*f
+  out.passage=undefined
   const tunnel=outbound&&t.pitUnderpass
   if(tunnel){
     const x=u*trackStep,j=Math.floor(x),d=tunnel.depth
     if(x>=tunnel.down&&x<tunnel.up){
-      p.y+=MathUtils.lerp(d[j],d[j+1],x-j)
+      p.y+=d[j]+(d[j+1]-d[j])*(x-j)
       forward.y+=d[j+1]-d[j]
       forward.normalize()
       const v=MathUtils.clamp((x-tunnel.crossStart)/(tunnel.crossEnd-tunnel.crossStart),0,1)
-      return {p,left,forward,curve:k(8),passage:forward.clone().addScaledVector(left,780*v*v*(1-v)**2/(tunnel.crossEnd-tunnel.crossStart)).normalize()}
+      out.passage=(out._passage||(out._passage=new V())).copy(forward)
+        .addScaledVector(left,780*v*v*(1-v)**2/(tunnel.crossEnd-tunnel.crossStart)).normalize()
     }
   }
-  return {p,left,forward,curve:k(8)}
+  return out
+}
+
+export function pose(t,s,offset=0,outbound=false){
+  const out={p:new V(),left:new V(),forward:new V(),curve:0}
+  poseInto(out,t,s,offset,outbound)
+  if(out.passage===undefined)delete out.passage
+  return out
 }
 
 export const following=mode=>mode==='chase'||mode==='orbit'
@@ -35,24 +51,37 @@ export function orbitNear(offset){
 }
 
 // 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.
-export function chaseView(pose,track,{p,passage},s,orbit){
-  const direction=passage??pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
+export function chaseViewInto(outEye,outTarget,poseFn,track,{p,passage},s,orbit){
+  let direction
+  if(passage){
+    direction=_dir.copy(passage)
+  }else{
+    const a=poseFn===pose?poseInto(_poseA,track,s+11.5):poseFn(track,s+11.5)
+    const b=poseFn===pose?poseInto(_poseB,track,s-14.5):poseFn(track,s-14.5)
+    direction=_dir.subVectors(a.p,b.p).normalize()
+  }
   const grade=direction.y
   direction.y=0
   direction.normalize()
   if(orbit&&!passage){
-    const target=p.clone().addScaledVector(up,.72)
-    const eye=orbit.clone().applyAxisAngle(up,Math.atan2(direction.x,direction.z)).add(target)
-    return [eye,target,s]
+    outTarget.copy(p).addScaledVector(up,.72)
+    outEye.copy(orbit).applyAxisAngle(up,Math.atan2(direction.x,direction.z)).add(outTarget)
+    return s
   }
-  const eye=p.clone().addScaledVector(direction,-8.8).addScaledVector(up,2.85-8.8*grade)
-  const target=p.clone().addScaledVector(direction,6).addScaledVector(up,.94+6*grade)
+  outEye.copy(p).addScaledVector(direction,-8.8).addScaledVector(up,2.85-8.8*grade)
+  outTarget.copy(p).addScaledVector(direction,6).addScaledVector(up,.94+6*grade)
+  return s
+}
+
+export function chaseView(poseFn,track,point,s,orbit){
+  const eye=new V(),target=new V()
+  chaseViewInto(eye,target,poseFn,track,point,s,orbit)
   return [eye,target,s]
 }
 
 export function freeOffset(forward){
   return forward.clone().multiplyScalar(-24).addScaledVector(up,23)
-    .addScaledVector(new V().crossVectors(up,forward),12)
+    .addScaledVector(_tmpA.crossVectors(up,forward),12)
 }
 
 // Called after rendering, when the camera's world matrix is current.
@@ -60,11 +89,11 @@ export function markDriver(tag,cam,car,locked,color,name,speed,width,height){
   const distance=cam.position.distanceTo(car.position)
   tag.hidden=!locked||!car.visible||distance<15
   if(tag.hidden)return
-  const screen=car.position.clone().project(cam)
+  _screen.copy(car.position).project(cam)
   const gap=3.1*height*cam.projectionMatrix.elements[5]/(2*distance)
-  tag.style.left=(1+screen.x)*width/2+'px'
-  tag.style.top=(1-screen.y)*height/2-gap-8+'px'
-  tag.style.setProperty('--car-color',color)
+  tag.style.left=(1+_screen.x)*width/2+'px'
+  tag.style.top=(1-_screen.y)*height/2-gap-8+'px'
+  if(tag._color!==color){tag._color=color;tag.style.setProperty('--car-color',color)}
   const text=name.slice(0,14)+' · '+speed+' km/h'
   if(tag.textContent!==text)tag.textContent=text
 }
@@ -73,11 +102,11 @@ export function markDriver(tag,cam,car,locked,color,name,speed,width,height){
 // playback rates the car stays in frame. Only the small look-ahead is eased.
 export function followRig(cam,target,p,forward,speed,lead,dt,snap){
   const distance=cam.position.distanceTo(target)
-  const ahead=forward.clone().multiplyScalar(Math.min(.14*distance,Math.max(0,speed)*.075))
-  lead.lerp(ahead,snap?1:1-Math.exp(-dt*7))
-  const center=p.clone().add(lead).addScaledVector(up,.75)
-  cam.position.add(center).sub(target)
-  target.copy(center)
+  _ahead.copy(forward).multiplyScalar(Math.min(.14*distance,Math.max(0,speed)*.075))
+  lead.lerp(_ahead,snap?1:1-Math.exp(-dt*7))
+  _center.copy(p).add(lead).addScaledVector(up,.75)
+  cam.position.add(_center).sub(target)
+  target.copy(_center)
 }
 
 export function cameras(ctrl,cam,live){
@@ -154,8 +183,8 @@ export function cameras(ctrl,cam,live){
     if(mode==='free'&&!locked&&(keys.size||velocity.lengthSq()>.001)){
       const axis=(a,b)=>Number(keys.has('Key'+a))-Number(keys.has('Key'+b))
       const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')
-      const move=cam.getWorldDirection(new V()).multiplyScalar(axis('W','S'))
-        .addScaledVector(new V().setFromMatrixColumn(cam.matrixWorld,0),axis('D','A'))
+      const move=_tmpA.copy(cam.getWorldDirection(_pA)).multiplyScalar(axis('W','S'))
+        .addScaledVector(_tmpB.setFromMatrixColumn(cam.matrixWorld,0),axis('D','A'))
         .addScaledVector(up,axis('E','Q')).normalize()
         .multiplyScalar(Math.max(32,ctrl.getDistance()*1.2)*(fast?3:1))
       velocity.lerp(move,1-Math.exp(-dt*12))
