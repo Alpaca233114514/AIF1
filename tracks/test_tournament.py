@@ -152,7 +152,9 @@ tournament.run(out, 1)
                     tournament.rate([self.out])
                 self.assertFalse((self.out / "成绩.json").exists())
 
-    def test_resume_after_complete_line_without_newline(self):
+    @patch.object(tournament.time,"monotonic",return_value=17.)
+    @patch.object(tournament.time,"time",return_value=17.)
+    def test_resume_after_complete_line_without_newline(self,wall,elapsed):
         path = self.out / "赛程.json"
         plan = json.loads(path.read_text(encoding="utf-8"))
         plan["games"].append(dict(plan["games"][0], id="next"))
