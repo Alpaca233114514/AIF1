@@ -176,8 +176,8 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
   const board=$('#board'),leader=cars[ranking[0]]
   const car=cars[focus]
   write($('#driverName'),names[focus])
-  $('#position').textContent=pad(rank(focus))
-  $('#field').textContent='/ '+pad(cars.length)
+  write($('#position'),pad(rank(focus)))
+  write($('#field'),'/ '+pad(cars.length))
   if(board.childElementCount!==cars.length){
     board.replaceChildren(...cars.map(()=>{
       const row=document.createElement('div')

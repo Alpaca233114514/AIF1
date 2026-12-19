@@ -109,6 +109,9 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
     assert.notEqual(g.index,shell[0].index)
   }
   assert.equal(cars[2].getObjectByName('BODY_1').geometry,cars[3].getObjectByName('BODY_1').geometry)
+  assert.ok(count(cars[10])<counts[2]*.75)
+  assert.equal(shell[10],shell[11])
+  assert.equal(shell[10].attributes.position,shell[0].attributes.position)
   console.log(file,counts,'22 cars',cars.reduce((n,c)=>n+count(c),0))
   const car=cars[0]
   const optics=car.getObjectByName('BODY_6'),original=optics.material
@@ -132,7 +135,7 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   updateRearLights([car],0,false,false)
   assert.ok(!car.rearLights.visible)
   pitGhost(car,null,null,true)
-  for(const z of [40,10,0]){
+  for(const z of [100,40,10,0]){
     cam.position.z=z
     updateDetail(cars,cam)
     checkLamps(car)

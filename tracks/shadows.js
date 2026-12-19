@@ -168,5 +168,63 @@ export function shadowAtlas(renderer,{nearEnd=52,farStart=82,filter}={}){
     range.set(span-13,span-5)
     return {span,lead:4}
   }
-  return {receive,prepare,reset,dispose,range,closeView}
+  const frustum=new T.Frustum(),matrix=new T.Matrix4(),ray=new T.Vector3()
+  const hidden=[],corner=new T.Vector3(),bounds=new T.Box2(),point=new T.Vector2()
+  function intersects(car,padding){
+    // 沿光线求车体包围球进入视锥的区间。 Keep offscreen cars whose shadows can enter the view.
+    let start=0,end=Infinity
+    for(const plane of frustum.planes){
+      const d=plane.distanceToPoint(car.position)+padding
+      const slope=plane.normal.dot(ray)
+      if(slope>0)start=Math.max(start,-d/slope)
+      else if(slope<0)end=Math.min(end,-d/slope)
+      else if(d<0)return false
+      if(start>end)return false
+    }
+    return true
+  }
+  function crop(camera,sun,map){
+    // 仅清绘可见接收区，保留原阴影像素网格和滤波边界。 Crop writes without changing texel pitch.
+    sun.updateMatrixWorld()
+    sun.target.updateMatrixWorld()
+    sun.shadow.updateMatrices(sun)
+    const lens=sun.shadow.camera
+    matrix.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)
+    bounds.makeEmpty()
+    const radius=range.y
+    for(const z of [0,radius])for(const x of [-1,1])for(const y of [-1,1]){
+      corner.set(x,y,.5).applyMatrix4(camera.projectionMatrixInverse)
+      corner.multiplyScalar(-z/corner.z).applyMatrix4(camera.matrixWorld).applyMatrix4(matrix)
+      bounds.expandByPoint(point.set(corner.x,corner.y))
+    }
+    const {width:w,height:h}=map
+    corner.copy(camera.position).applyMatrix4(matrix)
+    const r=radius/lens.right
+    const left=Math.max(0,Math.floor((1+Math.max(bounds.min.x,corner.x-r))*w/2)-5)
+    const bottom=Math.max(0,Math.floor((1+Math.max(bounds.min.y,corner.y-r))*h/2)-5)
+    const right=Math.min(w,Math.ceil((1+Math.min(bounds.max.x,corner.x+r))*w/2)+5)
+    const top=Math.min(h,Math.ceil((1+Math.min(bounds.max.y,corner.y+r))*h/2)+5)
+    map.scissor.set(left,bottom,right-left,top-bottom)
+    map.scissorTest=true
+  }
+  function draw(camera,sun,cars,render){
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    ray.subVectors(sun.target.position,sun.position).normalize()
+    const map=sun.shadow.map
+    if(map&&enabled.value&&camera.isPerspectiveCamera)crop(camera,sun,map)
+    try{
+      for(const car of cars){
+        if(!car.visible||intersects(car,4))continue
+        hidden.push(car)
+        car.visible=false
+      }
+      render()
+    }finally{
+      for(const car of hidden)car.visible=true
+      hidden.length=0
+      if(map)map.scissorTest=false
+    }
+  }
+  return {receive,prepare,reset,dispose,range,closeView,draw}
 }

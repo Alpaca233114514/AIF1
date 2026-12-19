@@ -310,6 +310,17 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
       return state
     }
+    let interval
+    function samplePair(lo,hi){
+      const a=replay.frames[lo],b=replay.frames[hi]
+      if(interval?.a===a&&interval.b===b)return interval
+      const seconds=b[0]-a[0]
+      const pairs=cars.map((_,i)=>{
+        const v=(b[i+1]-a[i+1])/seconds
+        return [stateAt(lo,i,v),stateAt(hi,i,v)]
+      })
+      return interval={a,b,pairs,seconds}
+    }
     function resize() {
       const w=host.clientWidth,h=host.clientHeight
       if(!w||!h)return false
@@ -330,14 +341,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       if(disposed||!visible||!frame||!resize())return
       const {lo,hi,f}=frame
       grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
-      const a=replay.frames[lo],b=replay.frames[hi],seconds=b[0]-a[0]
+      const {a,seconds,pairs}=samplePair(lo,hi)
       updateRearLights(cars,a[0]+seconds*f,replay.surface?.weather==='lasting',trackId==='abudhabi')
       let target,state
       for(const [i,car] of cars.entries()) {
-        const v=(b[i+1]-a[i+1])/seconds
-        const start=stateAt(lo,i,v),end=stateAt(hi,i,v)
+        const [start,end]=pairs[i]
         const snap=f>=1?end:start
-        const s=motion(start,end,seconds,f)
+        const s=motion(start,end,seconds,f,track)
         const point=pose(track,s.s,s.left,snap.lane==="OUT")
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
@@ -407,6 +417,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       updateDetail(cars,cam)
       stream?.view(cam,sun,state.s,ahead)
       if(film)film.draw(scene,cam,{mode,time:a[0]+seconds*f,running:!!frame.rate,car:cars[focus]})
+      else if(mode==='chase'&&trackId!=='abudhabi')atlas.draw(cam,sun,cars,()=>web.render(scene,cam))
       else web.render(scene,cam)
       markDriver(tag,cam,cars[focus],mode==='free',colors[focus],replay.names[focus],
         Math.round(state.speed*3.6),canvas.clientWidth,canvas.clientHeight)
@@ -439,7 +450,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       resetClock(){budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
-        const snap=stateAt(next.f>=1?next.hi:next.lo,seat,0)
+        const snap=samplePair(next.lo,next.hi).pairs[seat][next.f>=1?1:0]
         showGuide(circuit,pose,guide,line,replay.pitLane,snap.pit_phase,next.guideSpeed)
         frame=next
         if(mode!==camera){

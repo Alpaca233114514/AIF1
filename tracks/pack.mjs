@@ -53,9 +53,14 @@ const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/
 async function boot(){
   try{
     window.unpack=async id=>{
-      const raw=atob(document.getElementById('pkg-'+id).textContent)
-      const a=new Uint8Array(raw.length)
-      for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)
+      const encoded=document.getElementById('pkg-'+id).textContent
+      let a
+      if(Uint8Array.fromBase64)a=Uint8Array.fromBase64(encoded)
+      else{
+        const raw=atob(encoded)
+        a=new Uint8Array(raw.length)
+        for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)
+      }
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }

@@ -40,6 +40,11 @@ try{
       assert.deepEqual(await state(),before)
       assert.equal(await page.locator('body').getAttribute('data-quality'),level)
     }
+    await page.click('#play')
+    await page.waitForFunction(()=>document.querySelector('#scene canvas').width===1360)
+    await page.click('#play')
+    await page.waitForFunction(()=>document.querySelector('#scene canvas').width===2040)
+    await page.locator('#seek').fill(before[3])
   }
   await snap('baku-opening')
   if(uhd){
