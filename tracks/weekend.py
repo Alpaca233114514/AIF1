@@ -4,7 +4,7 @@ from functools import partial
 from random import Random
 
 from arena import core
-from game import PLAY_TRACKS, PHYSICS
+from game import PLAY_TRACKS, RIGID, VEHICLE_MODEL, physics_for
 from direct import ALLOWANCE, ENERGY, DirectQ, VERSION as DIRECT
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
@@ -34,7 +34,8 @@ def collision_drops(stats,entrants,stage,previous):
     return penalties
 
 
-def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False, energy=False, physics=PHYSICS):
+def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, direct=False, energy=False, physics=None):
+    physics = physics_for(direct,physics)
     if energy and (mode!="short" or not direct):
         raise ValueError("shared energy requires a direct short weekend")
     n = len(names)
@@ -83,15 +84,20 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
                 raw=raw, fastest=raw[0], penalties=penalties, grid=grid, pole=grid[0])
 
 
-def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None, direct=True, energy=False):
+def qualify(track, mode, commands, names, designs, draw_seed, save, *, aero_model=None, direct=True, energy=False,
+            physics=None,vehicle_model=VEHICLE_MODEL):
+    physics = physics_for(direct,physics)
     seed = PLAY_TRACKS.index(track)
 
     def run(stage, entrants, fallback):
-        game = partial(DirectQ if direct else Qualifying, track=track, aero_model=aero_model, stage=stage, fallback=fallback,
+        game = partial(DirectQ if direct else Qualifying, track=track, physics=physics, aero_model=aero_model,
+                       stage=stage, fallback=fallback,
+                       **({"vehicle_model":vehicle_model} if physics==RIGID else {}),
                        **({"allowance":[ALLOWANCE]*len(entrants)} if energy else {}),
                        designs=[designs[i] for i in entrants] if designs else None)
         _, replay = core.run_match(game, [commands[i] for i in entrants],
                                    [names[i] for i in entrants], seed, record="actions")
         return replay, str(save(replay))
 
-    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model, direct=direct, energy=energy)
+    return weekend(track, mode, names, designs, draw_seed, run, aero_model=aero_model, direct=direct, energy=energy,
+                   physics=physics)

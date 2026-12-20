@@ -68,7 +68,7 @@ class SportTests(unittest.TestCase):
         from game import ROOT
         import gzip
         import json
-        with TemporaryDirectory() as tmp,closing(Ladder(Path(tmp)/"season.db",shared=True)) as league:
+        with TemporaryDirectory() as tmp,closing(Ladder(Path(tmp)/"season.db",shared=True,physics="grip-19")) as league:
             for t in ("A","B"):
                 request(t,"build",PRESETS[0],db=league.path)
                 league.register(t,ROOT/"drivers/free.py")

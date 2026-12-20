@@ -19,6 +19,9 @@ class TyreWork:
     lateral: float
     braking: float
     drive: float
+    patch_work: tuple = None
+    thermal: tuple = None
+    disc_transfer: tuple = None
 
 
 def attitude(c):
@@ -286,12 +289,23 @@ class PhysicsEngine:
         self.game = game
         self.parking = {}
         self.parked = []
+        self.grid = None
+        if getattr(game,"rigid",False):
+            from grip20 import Grid
+            self.grid = Grid(game)
         game.rubber = [Tyres(2,balanced=game.balanced,range_top=game.range_top) for _ in game.cars]
         for c,t in zip(game.cars,game.rubber):
             attitude(c)
             if not game.multi and c.get("wear"):
                 t.life = [1-c["wear"]]*4
                 t.refresh()
+
+    def transitions(self,active,moves,previous,rollovers):
+        if not rollovers:
+            return self.game.ghost_times(active,moves,previous)
+        # An inverted ground strike terminates this tick before timing or pit entry.
+        eligible = [i for i in active if i not in rollovers]
+        return self.game.ghost_times(eligible,moves,previous) | rollovers
 
     def step(self, orders, previous, active, traces, dt):
         g = self.game
@@ -307,28 +321,45 @@ class PhysicsEngine:
             if getattr(g,"direct",False):
                 target = 96. if cmd.get("pedal",0.)>0 else 0.
             draft,boost,relief = control(g,i,previous,active,target,cmd.get("boost"),False,c)
+            if self.grid:
+                self.grid.prepare(g,i,c,cmd,draft,boost,relief)
+                continue
             moves[i],work[i] = integrate(g,i,c,cmd,draft,boost,dt,traces[i],relief=relief)
             if getattr(g,"stewards",None):
                 traces[i].setdefault("controller","DRIVER")
                 traces[i]["target_left"] = c["line_target"]
+        rollovers = None
+        if self.grid and states:
+            rollovers = self.grid.run(g,states,traces,moves,work,dt)
         events = []
-        transitions = g.ghost_times(active,moves,previous) if rc and g.current_physics else None
-        contacts = Contacts(rc,events,transitions) if rc else None
+        transitions = self.transitions(active,moves,previous,rollovers) if rc and g.current_physics else None
+        if rc and self.grid and self.grid.refined:
+            from grip20.contacts3d import RigidContacts
+            contacts = RigidContacts(rc,events,transitions)
+        else:
+            contacts = Contacts(rc,events,transitions) if rc else None
         bounds = {i:self.constrain(previous[i],states[i],moves[i],traces[i]) for i in active}
         if contacts and g.balanced and rc.duels:
-            rc.free_left = {i:m.left for i,m in moves.items()}
+            free_moves = self.grid.free_moves if self.grid and self.grid.free_moves else moves
+            rc.free_left = {i:m.left for i,m in free_moves.items()}
             rc.free_reasons = [t["reasons"].copy() for t in traces]
             rc.duels.commands(traces)
         if contacts:
             contacts.sides(moves,traces,states,bounds)
+        if self.grid and self.grid.refined:
+            for i,c in states.items():
+                self.grid.impacts_done(g,i,c,traces[i])
+                if self.grid.outputs[i].terminal:
+                    rollovers[i] = self.grid.outputs[i].terminal
+        if contacts:
             if g.balanced and transitions:
-                contacts.ghost_at = transitions = g.ghost_times(active,moves,previous)
+                contacts.ghost_at = transitions = self.transitions(active,moves,previous,rollovers)
         for pos,i in enumerate(active):
             ds = self.commit(i,previous[i],states[i],moves[i],work[i],contacts,active[:pos],traces,dt)
             if transitions and ds!=moves[i].distance:
                 # 受阻可能取消本步冲线，后车须使用实际轨迹。 A blocked leader may no longer cross this tick.
                 moves[i].distance = ds
-                transitions = contacts.ghost_at = g.ghost_times(active,moves,previous)
+                transitions = contacts.ghost_at = self.transitions(active,moves,previous,rollovers)
         if rc and g.separate_reviews:
             for i,t in enumerate(traces):
                 pushing = t.get("throttle",0)>=.8 and not t.get("brake")
@@ -359,12 +390,20 @@ class PhysicsEngine:
                     elif i in self.parking:
                         self.park(i,traces[i],dt)
                     continue
-            if not running(c) or not c["v"]:
+            if self.grid and not running(c) and (self.grid.outputs[i].rollover or self.grid.outputs[i].terminal):
+                continue  # keep the terminal body and wheel pose in subsequent frames
+            if not running(c) or (not c["v"] and not self.grid):
                 c["v"] = 0.
                 reset(c,g.suspensions[i])
+                if self.grid:
+                    self.grid.handoff(i,c)
 
     def constrain(self,old,c,motion,trace):
         g = self.game
+        # The native solver already tests the actual hull at each substep.
+        # Clipping its centre to a second, nominal width creates phantom hits.
+        if self.grid and g.coupled and old.get("lane","TRACK")=="TRACK":
+            return None
         s = old["s"]
         span = range(floor(s/g.ds),ceil((s+motion.distance)/g.ds)+1)
         lo = -min(g.right_walls[j%len(g.rows)] for j in span)
@@ -383,6 +422,8 @@ class PhysicsEngine:
         if self.game.progressive_grip:
             c["wall_slip"] = max(c.get("wall_slip",0.),min(1.,normal/4.))
         trace["impact_mps"] = round(normal,3)
+        if self.grid and self.grid.refined and self.grid.outputs[i].impact>=0.:
+            return v  # resolved at the actual barrier contact point
         if self.game.balanced and c.get("lane","TRACK")=="TRACK":
             # Wall friction scales with tangential speed even at grazing incidence.
             damage = .055*min(1.,(v/30.)**2)+(normal/20.)**2
@@ -395,8 +436,9 @@ class PhysicsEngine:
                 for field in ("yaw","steer","fy_front","fy_rear"):
                     c[field] *= damping
             c.pop("line_target",None)
-            self.game.suspensions[i].reset(c)
-            attitude(c)
+            if not self.grid:
+                self.game.suspensions[i].reset(c)
+                attitude(c)
             friction = .09*min(1.,v/25.)
             return max(0.,(1-friction)*sqrt(max(0.,v*v-normal**2))-.7*normal)
         c["aero_damage"] = min(1.,c["aero_damage"]+(max(0.,normal-3.)/35.)**2)
@@ -421,7 +463,8 @@ class PhysicsEngine:
                 for key in ("lateral_v","yaw_rate","fy_front","fy_rear"):
                     c[key] *= speed/v
                 v = speed
-        if abs(left)-(.5*c["width"] if g.balanced else .94)>g.rows[g.index(s+ds)][7]:
+        width = g.half_width(s+ds) if self.grid and g.geometric_progress else g.rows[g.index(s+ds)][7]
+        if abs(left)-(.5*c["width"] if g.balanced else .94)>width:
             reasons.add("track_limits")
         count = g._crossings(c,ds,left)
         if count is None:
@@ -439,6 +482,11 @@ class PhysicsEngine:
                 c.pop(key,None)
         self.publish(i,old,c,motion,work,ds,trace,dt)
         c = g.cars[i]
+        if "rollover" in reasons or "wheel_loss" in reasons:
+            c.update(s=s+ds,flag="RETIRED",reason="wheel_loss" if "wheel_loss" in reasons else "rollover",ghost=True,
+                     v=0.,vertical_v=0.,lateral_v=0.,yaw_rate=0.,ay=0.,
+                     straight=False,attack_ticks=0,overtake=False)
+            return ds
         if g.multi:
             if g.stewards and not g.balanced and "contact" in reasons:
                 g.pits[i]["source"] = "CONTACT"
@@ -456,7 +504,15 @@ class PhysicsEngine:
     def publish(self,i,old,c,motion,work,ds,trace,dt):
         g = self.game
         v,reasons = c["v"],trace["reasons"]
-        travel = settle(c,old,ds,g.rows[g.index(old["s"])][8],dt,balanced=g.balanced and old.get("lane","TRACK")=="TRACK")
+        racing = self.grid and work.patch_work is not None
+        if racing and ds==motion.distance and c["left"]==self.grid.bodies[i].left and "wall" not in reasons:
+            travel = self.grid.outputs[i].travel_m
+            c.update(travel=old["travel"]+travel,ax=(v-old["v"])/dt)
+        else:
+            travel = settle(c,old,ds,g.rows[g.index(old["s"])][8],dt,
+                            balanced=g.balanced and old.get("lane","TRACK")=="TRACK",preserve_pose=racing)
+            if self.grid and not racing:
+                self.grid.handoff(i,c,travel)
         # 轮胎按碰撞前实际做功结算一次。 Charge tyre work once, independently of impact resets.
         t = g.rubber[i]
         scrub = g.machines[i].scrub if g.machines else 1.

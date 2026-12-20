@@ -8,7 +8,7 @@ from constructor import AERO_TRIAL, FIELDS, Machine
 from direct import DirectRace
 from grand_prix import LANES
 from direct_lab import create, run
-from game import IDS, FIRST_SEASON
+from game import IDS, FIRST_SEASON, GRIP19
 from short_lab import simulate, PLANS
 from traffic_lab import PackPilot
 from workshop import PRESETS
@@ -42,6 +42,9 @@ def lane(row):
 
 class CompactRace(DirectRace):
     lanes = {t:lane(row) for t,row in LANES.items()}
+
+    def __init__(self,*args,physics=GRIP19,**kwargs):
+        super().__init__(*args,physics=physics,**kwargs)
 
 
 def compact(track,designs,q):

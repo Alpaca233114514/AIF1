@@ -34,19 +34,54 @@ export function orbitNear(offset){
   return MathUtils.clamp(offset.length()-3.25,.12,2.5)
 }
 
-// 26 米弦的中点落后赛车 1.5 米，平滑入弯且不依赖帧率。 A trailing chord filters heading even after a seek.
-export function chaseView(pose,track,{p,passage},s,orbit){
-  const direction=passage??pose(track,s+11.5).p.sub(pose(track,s-14.5).p).normalize()
-  const grade=direction.y
-  direction.y=0
-  direction.normalize()
+// v is the speed in the road plane. The nose, steering rack and road tangent
+// can all point in different directions from the actual velocity.
+function roadVelocity(point,car,side){
+  const {forward,left}=point
+  const v=Math.max(0,car.v),y=MathUtils.clamp(car.lateral_v??side,-v,v)
+  const result=forward.clone().multiplyScalar(Math.sqrt(Math.max(0,v*v-y*y))).addScaledVector(left,y)
+  if(car.vertical_v)result.addScaledVector(new V().crossVectors(forward,left),car.vertical_v)
+  return result
+}
+
+function travelVector(pose,track,{a,b,seconds,t}){
+  if(!Number.isFinite(a.v)||!Number.isFinite(b.v))return null
+  const start=pose(track,a.s,a.left??0,a.lane==='OUT'),end=pose(track,b.s,b.left??0,b.lane==='OUT')
+  const side=seconds>0?((b.left??0)-(a.left??0))/seconds:0
+  const u=roadVelocity(start,a,side),v=roadVelocity(end,b,side)
+  const direction=u.clone().lerp(v,t)
+  // Derivative of the horizontal Hermite path between snapshots. Keep the
+  // measured vertical velocity separate from bumps in the road mesh. Don't
+  // interpret pit handoffs, resets or collision corrections as steering.
+  if(seconds>0&&t>0&&t<1&&(a.vertical_v!=null||seconds>.2)&&
+      (!a.lane||a.lane==='TRACK')&&a.lane===b.lane&&!a.ghost&&!b.ghost){
+    const correction=end.p.clone().sub(start.p).divideScalar(seconds).addScaledVector(u,-.5).addScaledVector(v,-.5)
+    correction.y=0
+    if(correction.lengthSq()<(.2*Math.min(a.v,b.v))**2)direction.addScaledVector(correction,6*t*(1-t))
+  }
+  return direction
+}
+
+export function chaseDirection(pose,track,{passage,forward},frames){
+  const velocity=passage??(frames&&travelVector(pose,track,frames))
+  const direction=(velocity&&Math.hypot(velocity.x,velocity.z)>1e-5?velocity:forward).clone()
+  // Keep the camera above the ground on landing and at near-zero speed.
+  direction.divideScalar(Math.hypot(direction.x,direction.z))
+  direction.y=MathUtils.clamp(direction.y,-.2,.2)
+  return direction
+}
+
+export function chaseView(pose,track,point,s,orbit,frames){
+  const {p,passage}=point
   if(orbit&&!passage){
+    const direction=pose(track,s+11.5).p.sub(pose(track,s-14.5).p)
     const target=p.clone().addScaledVector(up,.72)
     const eye=orbit.clone().applyAxisAngle(up,Math.atan2(direction.x,direction.z)).add(target)
     return [eye,target,s]
   }
-  const eye=p.clone().addScaledVector(direction,-8.8).addScaledVector(up,2.85-8.8*grade)
-  const target=p.clone().addScaledVector(direction,6).addScaledVector(up,.94+6*grade)
+  const direction=chaseDirection(pose,track,point,frames)
+  const eye=p.clone().addScaledVector(direction,-8.8).addScaledVector(up,2.85)
+  const target=p.clone().addScaledVector(direction,6).addScaledVector(up,.94)
   return [eye,target,s]
 }
 

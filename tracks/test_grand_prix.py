@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from game import PHYSICS, ROOT
+from game import GRIP19, ROOT
 from grand_prix import GrandPrix, LADDER_VERSION
 from arena import budget
 from ladder import Ladder, audit
@@ -60,7 +60,7 @@ class GrandPrixTests(unittest.TestCase):
                 self.assertGreater(g.boxes[0],g.entry+48)
                 self.assertLess(g.boxes[-1],g.exit-45)
                 self.assertEqual(len(g.cars),22)
-                self.assertEqual(g.header()["physics"],PHYSICS)
+                self.assertEqual(g.header()["physics"],GRIP19)
 
     def test_suzuka_crossing_is_not_a_contact(self):
         g = GrandPrix(2,0,track="suzuka",mode="short")
@@ -311,7 +311,7 @@ class GrandPrixTests(unittest.TestCase):
     def test_short_ladder(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp)/"ladder.db"
-            ladder = Ladder(db)
+            ladder = Ladder(db,shared=False)
             try:
                 for team,driver in (("A","attack.py"),("B","pace.py")):
                     request(team,"build",PRESETS[0],db=db)

@@ -15,7 +15,7 @@ class SportingControl(RaceControl):
         self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
-        self.duels=DuelReview(self) if game.physics in ("grip-17","grip-18","grip-19") and penalties else None
+        self.duels=DuelReview(self) if (game.physics=="grip-17" or game.balanced) and penalties else None
         self.reviews=[]
         self.tick_reviews=[]
         self.last_rear_end={}
@@ -28,7 +28,7 @@ class SportingControl(RaceControl):
         self.ending=0
         self.delta={}
         self.vsc_penalised=set()
-        self.pass_at_crossing=game.physics in ("grip-17","grip-18","grip-19") and penalties
+        self.pass_at_crossing=(game.physics=="grip-17" or game.balanced) and penalties
         self.yellow_entries={}
         self.limit_ticks={}
         self.slow_debt=[0]*len(game.cars)
@@ -334,6 +334,20 @@ class SportingControl(RaceControl):
                 or self.turn>=getattr(self.game,"max_ticks",3000)):
             self.settle_yellow(i,c)
 
+    def stop(self,i,c,reason):
+        g = self.game
+        if (g.balanced and getattr(g,"stewards",None)
+                and any(t["type"]!="TIME" for t in g.stewards.pending(i))):
+            c.update(flag="BLACK",reason="unserved_penalty",classified=False)
+        else:
+            c.update(flag="RETIRED",reason=reason)
+        if not g.current_physics:
+            c["v"] = 0.
+        else:
+            self.new.pop(i,None)
+            self.zones.pop(i,None)
+        self.slow[i]=0
+
     def review(self,traces,orders=None):
         # 等物理引擎提交接触事件后再判责。 Wait for the engine to commit contact events.
         self.squeeze_ticks={(i,j):self.squeeze_ticks.get((i,j),0)+1 for i,j in self.candidates
@@ -363,6 +377,9 @@ class SportingControl(RaceControl):
         for i in self.active:
             c,old=g.cars[i],self.previous[i]
             if g.finish_review and c["flag"] == "BLACK":
+                continue
+            if "rollover" in traces[i]["reasons"] or "wheel_loss" in traces[i]["reasons"]:
+                self.stop(i,c,"wheel_loss" if "wheel_loss" in traces[i]["reasons"] else "rollover")
                 continue
             if c.get("lane","TRACK")!="TRACK":
                 if i in self.entry_at:
@@ -440,17 +457,7 @@ class SportingControl(RaceControl):
                 if self.slow_debt[i]>=100:
                     self.stationary[i]=100
             if self.stationary[i]>=100:
-                if (g.balanced and getattr(g,"stewards",None)
-                        and any(t["type"]!="TIME" for t in g.stewards.pending(i))):
-                    c.update(flag="BLACK",reason="unserved_penalty",classified=False)
-                else:
-                    c.update(flag="RETIRED",reason="stopped")
-                if not g.current_physics:
-                    c["v"] = 0.
-                else:
-                    self.new.pop(i,None)
-                    self.zones.pop(i,None)
-                self.slow[i]=0
+                self.stop(i,c,"stopped")
         if self.duels:
             self.duels.review(traces)
         if self.pace_review and orders is not None:

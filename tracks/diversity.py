@@ -10,7 +10,7 @@ from itertools import combinations, product
 from statistics import mean
 
 from arena import core
-from game import Game, IDS, ROOT, PHYSICS
+from game import Game, IDS, ROOT, GRIP19
 from race_control import SPRINT
 from drivers.pace import RacingLine, race_line
 from line_probe import drive
@@ -131,7 +131,7 @@ def main():
     with ProcessPoolExecutor(args.workers) as pool:
         groups, best, drivers = search(pool)
         print("Selected", best, drivers, flush=True)
-        report = dict(rules=SPRINT,physics=PHYSICS, train=[IDS[i] for i in TRAIN], test=[IDS[i] for i in TEST],
+        report = dict(rules=SPRINT,physics=GRIP19, train=[IDS[i] for i in TRAIN], test=[IDS[i] for i in TEST],
                       search=groups, best=best, drivers=drivers, solo=solo(drivers))
         report["paired"] = paired(pool, out, best, drivers)
     with (out / "report.json").open("x", encoding="utf-8") as stream:

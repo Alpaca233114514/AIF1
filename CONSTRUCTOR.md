@@ -2,7 +2,7 @@
 
 完成 build 后，用 [天梯命令](tracks/LADDER.md) 登记车手、匹配和办积分赛。四条首发赛道是 [可扩充目录](tracks/circuits.json) 的初始内容。进入第一站时固定当前车队的赛历。
 
-面向 AI 的本地实验版。Windows x64 解压整个工具包，在包含 `tracks` 的目录执行。需要 PATH 中的 Python 3.10+，仅标准库。已有 Go 可用 `go build -o aif1.exe ./cmd/aif1` 自行构建。CLI 负责组装候选、搜索、排序和 JSON，Python 裁判计算性能、试车与记账。整个过程无需浏览器。
+Windows x64 用户解压完整工具包后，在包含 `tracks` 的目录执行命令。需将 Python 3.10+ 加入 PATH，造车工具仅使用 Python 标准库。参加 [Grip-20 比赛](tracks/GRIP20.md)还需安装支持 C++17 的 g++ 或 clang++。从源码构建 CLI 可执行 `go build -o aif1.exe ./cmd/aif1`。CLI 负责组装候选、搜索、排序和输出 JSON，Python 裁判负责性能计算、试车与记账。
 
 ## 从一辆车开始
 
@@ -20,7 +20,7 @@
 ./aif1.exe test --team nova --set rear_wing.angle=24 --weekend --reserve 400
 ./aif1.exe tune --team nova --set rear_wing.angle=24
 ./aif1.exe advance --team nova
-python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/attack.py
+python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/free.py
 ```
 
 第一次 advance 从季前进入上海。第二次封存上海，再进入摩纳哥。每次封存使用最后一次成功登记的设计。上例中的 24° 只演示操作，AI 应根据成绩和策略自行决定。用自己的车队名分开计账。不指定 `--team` 时使用本地默认账本。
@@ -54,7 +54,7 @@ grip-13 可用 `aif1 edit --set suspension.front_weight=49 --set suspension.cg_o
 
 统一车身长 5.394 m，车宽取 1.881 m 和前翼翼展的较大者。车长上限 5.5 m，车宽上限 2 m，不足 800 kg 加配重。前后翼角不超过 35° / 40°，静态离地间隙不低于 30 mm，power_kw 不超过 800 kW，以 100 kW 电机作为标定基准。这里的范围是 FM 游戏规则。
 
-grip-19 沿用下述造价与功率分配。前后翼各增加等效阻力面积 `0.08 × (翼面升力面积 / 翼展)²`，以反映翼尖涡损失。尾流中的散热有效风速最多降低 32%。电机普通释放受高速削减，攻防窗口保留高功率，低电量时受功率和效率限制。详见[选手协议](tracks/PROTOCOL.md#grip-19-规则周期)。
+Grip-20 沿用 Grip-19 的造价与功率分配规则。前后翼各增加等效阻力面积 `0.08 × (翼面升力面积 / 翼展)²`，以反映翼尖涡损失。尾流会降低散热器的有效风速。电机普通释放受高速削减，攻防窗口保留高功率，低电量时受功率和效率限制。[造价与功率规则](tracks/PROTOCOL.md#grip-19-规则周期)和[悬挂、气动模型](tracks/GRIP20.md#车辆与接触)分别说明静态约束与行驶中的载荷变化。
 
 grip-18 按参考电机分配功率，发动机基准为 `power_kw − 100`，实际用电另计。通道深度相对于 0.08 m 的倍数记为 d，扩散角相对于 10° 的倍数为 a，底板负荷相对于 100% 的倍数为 l，散热芯厚度相对于 0.055 m 的倍数为 c。新增等效阻力面积为 `0.35 d a (l² − 1) + 0.12 max(0, c − 1)²`。重心下调 40 mm 时起伏压缩项增加 6 mm，较小下调量按平方缩放。底板与动力单元分项成本分别增加 `26 max(0, d − 1)²` 和 `5 (max(0, power_kw − 750) / 50)²` 百万。Nova 预设改为 775 kW。现行价格用于新造车和竞技报名，旧账本不自动扣款。
 
@@ -65,13 +65,13 @@ grip-6 四轮各自积分弹簧和阻尼器。悬挂刚度影响压缩量，阻�
 ## 排位、正赛与复核
 
 ```powershell
-python -X utf8 tracks/race.py --weekend --track shanghai --car tracks/designs/astra.json --car tracks/designs/astra.json tracks/drivers/attack.py tracks/drivers/reserve.py
+python -X utf8 tracks/race.py --shared --mode short --track shanghai --car tracks/designs/astra.json --car tracks/designs/astra.json tracks/drivers/free.py tracks/drivers/feedback.py
 python -X utf8 tracks/league.py --car tracks/designs/swift.json --car tracks/designs/apex.json tracks/drivers/attack.py tracks/drivers/attack.py --workers 2
 ```
 
 每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时八站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
 
-- `race.py --weekend` 为 AI 车手逐个单车计时。每位车手必须有效完赛，然后按用时升序发车，完全相同暂按报名顺序。排位与正赛复用相同车手、相同设计和调校。输出中 qualifying 按发车位排序，entry 为从 0 开始的报名序号，正赛 stats.cars 按发车位排列。以正赛成绩决定胜负。
+- `race.py --shared` 按[比赛周末规则](tracks/WEEKEND.md)组织同场排位和正赛。排位与正赛使用相同的车手、硬件和调校。`qualifying.entries` 按报名顺序排列，`qualifying.grid` 给出最终发车顺序，`stats.cars` 按发车位排列。`--weekend` 保留旧单车排位及热启动流程。
 - `league.py` 是轮换发车位的八站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
 - 用 `python -X utf8 tracks/verify.py 回放路径` 复算记录。车手协议和运行时限见 [PROTOCOL.md](tracks/PROTOCOL.md)。[同质化实验](tracks/CONVERGENCE.md) 记录了目前的局限。
 - 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，grip-5 起播放器同样映射车身高度及翼片的翼展、弦长和攻角，其他部件沿用统一车模。AI 包不含图形资源。

@@ -67,12 +67,15 @@ class Tyres:
             power = min(1.3, forces.drive/16)
         self.distance += ds
         total_load = sum(loads) if loads is not None else None
+        patch_work = getattr(forces,"patch_work",None)
+        thermal = getattr(forces,"thermal",None)
+        disc_transfer = getattr(forces,"disc_transfer",None)
         base_heat = 35+min(1.,speed/22)*31
         slip_heat = min(.42,.08*ds) if progressive else 1.1
         for i in range(4):
             sliding = slide[i//2] if isinstance(slide,tuple) else slide
             if loads is not None:
-                load = 4*loads[i]/total_load
+                load = 4*loads[i]/total_load if total_load else 0.
             else:
                 outside = (i%2 == 1) == (curve > 0)
                 load = 1+(.32 if outside else -.32)*min(lateral,1.)
@@ -82,17 +85,39 @@ class Tyres:
             else:
                 # 后驱功只分给后轮，电机功率已包含在驱动力内。 Rear-drive work already includes deployment.
                 stress = load*(.52+.80*lateral+(.66 if i<2 else .42)*brake+(.49*power if i>=2 else 0.))
-            # 滑磨生热取决于滑行距离，重载时接地面积增加，单位面积温升趋缓。
-            # Slip heating scales with travel. A loaded contact patch spreads heat over more area.
-            heat = stress-.38*max(0.,stress-1.15) if progressive else stress
-            target = base_heat+35*(heat-.48)+.16*speed
-            self.skin[i] += (target-self.skin[i])*.1/self.tau + slip_heat*sliding*load
-            self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
+            if disc_transfer is not None:
+                # Two thermal masses, energies in J per 0.1 s. The rear
+                # tread and carcass have larger effective areas. Conduction
+                # transfers the same energy out of one and into the other.
+                area = 1. if i<2 else 1.30
+                skin_capacity, core_capacity = area*2050., area*6200.
+                conduct = (self.skin[i]-self.core[i])*skin_capacity*.1*3./self.tau
+                road = (self.skin[i]-35.)*(11.+.29*speed)*min(1.5,loads[i]/2000.)
+                air = (self.skin[i]-24.)*(15.+.8*speed)
+                lost = (air+road)*area*.1*.975
+                rolling = 120.*ds*load*.25
+                self.skin[i] += (.52*patch_work[i]-lost-conduct)/skin_capacity + thermal[0][i]
+                self.core[i] += (rolling+disc_transfer[i]+conduct)/core_capacity
+            else:
+                # 滑磨生热取决于滑行距离，重载时接地面积增加，单位面积温升趋缓。
+                # Slip heating scales with travel. A loaded contact patch spreads heat over more area.
+                heat = stress-.38*max(0.,stress-1.15) if progressive else stress
+                target = base_heat+35*(heat-.48)+.16*speed
+                # Grip-20 integrates actual contact-patch dissipation in joules.
+                # Keep heat and abrasion on the wheel that generated the slip.
+                friction = slip_heat*sliding*load if patch_work is None else min(3.,patch_work[i]/9000.)
+                self.skin[i] += (target-self.skin[i])*.1/self.tau + friction
+                if thermal is not None:
+                    self.skin[i] += thermal[0][i]
+                self.core[i] += (self.skin[i]-self.core[i])*.1/(2*self.tau)
             hot = max(0., self.skin[i]-self.opt-14)
             self.damage[i] = min(.10,self.damage[i]+hot*.000002*scale)
             # 按实际滑行距离累积额外磨损。 Extra wear scales with distance spent sliding.
             slide_distance = ds*sliding if isinstance(slide,tuple) else 32*sliding
-            wear = (ds*stress*(1+hot*.025)+slide_distance*load)*scrub*scale
+            abrasion = slide_distance*load if patch_work is None else patch_work[i]/5000.
+            wear = (ds*stress*(1+hot*.025)+abrasion)*scrub*scale
+            if thermal is not None:
+                wear *= 1+thermal[1][i]
             remaining = self.life[i]-wear/(1000*self.km)
             if self.compound and remaining<0:
                 self.overrun[i] -= remaining

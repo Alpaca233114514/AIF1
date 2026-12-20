@@ -6,7 +6,7 @@ import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
 from arena import budget
 from race_formats import FORMATS, race_format
-from game import Game, DT, MARGIN, PHYSICS, PIT_VERSIONS
+from game import Game, DT, MARGIN, GRIP19, PIT_VERSIONS, DIRECT_VERSIONS, RIGID
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
 from tyres import NAMES, Tyres
@@ -32,7 +32,7 @@ class GrandPrix(Game):
     lanes = LANES
 
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
-                 classic=False,penalties=True,recovery=True,physics=PHYSICS,experimental_limits=False,
+                 classic=False,penalties=True,recovery=True,physics=GRIP19,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
                  aero_model=None,legacy_clock=True,legacy_blue=False,legacy_weaving=False):
         ruleset = race_format(mode)
@@ -43,7 +43,7 @@ class GrandPrix(Game):
                          aero_model=aero_model)
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
-        self.finish_review = self.physics in ("grip-17","grip-18","grip-19") and not legacy_finish_review
+        self.finish_review = self.physics in DIRECT_VERSIONS and not legacy_finish_review
         # 原版 Grip-18 已按领跑车计时。 Original Grip-18 used this clock before the replay marker.
         self.leader_clock = mode=="gp" and (self.balanced or (self.finish_review and not legacy_clock))
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
@@ -67,7 +67,7 @@ class GrandPrix(Game):
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
                                         RaceControl(self.cars,self.machines,penalties=penalties and not self.classic))
         self.control.circuit = self.length
-        if self.physics=="grip-19" and penalties and not self.classic and not legacy_blue:
+        if self.strategy and penalties and not legacy_blue:
             from blue_flags import BlueFlags
             self.control.blue = BlueFlags()
             if not legacy_weaving:
@@ -103,7 +103,7 @@ class GrandPrix(Game):
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
         self.legacy_guidance = legacy_guidance
         self.stewards = PitControl(self) if self.physics in PIT_VERSIONS else None
-        self.live_pit_penalties = self.physics=="grip-19" and penalties and not self.classic
+        self.live_pit_penalties = self.physics in (GRIP19,RIGID) and penalties and not self.classic
         if experimental_limits and (not self.stewards or mode!="short" or not penalties):
             raise ValueError("experimental limits require grip-14 or later short with penalties")
         self.experimental_limits = experimental_limits
@@ -144,8 +144,8 @@ class GrandPrix(Game):
                                   **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
 
     def frame(self):
-        cars = [dict(self.car_snapshot(c),used=c["used"][:],tyres=t.state(),
-                     pit=dict(p),stock=stock[:]) for c,t,p,stock in zip(self.cars,self.rubber,self.pits,self.stock)]
+        cars = [dict(self.car_snapshot(c,i),used=c["used"][:],tyres=t.state(),pit=dict(p),stock=stock[:])
+                for i,(c,t,p,stock) in enumerate(zip(self.cars,self.rubber,self.pits,self.stock))]
         if self.stewards:
             for i,c in enumerate(cars):
                 c["pending_penalties"] = self.stewards.pending(i)
@@ -248,6 +248,8 @@ class GrandPrix(Game):
         c = self.cars[i]
         self.stock[i][kind-1] -= 1
         self.rubber[i] = self.make_tyre(kind)
+        if self.refined:
+            self.engine.grid.fit(i)
         c.update(compound=self.rubber[i].name,age=0,wear=0.)
         self.history[i].append(dict(compound=c["compound"],s=c["s"],turn=self.turn))
 

@@ -358,7 +358,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const {lo,hi,f}=frame
       grid??=startingGrid(replay.frames[0].slice(1).map(s=>({s})))
       const {a,seconds,pairs}=samplePair(lo,hi)
-      updateRearLights(cars,a[0]+seconds*f,replay.surface?.weather==='lasting',trackId==='abudhabi')
+      const raining=replay.surface?.rain?.[lo]??(replay.surface?.weather==='lasting')
+      updateRearLights(cars,a[0]+seconds*f,raining,trackId==='abudhabi')
       let target,state
       for(const [i,car] of cars.entries()) {
         const [start,end]=pairs[i]
@@ -386,7 +387,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const local=((state.s%track.length)+track.length)%track.length
       const gate=track.checkpoints?.find(g=>g.s>local)
       drawMinimap(ctx,mini,toMap,cars,dots,focus,gate&&pose(track,gate.s).p)
-      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null)
+      const [start,end]=pairs[focus]
+      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null,
+        {a:start,b:end,seconds,t:f})
       if(mode==='free'){
         if(reframe){
           pivot.position.copy(freeOffset(target.forward))

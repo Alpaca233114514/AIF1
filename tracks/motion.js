@@ -5,7 +5,7 @@ const {clamp,lerp}=T.MathUtils
 const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,depthWrite:true})
 
 export function pitGhost(car,physics,lane,ghost=false){
-  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
+  const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
@@ -63,6 +63,7 @@ export function prepareGhostCars(web,scene,cam,cars){
 }
 
 export function releaseCar(car){
+  car.parts?.debris?.forEach(piece=>piece.removeFromParent())
   car.rearLights?.dispose()
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
@@ -90,7 +91,15 @@ export function rig(car,design){
       part.userData.trim=T.MathUtils.degToRad(wing.angle-(front?18:24))
     })
   }
-  car.parts.ride=car.parts.body.position.y
+  const parts=car.parts
+  parts.origin=parts.body.position.clone()
+  parts.ride=parts.origin.y
+  parts.mounts=parts.wheels.map(w=>w.position.clone())
+  const [lf,rf,lr,rr]=parts.mounts,suspension=design?.suspension
+  const height=.29+(suspension?.ride_height??.04)-.04+(suspension?.cg_offset_mm??0)/1000
+  const front=(suspension?.front_weight??48)/100
+  parts.pivot=new T.Vector3(0,height,lerp((lr.z+rr.z)/2,(lf.z+rf.z)/2,front))
+  parts.up=new T.Vector3()
 }
 
 // 有界 Hermite 插值让停车和起步时的速度连续。 Limit tangents to prevent overshoot at a stop.
@@ -130,6 +139,7 @@ function yawAt(a,b,seconds,t,track){
 
 export function motion(a,b,seconds,t,track){
   const k=(key,fallback=0)=>lerp(a[key]??fallback,b[key]??fallback,t)
+  const wheels=key=>a[key]?.map((x,j)=>lerp(x,b[key]?.[j]??x,t))
   const side=(b.left-a.left)/seconds
   const speed=k('v')
   const s=arc(a.s,b.s,a.v,b.v,seconds,t)
@@ -138,8 +148,69 @@ export function motion(a,b,seconds,t,track){
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
           heave:a.heave===undefined?null:k('heave'),pitch:k('pitch'),roll:k('roll'),
           stroke:a.stroke_mm?.map((x,j)=>lerp(x,b.stroke_mm[j],t)/1000),
+          rotation:a.wheel_angle?.map((x,j)=>arc(x,b.wheel_angle[j],a.wheel_speed[j],b.wheel_speed[j],seconds,t)),
+          hub:wheels('wheel_z'),toe:wheels('wheel_steer'),camber:wheels('camber'),
+          dx:wheels('wheel_dx'),dy:wheels('wheel_dy'),damage:t<1?a.part_damage:b.part_damage,
+          fragments:fragments(a,b,seconds,t),
           yaw:yawAt(a,b,seconds,t,track),
           steer:a.steer===undefined?null:k('steer'),wing:lerp(+!!a.straight,+!!b.straight,t)}
+}
+
+function fragments(a,b,seconds,t){
+  if(!a.fragments&&!b.fragments)return
+  const pieces=new Map()
+  for(const x of a.fragments??[])pieces.set(x.part,{...x,age:x.age+seconds*t})
+  for(const x of b.fragments??[])pieces.set(x.part,{...x,age:x.age-seconds*(1-t)})
+  for(const [name,x] of pieces)if(x.age<0||x.age>=3.5)pieces.delete(name)
+  return pieces
+}
+
+// Release the articulated surfaces only. Never change the shared GLB,
+// geometry or materials. Time is sampled from the replay, including seeks.
+function detached(car,part,nodes,release){
+  const parts=car.parts
+  parts.debris??=new Map()
+  let piece=parts.debris.get(part)
+  if(!release){
+    if(piece)piece.visible=false
+    return
+  }
+  if(!piece){
+    piece=new T.Group()
+    for(const node of nodes){
+      const copy=node.clone(true)
+      copy.visible=true
+      // Child pose must be independent of the first frame the viewer seeks to.
+      if(nodes.length===1)copy.quaternion.identity()
+      else copy.rotation.x=node.userData.trim??0
+      const masks=[]
+      copy.traverse(mesh=>{if(mesh.material===ghostDepth)masks.push(mesh)})
+      masks.forEach(mesh=>mesh.removeFromParent())
+      piece.add(copy)
+    }
+    const box=new T.Box3().setFromObject(piece)
+    const center=box.getCenter(new T.Vector3())
+    for(const child of piece.children)child.position.sub(center)
+    car.add(piece)
+    parts.debris.set(part,piece)
+  }
+  const {p,v,age:t,ground}=release
+  const floor=ground+(nodes.length===1?.31:.055),g=9.81
+  let h=Math.max(0,p[2]-floor),u=Math.max(-3,v[2])+.9,elapsed=t
+  for(let i=0;i<5;++i){
+    const hit=(u+Math.sqrt(u*u+2*g*h))/g
+    if(elapsed<hit){h+=elapsed*(u-.5*g*elapsed);break}
+    elapsed-=hit
+    h=0
+    u=(g*hit-u)*.36
+  }
+  const d=-Math.expm1(-1.25*t)/1.25
+  piece.visible=true
+  piece.position.set(p[0]+v[0]*d,floor+h,-p[1]-v[1]*d).sub(car.position)
+  const inverse=car.quaternion.clone().invert()
+  piece.position.applyQuaternion(inverse)
+  piece.rotation.set((nodes.length===1?18:7)*d,Math.atan2(v[0],-v[1])+4*d,3*d)
+  piece.quaternion.premultiply(inverse)
 }
 
 export function place(car,point,state){
@@ -152,6 +223,7 @@ export function place(car,point,state){
   car.setRotationFromMatrix(new T.Matrix4().makeBasis(left,normal,forward))
   car.rotateY(yaw)
   const parts=car.parts
+  parts.body.position.copy(parts.origin)
   if(state.heave!=null){
     parts.body.position.y=parts.ride-state.heave
     parts.body.rotation.x=state.pitch
@@ -165,12 +237,39 @@ export function place(car,point,state){
     parts.body.rotation.x=clamp(-ax*.00036,-.009,.015)
     parts.body.rotation.z=clamp(ay*.00051,-.024,.024)
   }
+  const tilt=parts.body.quaternion
+  if(state.hub){
+    // Rotate around the centre of mass. Wheel mounts are siblings of BODY.
+    const position=parts.body.position,dy=position.y-parts.ride
+    position.copy(parts.origin).sub(parts.pivot).applyQuaternion(tilt).add(parts.pivot)
+    position.y+=dy
+    parts.up.set(0,1,0).applyQuaternion(tilt)
+  }
   parts.steering.rotation.z=steer*7
   parts.wheels.forEach((wheel,j)=>{
-    const angle=j<2?Math.atan2(Math.tan(steer),1-wheel.position.x*Math.tan(steer)/3.4):0
-    wheel.rotation.set((travel/wheel.position.y)%(2*Math.PI),angle,0,'YXZ')
+    const mount=parts.mounts[j]
+    const angle=state.toe?.[j]??(j<2?Math.atan2(Math.tan(steer),1-mount.x*Math.tan(steer)/3.4):0)
+    wheel.position.copy(mount)
+    wheel.position.x+=state.dy?.[j]??0
+    wheel.position.z+=state.dx?.[j]??0
+    const lean=(j%2?1:-1)*(state.camber?.[j]??0)
+    wheel.rotation.set((state.rotation?.[j]??travel/mount.y)%(2*Math.PI),angle,lean,state.camber?'YZX':'YXZ')
+    if(state.hub){
+      wheel.position.sub(parts.pivot).applyQuaternion(tilt).add(parts.pivot)
+      wheel.position.y=state.hub[j]+mount.y*parts.up.y
+      wheel.quaternion.premultiply(tilt)
+    }
   })
   parts.wings.forEach((part,j)=>part.rotation.x=(part.userData.trim??0)+wing*(j<2?-.27:-.14))
+  if(state.damage||parts.debris){
+    const ids=['front_wing','rear_wing','FL','FR','RL','RR']
+    ids.forEach((id,j)=>{
+      const released=state.fragments?.get(id)
+      const nodes=j>=2?[parts.wheels[j-2]]:j?parts.wings.slice(0,2):parts.wings.slice(2)
+      for(const node of nodes)node.visible=!released&&!(state.damage?.[j]>=1)
+      if(released||parts.debris?.has(id))detached(car,id,nodes,released)
+    })
+  }
 }
 
 export function powerStatus(c){
@@ -183,6 +282,7 @@ export function powerStatus(c){
 }
 
 const causes={
+  wheel_loss:'车轮脱落',rollover:'翻覆触地',
   traction_recovery:'牵引恢复',cooldown:'冲线靠边',pit_brake:'维修区制动',contact:'车辆接触',wall:'碰撞护栏',track_limits:'驶出白线',slip:'轮胎侧滑',retired:'已退赛',
   guard:'保护制动',saturation:'侧向过载保护',recovery:'抓地恢复',off:'越界减速',
   driver:'指令制动',grip:'抓地受限',edge:'赛道边界',gate:'漏门停车',vsc:'VSC 限速',pit:'进站控制',
@@ -191,7 +291,7 @@ const causes={
 
 const rulings={collision_loss:'碰撞致损',repeat_contact:'重复撞击',no_return:'未按时还位',rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
-  stopped:'停车退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压',
+  stopped:'停车退赛',rollover:'翻覆退赛',wheel_loss:'车轮脱落退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压',
   weaving:'反复变线封堵',blue_flag:'蓝旗未让行',slow_driving:'持续慢驶',race_time_limit:'比赛时间到 · 未完赛',driver_retired:'车手程序终止'}
 
 function pitSpeedLabel(prior,recent,i,lane){
@@ -307,9 +407,10 @@ export function showTelemetry(frame,seat){
   loads.hidden=!car.wheel_load
   if(car.wheel_load){
     const [fl,fr,rl,rr]=car.wheel_load
-    const pct=Math.round((fl+fr)*100/(fl+fr+rl+rr))
+    const total=fl+fr+rl+rr
+    const pct=total?Math.round((fl+fr)*100/total):0
     set('steering','前轮 '+(car.steer*180/Math.PI).toFixed(2)+'°')
-    set('balance','前轴 '+pct+'%')
+    set('balance',total?'前轴 '+pct+'%':'四轮离地')
     loads.style.setProperty('--front',pct+'%')
     for(const [j,cell] of [...loads.querySelectorAll('b')].entries())
       cell.textContent=(car.wheel_load[j]/1000).toFixed(2)

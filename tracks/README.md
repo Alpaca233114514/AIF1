@@ -1,12 +1,12 @@
-# Formula Meow（FM） 八站比赛
+# Formula Meow（FM）赛道与比赛
 
 **[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看九站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
-**[本地天梯与积分赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行。赛道目录见 [circuits.json](circuits.json)。首批四站后新增[蒙扎、银石、铃鹿和斯帕](GP-CIRCUITS.md)。
+**[资格天梯与杯赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行，默认采用 [Grip-20](GRIP20.md)。九站赛历见[赛道目录](circuits.json)。
 
-[八车四站赛制提案与性能对照](FORMAT.md) 说明资格天梯、分站排位和正赛积分的分工，附本机基准测试。当前比赛入口保持原样。
+赛制背景见[八车四站赛制提案](FORMAT.md)。现行排位规则见[比赛周末](WEEKEND.md)。
 
-造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。排位接正赛用 `race.py --weekend`。周末赛和原有轮换发车位联赛分别计分。
+造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。共享排位接正赛用 `race.py --shared --mode short` 或 `race.py --shared --mode gp`。周末赛和原有轮换发车位联赛分别计分。
 
 ## Meow 赛车设定与 ERS
 
@@ -40,18 +40,18 @@ A / D 按住时分三步增加方向输入。带方向松开 S 且不踩油门�
 
 看上海发夹弯可从「精彩片段」选「T14 压路肩」。右下角显示实速，点「遥测」查看目标速度、实际油门和刹车比例、制动力、干预原因及横移目标。Pace 和 Attack 在首步读取公开赛道采样，规划整圈并根据车流调整，其他车手可以独立实现策略。导入没有踏板记录的旧回放时，缺失值显示为 —。
 
-- 给 AI 选手 [比赛协议](PROTOCOL.md)、[Python 示例](drivers/pace.py)、[C++ 示例](drivers/starter.cpp) 和对应的赛道 JSON。无需渲染或登录就可以跑比赛。
+- 编写 AI 车手可参考[比赛协议](PROTOCOL.md)、[Python 示例](drivers/free.py)和各站赛道 JSON。无需渲染或登录。
 - [计算预算](PROTOCOL.md#计算预算) 为首步 1000 ms、之后每步 **10 ms CPU**、每车整局 10 秒 CPU。单圈每车累计回复墙钟 15 秒，批测整场 35 秒，超过八席每席增加 5 秒。Windows 用进程周期估算。单局看 bots 内的 max_ms 与 timeouts，联赛看各站同名字段和整局提前停止数 wall_stops。旧赛程与新赛程请分开计分。
 - 观众双击 `AIF1-UHD.html`，切换全图、三维、跟车和[两种自由视角](../README.md#观赛和驾驶)，选择车手、播放速度或拖动时间轴。三维视角支持旋转、右键平移、滚轮缩放、双击复位。每站内嵌一场本地比赛回放，也能导入本地 .json 或 .json.gz。
 - Windows 真人比赛双击 [AIF1-Play.cmd](../AIF1-Play.cmd)，输入 1 看 AI 单圈对战，2 人机，3 同机双人分屏，4 看 Attack、Pace 和 Vector 的 12 圈日常赛。需要 Python 3.10+、支持 WebGL 2 的 Chrome 或 Edge。比赛时保留终端，结束后 Ctrl+C 关闭。浏览器只连接本机回环地址，单个页面控制一场比赛。切赛道或重新发车会重开当前对局。完整对局自动存入 tracks/runs。
-- 纯 AI 批测用 Python 标准库，不需要浏览器、Node 或第三方 Python 包。使用 .cpp 选手需要 g++ 或 clang++。仅运行可信选手程序，原版 arena 使用本机子进程和临时工作目录，没有隔离不可信代码的沙箱。
+- [Grip-20](GRIP20.md) 裁判需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++。批测无需浏览器或第三方 Python 包。车手在本机子进程中执行，只运行可信程序。
 
 ## 先跑一场
 
 以下命令均在包含 tracks 的目录执行。每个程序占一个座位。默认跑上海，另可选 monaco、barcelona、miami。
 
 ```powershell
-python -X utf8 tracks/race.py --track shanghai tracks/drivers/pace.py tracks/drivers/attack.py
+python -X utf8 tracks/race.py --track shanghai tracks/drivers/free.py tracks/drivers/feedback.py
 python -X utf8 tracks/league.py tracks/drivers/pace.py tracks/drivers/starter.cpp --workers 2
 python -X utf8 tracks/race.py --live --track barcelona tracks/drivers/attack.py tracks/drivers/pace.py
 python -X utf8 tracks/race.py --humans 1 --track monaco tracks/drivers/pace.py

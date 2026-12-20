@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from game import PHYSICS, IDS, ROOT
+from game import GRIP19, IDS, ROOT
 from ladder import Ladder, audit, season_entry
 from qualifying import Qualifying, rank_laps, stage_plan
 from weekend import weekend, apply_drops
@@ -131,7 +131,7 @@ class WeekendTests(unittest.TestCase):
             failures -= 1
             order = sorted(fallback,key=lambda j:best[j] or 99999)
             q = dict(order=order,best_ms=best,shadow=[],attempts=[[] for _ in entrants])
-            h = dict(track="spa",physics=PHYSICS,mode=mode,qualifying=dict(stage=stage,fallback=fallback))
+            h = dict(track="spa",physics=GRIP19,mode=mode,qualifying=dict(stage=stage,fallback=fallback))
             result = dict(stats=dict(qualifying=q,penalties=[]),match_wall_exceeded=False,
                           bots=[dict(faults=[]) for _ in entrants])
             return dict(header=h,result=result,names=entrants),stage
@@ -192,10 +192,10 @@ class SharedLadderTests(unittest.TestCase):
                     self.assertEqual(locked["files"],original["files"])
                     self.assertNotEqual(locked["revision"],league.roster()["A"]["revision"])
 
-    def test_one_q_and_one_race(self):
+    def test_grip19_one_q_and_one_race(self):
         with TemporaryDirectory() as tmp:
             db = Path(tmp)/"test.db"
-            with closing(Ladder(db,shared=True)) as league:
+            with closing(Ladder(db,shared=True,physics=GRIP19)) as league:
                 for t,driver in (("A","free.py"),("B","free.py")):
                     request(t,"build",PRESETS[0],db=db)
                     league.register(t,ROOT/"drivers"/driver)
@@ -208,6 +208,6 @@ class SharedLadderTests(unittest.TestCase):
                 event["qualifying"]["grid"].reverse()
                 with self.assertRaises(ValueError):
                     audit([event])
-            with closing(Ladder(db)) as old:
+            with closing(Ladder(db,shared=False)) as old:
                 self.assertFalse(old.events())
                 self.assertFalse(old.roster())

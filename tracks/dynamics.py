@@ -96,6 +96,7 @@ def control(game, i, previous, active, target, request, yellow, state=None):
     straight = not yellow and v >= 34 and game.straights[p] and target >= v-.1
     draft = relief = 0.
     wake = getattr(game,"aero_energy",False)
+    native_wake = getattr(game,"refined",False)
     close = False
     if not yellow:
         for j in active:
@@ -105,7 +106,7 @@ def control(game, i, previous, active, target, request, yellow, state=None):
             gap = other["s"]-c["s"]
             if game.multi:
                 gap %= game.length
-            if wake:
+            if wake and not native_wake:
                 signed = gap-game.length if game.multi and gap>game.length/2 else gap
                 if -18 < signed < 55:
                     tow, push = wake_strength(signed,c["left"]-other["left"],min(v,other["v"]))
@@ -115,7 +116,7 @@ def control(game, i, previous, active, target, request, yellow, state=None):
             if gap <= v and other["v"] > 20 and other["s"] > c["s"] and (
                     not game.balanced or abs(c["left"]-other["left"])<=4.):
                 close = True
-            if not wake:
+            if not wake and not native_wake:
                 alignment = max(0., 1-abs(c["left"]-other["left"])/2.8)
                 draft = max(draft, alignment*clamp((55-gap)/42, 0., 1.))
     # 出弯追近后保留短暂窗口，允许抽头。 Latch eligibility for the pull-out.
@@ -126,11 +127,13 @@ def control(game, i, previous, active, target, request, yellow, state=None):
     return draft, bool(request and not yellow and target > v and c["energy_kj"] > 0), relief
 
 
-def settle(c, old, distance, k, dt, *, balanced=False):
+def settle(c, old, distance, k, dt, *, balanced=False, preserve_pose=False):
     v = c["v"]
     delta = c["left"]-old["left"]
     travel = hypot(distance*clamp(1-k*(c["left"]+old["left"])*.5,.8,2.5 if balanced else 1.2),delta)
     c.update(travel=old["travel"]+travel,ax=(v-old["v"])/dt)
+    if preserve_pose:
+        return travel
     if not v or not distance:
         c.update(lateral_v=0.,ay=0.,steer=0.)
         if "yaw" in c:

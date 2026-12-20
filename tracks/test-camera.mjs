@@ -37,12 +37,41 @@ for(const pose of [straight,turn]){
     const ray=target.clone().sub(eye).normalize()
     assert.ok(Math.abs(ray.y+.128)<.002)
     ray.y=0
-    assert.ok(ray.normalize().distanceTo(pose(null,s-1.5).forward)<1e-8)
+    assert.ok(ray.normalize().distanceTo(point.forward)<1e-8)
     const [other,center]=chaseView(pose,null,point,s,offset)
     assert.ok(Math.abs(other.distanceTo(center)-offset.length())<1e-8)
     assert.deepEqual(point.p,pose(null,s).p)
     assert.deepEqual(offset,new V(4,2,-8))
   }
+}
+{
+  // A sliding car's nose and its direction of travel disagree. The fixed
+  // camera must follow velocity at the sampled instant, even after a seek.
+  const view=(a,b,t,seconds=.1)=>{
+    const s=a.s+(b.s-a.s)*t
+    const point=trackPose(route,s,a.left+(b.left-a.left)*t)
+    const [eye,target]=chaseView(trackPose,route,point,s,null,{a,b,seconds,t})
+    const ray=target.clone().sub(eye)
+    ray.y=0
+    return {eye,target,ray:ray.normalize()}
+  }
+  const from={s:0,left:0,v:50,lateral_v:30,vertical_v:1,yaw:-.35,steer:-.22}
+  const to={...from,s:4,left:3,yaw:.15}
+  const first=view(from,to,0)
+  assert.ok(first.ray.distanceTo(new V(.6,0,.8))<1e-9)
+  assert.ok(Math.abs(first.eye.y-(2.85-8.8/50))<1e-9)
+  const reverse={...to,lateral_v:-30}
+  assert.ok(view(from,reverse,1).ray.distanceTo(new V(-.6,0,.8))<1e-9)
+  assert.deepEqual(view(from,to,0),first)
+  const stop={...from,v:0,lateral_v:0}
+  assert.ok(view(stop,stop,1,0).ray.distanceTo(new V(0,0,1))<1e-9)
+  const old={s:0,left:0,v:5}
+  assert.ok(view(old,{...old,left:.3,s:.4},.5).ray.distanceTo(new V(.6,0,.8))<1e-9)
+  // Sparse GP samples need the intervening displacement as well as the endpoints.
+  const a={s:0,left:0,v:6,lateral_v:0}
+  const b={...a,s:6,left:1}
+  assert.ok(view(a,b,.5,1).ray.distanceTo(new V(1.5,0,6).normalize())<1e-9)
+  assert.ok(view(a,{...b,left:40},.5,1).ray.distanceTo(new V(0,0,1))<1e-9)
 }
 // The view offset must survive a corner, a seek and a jump to a different car.
 const cam={position:offset.clone()},goal=new V(),lead=new V()

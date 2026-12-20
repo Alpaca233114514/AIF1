@@ -36,8 +36,16 @@ PLAY_TRACKS = IDS+("baku",) if BAKU.is_file() and "baku" not in IDS else IDS
 DT = 0.1
 RULES = "sprint-3"
 MARGIN = 1.1
-PHYSICS = "grip-19"
-SYNC_VERSIONS = ("grip-16","grip-17","grip-18",PHYSICS)
+GRIP19 = "grip-19"
+RIGID = "grip-20"
+PHYSICS = RIGID
+PREVIOUS_VEHICLE = "vehicle-2"
+VEHICLE_3 = "vehicle-3"
+VEHICLE_4 = "vehicle-4"
+VEHICLE_MODEL = "vehicle-5"
+COUPLED_MODELS = (VEHICLE_3,VEHICLE_4,VEHICLE_MODEL)
+DIRECT_VERSIONS = ("grip-17","grip-18",GRIP19,RIGID)
+SYNC_VERSIONS = ("grip-16",*DIRECT_VERSIONS)
 GEAR_VERSIONS = ("grip-15",*SYNC_VERSIONS)
 PIT_VERSIONS = ("grip-14",*GEAR_VERSIONS)
 AERO_VERSIONS = ("grip-13",*PIT_VERSIONS)
@@ -46,6 +54,13 @@ PROGRESSIVE_VERSIONS = ("grip-10",*GUIDED_VERSIONS)
 SUSPENSION_VERSIONS = ("grip-6","grip-7","grip-8","grip-9",*PROGRESSIVE_VERSIONS)
 AXLE_VERSIONS = ("grip-5",*SUSPENSION_VERSIONS)
 SPORTING_VERSIONS = ("grip-4",*AXLE_VERSIONS)
+
+
+def physics_for(direct, physics=None):
+    """Current AI races use Grip-20. The legacy target-speed protocol ends at Grip-19."""
+    if physics is not None:
+        return physics
+    return PHYSICS if direct else GRIP19
 
 
 def carry_over(car):
@@ -61,7 +76,7 @@ class Game:
     finish_review = False
 
     def __init__(self, n, seed, designs=None, *, legacy=False, carry=None, track=None, ghost=False,
-                 classic=False, penalties=True, recovery=True, physics=PHYSICS, legacy_limits=False, aero_model=None):
+                 classic=False, penalties=True, recovery=True, physics=GRIP19, legacy_limits=False, aero_model=None):
         key = IDS[seed % len(IDS)] if track is None else track
         if key not in PLAY_TRACKS:
             raise ValueError("unknown circuit")
@@ -91,7 +106,17 @@ class Game:
         self.limits = [min(96., math.sqrt(29 / max(abs(r[8]), .001))) for r in self.rows]
         self.machines = []
         self.axles = physics in AXLE_VERSIONS and recovery and not (classic or legacy or ghost)
-        self.strategy = self.axles and physics=="grip-19"
+        self.rigid = physics==RIGID
+        self.vehicle_model = getattr(self,"vehicle_model",VEHICLE_MODEL) if self.rigid else None
+        if self.vehicle_model not in (None,PREVIOUS_VEHICLE,*COUPLED_MODELS):
+            raise ValueError("unsupported Grip-20 vehicle model")
+        self.refined = self.vehicle_model is not None
+        self.coupled = self.vehicle_model in COUPLED_MODELS
+        self.geometric_progress = self.vehicle_model in (VEHICLE_4,VEHICLE_MODEL)
+        self.endpoint_forces = self.vehicle_model==VEHICLE_MODEL
+        if self.rigid and (not self.axles or not getattr(self,"direct",False)):
+            raise ValueError("Grip-20 requires direct driving and current rules")
+        self.strategy = self.axles and physics in (GRIP19,RIGID)
         self.range_top = SOFTEST[key] if self.strategy else None
         self.balanced = self.strategy or (self.axles and physics=="grip-18")
         self.suspended = self.axles and physics in SUSPENSION_VERSIONS
@@ -100,7 +125,7 @@ class Game:
         self.carry = carry
         self.by_seat = [self.limits]*n
         self.aero_model = aero_model
-        if aero_model is not None and (designs is None or physics not in ("grip-17","grip-18","grip-19") or not self.axles):
+        if aero_model is not None and (designs is None or physics not in DIRECT_VERSIONS or not self.axles):
             raise ValueError("aero trial requires a grip-17 or later constructor race")
         if designs is not None:
             if not isinstance(designs, list) or len(designs) != n:
@@ -128,7 +153,7 @@ class Game:
         self.classic = classic or legacy or ghost
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
-        self.race_limits = self.physics in ("grip-17","grip-18","grip-19") and not legacy_limits
+        self.race_limits = self.physics in DIRECT_VERSIONS and not legacy_limits
         self.max_ticks = 3000
         self.sporting = self.physics in SPORTING_VERSIONS
         self.aero_energy = self.physics in AERO_VERSIONS
@@ -176,6 +201,7 @@ class Game:
                     **(dict(race_limits=1) if self.race_limits else {}),
                     **(dict(dry_softest=self.range_top) if self.strategy else {}),
                     **(dict(physics=self.physics) if self.recovery else {}),
+                    **(dict(vehicle_model=self.vehicle_model) if self.refined else {}),
                     **(dict(aero_model=self.aero_model) if self.aero_model else {}),
                     **(dict(stewarding="contact-3" if self.balanced and self.control.duels else "contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
@@ -186,19 +212,33 @@ class Game:
                     laps=1, sectors=self.track["sectors"], axes=self.track["axes"],
                     checkpoints=[dict(g) for g in self.checkpoints], margin=MARGIN)
 
-    def frame(self):
-        return dict(turn=self.turn, cars=[self.car_snapshot(c) for c in self.cars],
+    def frame(self, *, render=True):
+        return dict(turn=self.turn, cars=[self.car_snapshot(c,i if render else None) for i,c in enumerate(self.cars)],
                     **(dict(control=self.control.state()) if self.control else {}))
 
-    def car_snapshot(self,c):
+    def car_snapshot(self,c,seat=None):
         data = dict(c,splits=c["splits"][:])
         if self.suspended:
             for key in ("wheel_load","wheel_grip","stroke_mm"):
+                data[key] = c[key][:]
+        if self.rigid:
+            if seat is not None:
+                data.update(self.engine.grid.frame(seat,self.turn))
+            for key in ("wheel_speed","slip_ratio","slip_angle"):
                 data[key] = c[key][:]
         return data
 
     def index(self, s):
         return math.floor(s / self.ds) % len(self.rows)
+
+    def half_width(self,s):
+        # Match Circuit::at at the actual station, including the lap seam.
+        u = s/self.ds
+        i = math.floor(u)
+        width = self.rows[i%len(self.rows)][7]
+        if not self.geometric_progress:
+            return width
+        return width+(self.rows[(i+1)%len(self.rows)][7]-width)*(u-i)
 
     def set_kerbs(self, pit=None):
         # 与两个模型的红白路肩分段一致，首尾渐收。 Match painted strips and taper the usable width.
@@ -233,19 +273,20 @@ class Game:
         p = self.index(c["s"])
         direct = getattr(self,"direct",False)
         limits = None if direct else self.preview_limits(i,p)
-        frame = self.public_frame() if self.multi else self.frame()
+        frame = self.public_frame() if self.multi else self.frame(render=False) if self.rigid else self.frame()
         cars = frame["cars"]
         gate = self.checkpoints[c["passed"]] if c["passed"] < len(self.checkpoints) else None
         brake_grip = self.rubber[i].brake if self.engine and not self.multi else 1.
         return dict(**(dict(dry_softest=self.range_top) if self.strategy else {}),
                     **(dict(physics=self.physics) if self.engine else {}),turn=self.turn, seat=i, track=self.track["id"], length=self.length,
+                    **(dict(vehicle_model=self.vehicle_model) if self.refined else {}),
                     **(dict(aero_model=self.aero_model) if self.aero_model else {}),
                     **(dict(hot_start=self.carry is not None) if self.rules in (DESIGN_RULES, "constructor-3", "constructor-4", "constructor-5", CONSTRUCTOR) else {}),
                     **(dict(control=frame["control"]) if self.control else {}),
                     **({} if self.classic or direct else dict(brake=dynamics.brake_capacity(self,i)*brake_grip)),
                     **(dict(brake_grip=brake_grip) if self.axles and not direct else {}),
                     dt=DT, car=cars[i], **({} if direct else dict(limits=limits)), stride=5*self.ds, cars=cars,
-                    halfWidth=self.rows[p][7], curvature=self.rows[p][8],
+                    halfWidth=self.half_width(c["s"]) if self.geometric_progress else self.rows[p][7], curvature=self.rows[p][8],
                     checkpointCount=len(self.checkpoints),
                     nextCheckpoint=dict(gate, distance=gate["s"]-c["s"], maxOffset=self.gate_limit(gate)) if gate else None,
                     **(dict(layout=[[r[8],r[7]] for r in self.rows] if direct else [[r[8],round(bound,4),round(limit,4)] for r,bound,limit in

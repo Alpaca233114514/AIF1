@@ -67,7 +67,7 @@ def compare(args):
                 names, commands, designs = zip(*entrants[::step])
                 grid = names.index("adachi") + 1
                 key = f"{stage}-{track}-p{grid}"
-                factory = partial(stages[stage], track=track, designs=list(designs))
+                factory = partial(stages[stage], track=track, designs=list(designs), physics="grip-19")
                 result, replay = core.run_match(factory, commands, names, PLAY_TRACKS.index(track),
                                                 record=True if args.full or stage == "sprint" else "actions")
                 if result["match_wall_exceeded"]:

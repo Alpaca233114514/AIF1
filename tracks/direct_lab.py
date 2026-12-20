@@ -8,7 +8,7 @@ from pathlib import Path
 from constructor import AERO_TRIAL, FIELDS
 from drivers.free import Driver
 from direct import DirectQ, DirectRace
-from game import FIRST_SEASON, IDS
+from game import FIRST_SEASON, GRIP19, IDS
 from workshop import PRESETS
 
 PUSH = (94, 97, 100, 103, 106)
@@ -20,7 +20,8 @@ STYLES = {"centre":0., "inside":.55, "outside":-.55}
 
 
 def create(track, designs, q, *, legacy_timing=False):
-    kw = dict(track=track,designs=designs,aero_model=AERO_TRIAL)
+    # Keep the original control and intervention runs on the same engine.
+    kw = dict(track=track,designs=designs,aero_model=AERO_TRIAL,physics=GRIP19)
     return (DirectQ(len(designs),0,stage="Q",legacy_timing=legacy_timing,**kw) if q else
             DirectRace(len(designs),0,mode="short",**kw))
 

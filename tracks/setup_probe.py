@@ -13,7 +13,7 @@ from statistics import mean
 from arena import core
 from constructor import FIELDS, normalize
 from diversity import ATTACK, lap
-from game import Game, IDS, ROOT, PHYSICS
+from game import Game, IDS, ROOT, GRIP19
 from verify import verify
 
 MODELS = ("astra", "swift", "apex")
@@ -96,7 +96,7 @@ def confirm(job):
     bot = result["bots"][0]
     c = result["stats"]["cars"][0]
     if (result["match_wall_exceeded"] or bot["dead"] or bot["faults"] or c["misses"]
-            or c["finish"] != expected or replay["header"]["physics"] != PHYSICS):
+            or c["finish"] != expected or replay["header"]["physics"] != GRIP19):
         raise RuntimeError(f"check replay {path}")
     return bot["max_ms"]
 
@@ -140,7 +140,7 @@ def main():
     out = ROOT / "runs" / datetime.now().strftime("setup-%Y%m%d-%H%M%S-%f")
     out.mkdir(parents=True)
     print(out, flush=True)
-    report = dict(rules="constructor-4", physics=PHYSICS, budget=args.budget, axes=[".".join(k) for k in AXES], models={})
+    report = dict(rules="constructor-4", physics=GRIP19, budget=args.budget, axes=[".".join(k) for k in AXES], models={})
     with ProcessPoolExecutor(args.workers) as pool:
         for model, design in designs.items():
             jobs = [(design, s, i, setup(d),args.budget) for s in range(len(IDS)) for i,d in enumerate(designs.values())]

@@ -1,6 +1,6 @@
 """Direct control for local autonomous races. No target-speed or path commands."""
 from grand_prix import GrandPrix
-from game import Game, PHYSICS
+from game import Game, DIRECT_VERSIONS, PHYSICS, PREVIOUS_VEHICLE, VEHICLE_MODEL
 from qualifying import Qualifying
 
 VERSION = "direct-1"
@@ -13,9 +13,10 @@ class Direct:
     direct = True
     pit_codes = ("0","1","2","3","4")
 
-    def __init__(self,*args,allowance=None,**kwargs):
-        super().__init__(*args,**kwargs)
-        if self.physics not in ("grip-17","grip-18",PHYSICS) or (self.multi and not self.current_pits):
+    def __init__(self,*args,physics=PHYSICS,allowance=None,legacy_rigid=False,legacy_vehicle=False,vehicle_model=VEHICLE_MODEL,**kwargs):
+        self.vehicle_model = None if legacy_rigid else PREVIOUS_VEHICLE if legacy_vehicle else vehicle_model
+        super().__init__(*args,physics=physics,**kwargs)
+        if self.physics not in DIRECT_VERSIONS or (self.multi and not self.current_pits):
             raise ValueError("direct driving requires grip-17 or later and current pit rules")
 
         self.allowance = None
@@ -39,6 +40,8 @@ class Direct:
         obs = super()._observe(i,include_preview=include_preview)
         obs["driving"] = VERSION
         c = obs["car"]
+        if self.refined:
+            c.update(self.engine.grid.sensors(i))
         c.pop("line_target",None)
         c.pop("wheel_grip",None)
         if self.multi:

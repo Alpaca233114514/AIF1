@@ -15,7 +15,8 @@ import uuid
 
 from arena import core
 from constructor import FIELDS, Machine
-from game import Game, IDS, CIRCUITS, ROOT, PHYSICS, carry_over
+from game import (Game, IDS, CIRCUITS, ROOT, GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_3,
+                  VEHICLE_4, PREVIOUS_VEHICLE, COUPLED_MODELS, carry_over, physics_for)
 from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
@@ -74,9 +75,10 @@ class Check(Game):
         return result
 
 
-def preflight(cmd,design,classic=False,direct=False):
+def preflight(cmd,design,classic=False,direct=False,physics=None):
     if not classic:
-        result,_ = core.run_match(partial(DirectSprint if direct else Game,designs=[design]),[cmd],["check"],0,record=False)
+        physics = physics_for(direct,physics)
+        result,_ = core.run_match(partial(DirectSprint if direct else Game,designs=[design],physics=physics),[cmd],["check"],0,record=False)
         b = result["bots"][0]
         if b["dead"] or b["faults"] or result["match_wall_exceeded"] or result["stats"]["cars"][0]["finish"] is None:
             raise ValueError(f"单圈准入未通过 {IDS[0]} {b['dead']} {b['faults'][:1]}")
@@ -111,15 +113,22 @@ def save_replay(folder,replay):
     return str(path)
 
 
-def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,weather=None,allowance=None,recharge=False):
+def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,
+             weather=None,allowance=None,recharge=False,physics=None,weather_seed=None,vehicle_model=VEHICLE_MODEL):
+    physics = physics_for(direct,physics)
     factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
-    if weather is not None:
+    if weather_seed is not None:
+        from grip20.weather import WeatherRace
+        factory = partial(WeatherRace,mode=mode,weather=weather,weather_seed=weather_seed)
+    elif weather is not None:
         factory = partial(surface.SurfaceRace,mode=mode,weather=weather)
+    if physics==RIGID:
+        factory = partial(factory,vehicle_model=vehicle_model)
     if recharge:
         factory = partial(factory,recharge=True)
     if allowance is not None:
         factory = partial(factory,allowance=allowance)
-    game = partial(factory,designs=designs,carry=carry,track=track)
+    game = partial(factory,designs=designs,carry=carry,track=track,physics=physics)
     for _ in range(2):
         result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
         if not result["match_wall_exceeded"]:
@@ -158,7 +167,13 @@ def season_entry(team,entry,calendar,sealed=None):
 
 
 class Ladder:
-    def __init__(self,path,*,classic=False,shared=False,legacy_shared=False):
+    def __init__(self,path,*,classic=False,shared=None,legacy_shared=False,physics=None):
+        if shared is None:
+            shared = not (classic or legacy_shared)
+        physics = physics_for(shared,physics)
+        if physics not in (GRIP19,RIGID) or physics==RIGID and (not shared or classic or legacy_shared):
+            raise ValueError("Grip-20 requires current shared direct driving")
+        self.physics = physics
         self.path = Path(path).resolve()
         self.path.parent.mkdir(exist_ok=True,parents=True)
         self.folder = self.path.with_name(self.path.name+".races")
@@ -174,6 +189,9 @@ class Ladder:
         CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
         CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
         """)
+        if physics==RIGID:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS weather_tickets(
+                rules TEXT, position INTEGER, ticket TEXT NOT NULL, PRIMARY KEY(rules,position))""")
         self.shared = shared or legacy_shared
         self.direct = shared
         self.short_version = LADDER_VERSION
@@ -182,7 +200,15 @@ class Ladder:
         self.energy = False
         self.recharge = False
         self.legacy_surface = False
+        self.fixed_weather = False
+        self.legacy_vehicle = False
+        self.legacy_progress = False
+        self.legacy_feedback = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
+        if physics==RIGID:
+            # One registration pool and locked cup namespace. New short
+            # seasons have their own timing key and cups pin their model.
+            self.weekend_version += "-"+physics+"-"+PREVIOUS_VEHICLE
         self.rules = VERSION+"-"+self.weekend_version if self.shared else CONSTRUCTOR if classic else VERSION
         # 同一周期内只追加地图，避免旧成绩套用新几何。 Cache only immutable circuit revisions.
         with self.db:
@@ -241,7 +267,7 @@ class Ladder:
             if old:
                 hint = next(r["rating"] for r in board(self.events(),roster,CIRCUITS,False) if r["team"]==team)
             with tempfile.TemporaryDirectory() as tmp:
-                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR,self.direct)
+                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR,self.direct,self.physics)
         else:
             hint = old["hint"]
         entry = dict(version=v,design=old["design"] if track else d,files=files,
@@ -266,13 +292,27 @@ class Ladder:
                                   (self.rules,team,dump(entry))).lastrowid
         return dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
 
+    def ladder_model(self):
+        if self.fixed_weather or self.legacy_vehicle:
+            return None  # Events predate per-event vehicle markers.
+        if self.legacy_progress:
+            return VEHICLE_3
+        return VEHICLE_4 if self.legacy_feedback else VEHICLE_MODEL
+
     def race_rules(self,series="",six=False):
         if six:
             return OLD_VERSION
         if self.shared:
             timing = "-"+COUNTBACK if self.direct and not self.legacy_timing else ""
             if timing and not self.legacy_dry:
-                timing += "-"+(surface.LEGACY if self.legacy_surface else surface.VERSION)
+                if self.physics==RIGID and not self.fixed_weather:
+                    from grip20.season import LADDER
+                    timing += "-"+LADDER
+                    model = self.ladder_model()
+                    if model:
+                        timing += "-"+model
+                else:
+                    timing += "-"+(surface.LEGACY if self.legacy_surface else surface.VERSION)
                 if self.recharge:
                     timing += "-recharge-1"
                 if self.energy:
@@ -285,7 +325,7 @@ class Ladder:
             "SELECT id,data FROM races WHERE rules=? AND series=? ORDER BY id",(self.race_rules(series,six),series))]
 
     def qualifying(self,t,e,k,cmd):
-        key = self.rules,t,k,PHYSICS+"/"+ticket(e,k)
+        key = self.rules,t,k,self.physics+"/"+ticket(e,k)
         row = self.db.execute("SELECT data FROM qualifications WHERE rules=? AND team=? AND track=? AND ticket=?",key).fetchone()
         if row:
             data = json.loads(row[0])
@@ -298,11 +338,40 @@ class Ladder:
                 self.db.execute("INSERT OR REPLACE INTO qualifications VALUES(?,?,?,?,?)",(*key,dump(data)))
         return data,False
 
+    def weather_ticket(self,prior):
+        """Lock a fresh draw before qualifying, including across process restarts."""
+        from grip20 import season
+        row = self.race_rules(),prior
+        query = "SELECT ticket FROM weather_tickets WHERE rules=? AND position=?"
+        existing = self.db.execute(query,row).fetchone()
+        if existing:
+            return existing[0]
+        with self.db:
+            self.db.execute("INSERT INTO weather_tickets VALUES(?,?,?) "
+                            "ON CONFLICT(rules,position) DO NOTHING",(*row,season.create()))
+            return self.db.execute(query,row).fetchone()[0]
+
     def weekend(self,plan,roster,series,prior):
         mode = "sprint" if self.rules==CONSTRUCTOR else ("gp" if series else "short")
         energy = self.energy and self.direct and mode=="short"
         allowance = None
-        conditions = surface.draw(prior) if self.direct and mode=="short" else {}
+        weather_ticket = None
+        model = VEHICLE_MODEL
+        if self.physics==RIGID and mode=="gp":
+            model = plan.get("vehicle_model",PREVIOUS_VEHICLE)
+        if self.direct and mode=="short":
+            if self.physics==RIGID:
+                if self.fixed_weather:
+                    raise ValueError("fixed Grip-20 weather ladder is read-only")
+                if self.legacy_vehicle or self.legacy_progress or self.legacy_feedback:
+                    raise ValueError("previous Grip-20 vehicle ladder is read-only")
+                from grip20 import season
+                weather_ticket = self.weather_ticket(prior)
+                conditions = season.ladder_draw(prior,weather_ticket)
+            else:
+                conditions = surface.draw(prior)
+        else:
+            conditions = plan.get("surface",{})
         k = plan["track"]
         teams = plan["teams"]
         # 一次封存，按车队重排。 Keep the same setup through qualifying and grid drops.
@@ -315,7 +384,8 @@ class Ladder:
                 commands[t]=cmd
             if self.shared:
                 report = weekend.qualify(k,mode,[commands[t] for t in teams],teams,
-                    [locked[t] for t in teams],prior,partial(save_replay,self.folder),direct=self.direct,energy=energy)
+                    [locked[t] for t in teams],prior,partial(save_replay,self.folder),direct=self.direct,energy=energy,
+                    physics=self.physics,vehicle_model=model)
                 grid = [teams[i] for i in report["grid"]]
                 if energy:
                     allowance = [report["entries"][i]["allowance_kj"] for i in report["grid"]]
@@ -337,7 +407,9 @@ class Ladder:
             results,replay = measured(k,[commands[t] for t in grid],grid,[locked[t] for t in grid],
                                       None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct,
                                       weather=conditions.get("weather"),allowance=allowance,
-                                      recharge=self.recharge and mode=="short")
+                                      recharge=self.recharge and mode=="short",physics=self.physics,
+                                      vehicle_model=model,
+                                      **({"weather_seed":conditions["seed"]} if "seed" in conditions else {}))
             for slot,t in enumerate(grid,1):
                 result = results[t]
                 status = status_of(result,result["retired"])
@@ -350,6 +422,13 @@ class Ladder:
             event["energy_rule"] = ENERGY
         if conditions:
             event["surface"] = conditions
+        if self.physics==RIGID and model!=PREVIOUS_VEHICLE:
+            event["vehicle_model"] = model
+        if weather_ticket is not None:
+            event["weather_ticket"] = weather_ticket
+        for key in ("weather_draw","weather_reveal"):
+            if key in plan:
+                event[key] = plan[key]
         if mode=="short":
             event["laps"] = LADDER_LAPS
         if self.shared:
@@ -382,13 +461,46 @@ class Ladder:
             races.append(self.weekend(plan,roster,"",len(events)))
         return dict(completed=len(races),exhausted=len(races)<count,events=races,board=self.standings())
 
-    def cup(self,name,count,sealed):
+    def cup_config(self,name):
+        row = self.db.execute("SELECT data FROM championships WHERE rules=? AND name=?",
+                              (self.rules,name)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def weather_key(self,name):
+        return self.cup_config(name).get("weather_key")
+
+    def audit(self,name="",*,six=False):
+        events = self.events(name,six=six)
+        if self.physics!=RIGID:
+            return audit(events)
+        from grip20 import season
+        if name:
+            config = self.cup_config(name)
+            check_vehicle(events,config.get("vehicle_model"))
+            policy = config.get("weather_policy",season.LEGACY_CUP)
+            key = config.get("weather_key")
+            if not key and ("weather_policy" in config or any("weather_draw" in e for e in events)):
+                raise ValueError("missing locked season weather key")
+            return audit(events,weather_key=key,weather_policy=policy)
+        check_vehicle(events,self.ladder_model())
+        if not self.fixed_weather:
+            tickets = dict(self.db.execute("SELECT position,ticket FROM weather_tickets WHERE rules=?",
+                                           (self.race_rules(),)))
+            for i,event in enumerate(events):
+                if (i not in tickets or event.get("weather_ticket")!=tickets[i]
+                        or event.get("qualifying",{}).get("seed")!=i):
+                    raise ValueError("missing or altered ladder weather ticket")
+        return audit(events)
+
+    def cup(self,name,count,sealed,*,season_weather=False):
+        if season_weather and (self.physics!=RIGID or not self.shared):
+            raise ValueError("season weather requires Grip-20 shared qualifying")
         if not re.fullmatch(r"[\w-]{1,40}",name):
             raise ValueError("赛季名称限 1 到 40 个文字、数字、短横线或下划线")
-        data = self.db.execute("SELECT data FROM championships WHERE rules=? AND name=?",
-                               (self.rules,name)).fetchone()
-        if data:
-            config = json.loads(data[0])
+        config = self.cup_config(name)
+        if config:
+            if season_weather and "weather_key" not in config:
+                raise ValueError("season already locked without weather")
             if sealed and not config["sealed"]:
                 raise ValueError("本赛季已经按报名制启动")
         elif not count:
@@ -409,9 +521,22 @@ class Ladder:
             else:
                 config = admission(self.events(),roster,CIRCUITS)
             config.update(calendar=list(IDS),sealed=sealed)
+            if self.physics==RIGID:
+                from grip20 import season
+                config.update(weather_key=season.create(),weather_policy=season.CUP,vehicle_model=VEHICLE_MODEL)
             with self.db:
                 self.db.execute("INSERT INTO championships VALUES(?,?,?)",(self.rules,name,dump(config)))
         events = self.events(name)
+        if self.physics==RIGID:
+            check_vehicle(events,config.get("vehicle_model"))
+        key = config.pop("weather_key",None)
+        if key is None and ("weather_policy" in config or any("weather_draw" in e for e in events)):
+            raise ValueError("missing locked season weather key")
+        if key is not None:
+            from grip20 import season
+            policy = config.pop("weather_policy",season.LEGACY_CUP)
+            season.validate(events,config["calendar"],key,policy)
+            config["weather_draw"],wet_rounds = season.draw(config["calendar"],key,policy)
         previous = len(events)
         while True:
             playoff = [e for e in events if e["mode"]=="playoff"]
@@ -447,7 +572,18 @@ class Ladder:
                         raise ValueError(f"{t} 需要封存 {track} 并登记相同硬件")
                     roster[t]["setups"][track] = design
             plan = dict(mode=mode,track=track,teams=teams)
+            if "vehicle_model" in config:
+                plan["vehicle_model"] = config["vehicle_model"]
+            if key is not None:
+                plan["weather_draw"] = config["weather_draw"]
+                conditions = season.conditions(wet_rounds,track,policy)
+                if conditions is not None:
+                    plan["surface"] = conditions
+                if len(events)+1==len(config["calendar"]):
+                    plan["weather_reveal"] = key
             events.append(self.weekend(plan,roster,name,len(events)))
+        if key is not None and len(rounds)==len(config["calendar"]):
+            config["weather_reveal"] = key
         if self.shared:
             config["packages"] = {t:s["packages"] for t,s in config.pop("frozen").items()}
         return dict(name=name,**config,finalists=finalists,played=len(rounds),
@@ -482,6 +618,11 @@ def admission(events,roster,catalog):
     return dict(seeds=seeds,deciders=deciders)
 
 
+def check_vehicle(events,expected):
+    if expected not in (None,*COUPLED_MODELS) or any(e.get("vehicle_model")!=expected for e in events):
+        raise ValueError("vehicle model does not match the locked rules")
+
+
 def audit_grid(event,race,read):
     report = event["qualifying"]
     names = [row["driver"] for row in report["entries"]]
@@ -496,7 +637,12 @@ def audit_grid(event,race,read):
             raise ValueError("排位阶段缺失")
         replay = read(session["file"])
         # Both weather ladders were introduced after short Q switched to countback.
-        if "surface" in race["header"] and replay["header"]["qualifying"].get("tie_break")!=COUNTBACK:
+        if replay["header"].get("vehicle_model")!=race["header"].get("vehicle_model"):
+            raise ValueError("qualifying uses a different vehicle model")
+        if "surface" in replay["header"]:
+            raise ValueError("qualifying must be dry")
+        if ("surface" in race["header"] and race["header"].get("mode")=="short"
+                and replay["header"]["qualifying"].get("tie_break")!=COUNTBACK):
             raise ValueError("weather weekend requires countback qualifying")
         return replay,session["file"]
 
@@ -518,8 +664,12 @@ def audit_grid(event,race,read):
             raise ValueError("共享排位成绩不符")
 
 
-def audit(events):
+def audit(events,*,weather_key=None,weather_policy=None):
     from verify import verify
+    events = list(events)
+    if weather_key is not None or any("weather_draw" in e or "weather_reveal" in e for e in events):
+        from grip20 import season
+        season.validate(events,IDS,weather_key,weather_policy)
     count = ticks = 0
     def read(path):
         nonlocal count,ticks
@@ -536,12 +686,29 @@ def audit(events):
         return replay
     for event in events:
         race = read(event["file"])
+        # Older events predate the per-event marker and may have a v1
+        # or v2 replay. Dynamic weather was first supported on vehicle-2.
+        model = race["header"].get("vehicle_model")
+        if (event.get("vehicle_model") or model in COUPLED_MODELS) and event.get("vehicle_model")!=model:
+            raise ValueError("vehicle replay mismatch")
         mode = race["header"].get("mode","sprint")
         if ("energy_rule" in event)!=("energy_rule" in race["header"]) or ("energy_rule" in event and "qualifying" not in event):
             raise ValueError("missing energy weekend")
         if event.get("lap_recharge_kj")!=race["header"].get("lap_recharge_kj"):
             raise ValueError("recharge rule mismatch")
-        if "surface" in event or "surface" in race["header"]:
+        if "weather_draw" in event:
+            if (mode!="gp" or "qualifying" not in event or model!=event.get("vehicle_model",PREVIOUS_VEHICLE)
+                    or race["header"].get("surface")!=event.get("surface")):
+                raise ValueError("season weather replay mismatch")
+        elif "weather_ticket" in event:
+            from grip20 import season
+            seed = event.get("qualifying",{}).get("seed")
+            if (mode!="short" or race["header"].get("physics")!=RIGID
+                    or model!=event.get("vehicle_model",PREVIOUS_VEHICLE)
+                    or event.get("surface")!=season.ladder_draw(seed,event["weather_ticket"])
+                    or race["header"].get("surface")!=event["surface"]):
+                raise ValueError("ladder weather draw mismatch")
+        elif "surface" in event or "surface" in race["header"]:
             seed = event.get("qualifying",{}).get("seed")
             version = race["header"].get("surface",{}).get("version")
             if (type(seed)!=int or version not in (surface.LEGACY,surface.VERSION)
@@ -627,16 +794,22 @@ def main():
     for name in ["register","next","run","board","history","cup","audit","watch"]:
         sub = actions.add_parser(name,allow_abbrev=False)
         sub.add_argument("--db",type=Path,default=DB)
+        sub.add_argument("--physics",choices=(RIGID,GRIP19),
+                         help="默认 Grip-20，指定 grip-19 访问上一周期。各版本报名与成绩分开保存")
         versions = sub.add_mutually_exclusive_group()
         if name not in ("cup","register"):
             versions.add_argument("--recharge",action="store_true",help="独立逐圈回收天梯")
             versions.add_argument("--energy",action="store_true",help="独立的排位与正赛共享放电额度天梯")
         versions.add_argument("--legacy-guided",action="store_true",help="使用旧目标速度和横移协议")
         versions.add_argument("--classic",action="store_true",help="访问原单圈赛季与天梯")
-        versions.add_argument("--shared",action="store_true",help="参加独立的同场排位天梯与杯赛")
+        versions.add_argument("--shared",action="store_true",help="使用默认的同场排位赛制，保留此参数兼容旧命令")
         if name in ("board","history","audit"):
             sub.add_argument("--grip18",action="store_true",help="读取 Grip-18 赛季")
             sub.add_argument("--legacy-surface",action="store_true",help="读取旧双配方天气天梯")
+            sub.add_argument("--fixed-weather",action="store_true",help="读取 Grip-20 的旧固定天气天梯")
+            sub.add_argument("--legacy-vehicle",action="store_true",help=argparse.SUPPRESS)
+            sub.add_argument("--legacy-progress",action="store_true",help=argparse.SUPPRESS)
+            sub.add_argument("--legacy-feedback",action="store_true",help=argparse.SUPPRESS)
             versions.add_argument("--legacy-dry",action="store_true",help="只读天气上线前的直接驾驶天梯")
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
             versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
@@ -653,13 +826,19 @@ def main():
             sub.add_argument("--name",required=name=="cup",default="")
         if name=="cup":
             sub.add_argument("--sealed",action="store_true")
+            sub.add_argument("--season-weather",action="store_true",help=argparse.SUPPRESS)
     a = p.parse_args()
     if getattr(a,"six",False) and getattr(a,"name",""):
         p.error("--six 仅用于六圈天梯，不适用于杯赛")
     if hasattr(a,"count") and a.count<int(a.action!="cup"):
         p.error("invalid count")
     shared = not (a.legacy_guided or a.classic or getattr(a,"legacy_shared",False) or getattr(a,"six",False))
-    with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False))) as league:
+    archived = any(getattr(a,key,False) for key in ("grip18","legacy_surface","legacy_dry","legacy_timing"))
+    a.physics = physics_for(shared and not archived,a.physics)
+    if a.physics==RIGID and (not shared or archived):
+        p.error("Grip-20 requires current shared direct driving")
+    with closing(Ladder(a.db,classic=a.classic,shared=shared,legacy_shared=getattr(a,"legacy_shared",False),
+                        physics=a.physics)) as league:
         if getattr(a,"grip18",False):
             if a.six:
                 p.error("--grip18 cannot be combined with --six")
@@ -669,6 +848,19 @@ def main():
             league.short_version = "constructor-gp-10-short12"
         league.energy = getattr(a,"energy",False)
         league.recharge = getattr(a,"recharge",False)
+        league.fixed_weather = getattr(a,"fixed_weather",False)
+        league.legacy_vehicle = getattr(a,"legacy_vehicle",False)
+        league.legacy_progress = getattr(a,"legacy_progress",False)
+        league.legacy_feedback = getattr(a,"legacy_feedback",False)
+        if league.legacy_feedback and (a.physics!=RIGID or league.legacy_progress or league.legacy_vehicle
+                                       or league.fixed_weather or getattr(a,"name","")):
+            p.error("--legacy-feedback requires a separate Grip-20 ladder query")
+        if league.legacy_progress and (a.physics!=RIGID or league.legacy_vehicle or league.fixed_weather or getattr(a,"name","")):
+            p.error("--legacy-progress requires a separate Grip-20 ladder query")
+        if league.legacy_vehicle and (a.physics!=RIGID or league.fixed_weather or getattr(a,"name","")):
+            p.error("--legacy-vehicle requires the Grip-20 dynamic weather ladder")
+        if league.fixed_weather and (a.physics!=RIGID or getattr(a,"name","")):
+            p.error("--fixed-weather requires the Grip-20 short ladder")
         league.legacy_surface = getattr(a,"legacy_surface",False)
         league.legacy_dry = getattr(a,"legacy_dry",False)
         league.legacy_timing = getattr(a,"legacy_timing",False)
@@ -687,9 +879,9 @@ def main():
         if a.action=="history":
             return dict(events=league.events(a.name,six=a.six))
         if a.action=="audit":
-            return audit(league.events(a.name,six=a.six))
+            return league.audit(a.name,six=a.six)
         if a.action=="cup":
-            return league.cup(a.name,a.count,a.sealed)
+            return league.cup(a.name,a.count,a.sealed,season_weather=a.season_weather)
         if a.action=="run":
             return league.run(a.count)
         # 每分钟有变化才输出一行。 Emit JSONL only when the board changes.

@@ -8,6 +8,9 @@ root = Path(__file__).resolve().parents[1]
 files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
 files += ["tracks/"+name for name in (
+    "GRIP20.md","bench_grip20.py","arena_export.py","test_grip20.py","test_grip20_parts.py",
+    "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py",
+    "test_grip20_gearbox.cpp","test_grip20_links.cpp","test_grip20_kerbs.py",
     "weaving.py","test_weaving.py","blocking_probe.py","BLOCKING.md",
     "nomination.py","nomination_probe.py","sport_probe.py","lock_probe.py","stint_probe.py","sport_report.py","test_sport_report.py","test_sport_format.py","SPORT-FORMAT.md",
     "energy_probe.py","energy_report.py","test_energy_weekend.py","ENERGY.md",
@@ -24,6 +27,10 @@ files += ["tracks/"+name for name in (
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",
     "arena/bt.py","arena/core.py","arena/budget.py","arena/recording.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
+files += ["tracks/grip20/"+name for name in (
+    "__init__.py","contacts3d.py","native.py","season.py","weather.py","kernel.cpp",
+    "body.hpp","hull.hpp","impact.hpp","links.hpp","manifold.hpp","pairs.hpp","power.hpp",
+    "running_gear.hpp","suspension.hpp","thermal.hpp","tyres.hpp","wake.hpp","water.hpp")]
 files += ["tracks/"+track+".json" for track in IDS]
 target = Path(sys.argv[1]) if len(sys.argv)>1 else root/"AIF1-Ladder-Kit-12L.zip"
 for name in files:

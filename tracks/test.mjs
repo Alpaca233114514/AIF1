@@ -9,6 +9,7 @@ import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
 import {existsSync} from 'node:fs'
+import './test-camera.mjs'
 
 {
   assert.match(pitStatus({pit:{phase:'HOLD'}}),/等待放行/)
@@ -148,7 +149,45 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
   place(car,{p:new V(),forward:new V(0,0,1),left:new V(1,0,0)},pose)
   assert.equal(car.parts.body.rotation.z,-.01)
   assert.equal(car.parts.body.rotation.x,.005)
+  const lifted={...a,steer:0,wheel_angle:[0,0,0,0],wheel_z:[0,0,0,0],wheel_speed:[0,20,30,40]}
+  const liftedEnd={...lifted,s:5,wheel_angle:[0,2,3,4],wheel_z:[.06,0,0,0]}
+  const point={p:new V(),forward:new V(0,0,1),left:new V(1,0,0)}
+  for(let i=0;i<2;i++){
+    place(car,point,motion(lifted,liftedEnd,.1,.5))
+    car.parts.wheels.forEach((w,j)=>{
+      const angle=liftedEnd.wheel_angle[j]/2
+      const direction=new V(0,1,0).applyQuaternion(w.quaternion)
+      assert.ok(direction.distanceTo(new V(0,Math.cos(angle),Math.sin(angle)))<1e-8)
+    })
+    assert.ok(Math.abs(car.parts.wheels[0].position.y-.33)<1e-8)
+  }
+  const side={...liftedEnd,roll:Math.PI/2,pitch:0,heave:-.7,steer:0,wheel_z:[1.8,.18,1.8,.18]}
+  place(car,point,motion(side,side,.1,.5))
+  assert.ok(Math.abs(car.parts.body.position.y-.99)<1e-8)
+  assert.ok(Math.abs(car.parts.wheels[0].position.y-1.8)<1e-8)
+  assert.ok(Math.abs(car.parts.wheels[0].rotation.z-Math.PI/2)<1e-8)
+  place(car,point,pose)
+  assert.equal(car.parts.body.position.x,0)
+  assert.equal(car.parts.wheels[0].position.x,0)
+  assert.equal(car.parts.wheels[0].position.y,.3)
   assert.equal(motion({s:0,left:0},{s:5,left:0},.1,.5).yaw,null)
+  const fresh={...liftedEnd,part_damage:[0,0,0,0,0,0],wheel_steer:[.2,.17,.001,-.001],
+    camber:[-.03,-.03,-.02,-.02],wheel_dx:[.003,.004,0,0],wheel_dy:[.01,-.01,0,0]}
+  const hit={...fresh,part_damage:[1,0,0,0,1,0],
+    fragments:['front_wing','RL'].map(part=>({part,p:[1,2,.5],v:[25,.5,0],age:.04,ground:0}))}
+  place(car,point,motion(fresh,hit,.1,.3))
+  assert.ok(car.parts.wheels[2].visible&&car.parts.wings[2].visible)
+  place(car,point,motion(fresh,hit,.1,.9))
+  assert.ok(!car.parts.wheels[2].visible&&!car.parts.wings[2].visible)
+  assert.ok(car.parts.wings[0].visible&&car.parts.wheels[3].visible)
+  assert.equal(car.parts.debris.size,2)
+  const debris=car.parts.debris.get('RL')
+  assert.ok(debris.visible&&Number.isFinite(debris.position.y))
+  place(car,point,motion(fresh,hit,.1,.2))
+  assert.ok(car.parts.wheels[2].visible&&car.parts.wings[2].visible&&!debris.visible)
+  releaseCar(car)
+  assert.equal(debris.parent,null)
+  place(car,point,pose)
   car.parts.body.add(car.parts.steering)
   car.parts.steering.position.set(0,.596,.474)
   car.parts.steering.rotation.z=0
@@ -197,7 +236,7 @@ const xyz=(a,i=0)=>new V().fromArray(a,i)
     pitGhost(car,physics,'SERVICE')
     assert.equal(body.material,original)
   }
-  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19']){
+  for(const physics of ['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20']){
     for(const lane of ['IN','SERVICE','OUT','SERVICE']){
       pitGhost(car,physics,lane)
       assert.equal(other.children[0].material,original)
@@ -397,7 +436,7 @@ if(process.argv[2]){
       const k=id+'-'+names[i]
       ;(seats[k]??=new Set()).add(i)
       const car=frames.at(-1).cars[i]
-      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(header.physics)){
+      if(['grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20'].includes(header.physics)){
         // 成绩止于计时线，画面继续到靠边停车。 Score the crossing and verify the physical runout separately.
         const official=result.stats.cars[i]
         assert.equal(official.s,lengths[id])

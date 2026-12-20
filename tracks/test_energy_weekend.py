@@ -58,7 +58,7 @@ class EnergyTests(unittest.TestCase):
         self.assertNotIn("energy_rule",DirectRace(2,0,mode="short",track="miami").header())
 
     def test_ladder(self):
-        with TemporaryDirectory() as d,closing(Ladder(Path(d)/"energy.db",shared=True)) as league:
+        with TemporaryDirectory() as d,closing(Ladder(Path(d)/"energy.db",shared=True,physics="grip-19")) as league:
             for name in ("A","B"):
                 request(name,"build",PRESETS[0],db=league.path)
                 league.register(name,ROOT/"drivers/free.py")
