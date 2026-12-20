@@ -125,13 +125,7 @@ function paintWings(t,ctx,fill,stripe,text){
   fill(t.dark,0,80,1830,92)
 }
 
-// The race chassis already separates the nose, wings and side panels.
-// Stock numbered atlases pack two side elevations into the artwork strip.
-export function alignRaceWrap(mesh,numbered){
-  if(mesh.name!=='BODY_1')return
-  const {index,attributes:{position:p,uv}}=mesh.geometry
-  const {smoothstep,clamp,lerp}=T.MathUtils
-
+function islands({index,attributes:{position:p}}){
   // Some unprinted returns share the same paint swatch as unrelated parts.
   // Follow the existing UV islands all the way to the lip, including seams
   // where a triangle has two printed vertices and one swatch vertex.
@@ -145,6 +139,16 @@ export function alignRaceWrap(mesh,numbered){
     root[find(index.getX(i+1))]=a
     root[find(index.getX(i+2))]=a
   }
+  return find
+}
+
+// The race chassis already separates the nose, wings and side panels.
+// Stock numbered atlases pack two side elevations into the artwork strip.
+export function alignRaceWrap(mesh,numbered){
+  if(mesh.name!=='BODY_1')return
+  const {attributes:{position:p,uv}}=mesh.geometry
+  const {smoothstep,clamp,lerp}=T.MathUtils
+  const find=islands(mesh.geometry)
   const zones=new Map(),sides=new Map()
   for(let i=0;i<p.count;i++){
     const k=find(i),x=p.getX(i),y=p.getY(i),z=p.getZ(i)
@@ -195,11 +199,26 @@ export function alignRaceWrap(mesh,numbered){
   uv.needsUpdate=true
 }
 
+// Resolve transforms before projecting the moving wings. unwrap() replaces
+// the geometry on this instance so a shared race chassis can be cloned safely.
+export function unwrapRaceCar(car,layout) {
+  car.updateMatrixWorld(true)
+  let paint
+  car.traverse(mesh=>{
+    if(mesh.isMesh&&mesh.material.name==='AIF1_Wrap'){
+      unwrap(mesh,layout)
+      paint=mesh.material
+    }
+  })
+  return paint
+}
+
 // Custom layouts can reuse seam splitting and the decoded geometry.
 export function unwrap(mesh,layout) {
   const {width=3072,height=2048}=layout??{}
   const g=mesh.geometry
   const attr=g.attributes.position, point=new T.Vector3()
+  const zoneFor=layout?.zones?.(mesh,islands)
   const byZone=new Map()
   const abc=[new T.Vector3(),new T.Vector3(),new T.Vector3()]
   const index=[]
@@ -210,7 +229,8 @@ export function unwrap(mesh,layout) {
     point.copy(abc[0]).add(abc[1]).add(abc[2]).multiplyScalar(1/3)
     const {x,y,z}=point, a=Math.abs(x)
     let zone='side'
-    if(layout) zone=layout.island(point,mesh)
+    if(zoneFor) zone=zoneFor(g.index.getX(i))
+    else if(layout) zone=layout.island(point,mesh)
     else if(z < -2.02) zone=a>.54?'rear':'wing'
     else if(z>1.84 && (a>.16 || y<.235)) zone=a>.842?'front':'wing'
     else if(z>1.12 || (z>.54 && y>.55 && a<.25)) zone='nose'
