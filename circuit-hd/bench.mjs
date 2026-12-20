@@ -7,6 +7,7 @@ const files=process.argv.slice(2)
 assert(files.length,'Supply viewer HTML files')
 const width=Number(process.env.WIDTH||1600),height=Math.round(width*9/16)
 const rounds=Number(process.env.ROUNDS||5),frames=Number(process.env.FRAMES||36)
+const playback=process.env.PLAYBACK==='1'
 const output='tmp/render-'+Date.now()
 await mkdir(output,{recursive:true})
 console.log(output)
@@ -28,7 +29,7 @@ try{
     const start=Date.now()
     await page.goto(url,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.stepReplay&&document.body.dataset.track,null,{timeout:90000})
-    const report={file,bytes:(await stat(file)).size,readyMs:Date.now()-start,width,height,frames,rounds,tests:{}}
+    const report={file,bytes:(await stat(file)).size,readyMs:Date.now()-start,playback,width,height,frames,rounds,tests:{}}
     console.log(file,report.readyMs)
     const ids=await page.evaluate(()=>Object.keys(window.replays))
     results.push({page,report,ids,errors})
@@ -38,8 +39,8 @@ try{
     for(const {page,report} of group){
       await page.evaluate(id=>document.querySelector('button[data-track="'+id+'"]').click(),id)
       await page.waitForFunction(id=>document.body.dataset.track===id&&document.querySelector('#status').hidden,id)
-      report.tests[id]=await page.evaluate(frames=>{
-        document.querySelector('[data-mode=chase]').click()
+      report.tests[id]=await page.evaluate(({frames,playback})=>{
+        document.querySelector('button[data-mode=chase]').click()
         const canvas=document.querySelector('#scene canvas'),gl=canvas.getContext('webgl2')
         const seek=document.querySelector('#seek'),buf=new Uint8Array(4)
         const flush=()=>gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,buf)
@@ -55,22 +56,33 @@ try{
         for(const [key,at] of [['grid',0],['corner',bend-.5]])runs[key]={at,times:[]}
         window.measure=key=>{
           const at=runs[key].at
-          for(let i=0;i<4;i++)draw(at+i/60)
+          // 逐帧拖动会暂停并切换画质。 Benchmark uninterrupted playback separately from seeking.
+          if(playback){
+            draw(at)
+            document.querySelector('#play').click()
+          }
+          const start=performance.now()
+          const step=i=>playback?window.stepReplay(start+i*1000/60):draw(at+i/60)
+          for(let i=0;i<4;i++)step(i)
           flush()
           const t=performance.now()
-          for(let i=0;i<frames;i++)draw(at+i/60)
+          for(let i=0;i<frames;i++)step(playback?i+4:i)
           flush()
           const ms=(performance.now()-t)/frames
           if(gl.isContextLost()||gl.getError())throw Error('WebGL error')
           return ms
         }
         draw(0);flush()
+        if(playback){
+          window.measure('grid')
+          window.measure('corner')
+        }
         const info=gl.getExtension('WEBGL_debug_renderer_info')
         return {gpu:gl.getParameter(info?.UNMASKED_RENDERER_WEBGL||gl.RENDERER),
           pixels:[canvas.width,canvas.height],cars:replay.names,driver:seat,
           guide:document.querySelector('#guide')?.getAttribute('aria-pressed'),
           rules:replay.header.rules,turns:replay.frames.at(-1).turn,runs}
-      },frames)
+      },{frames,playback})
     }
     // 交替顺序使同一机位共享设备负载变化。 Alternate order to pair samples under similar GPU load.
     for(const key of ['grid','corner']){

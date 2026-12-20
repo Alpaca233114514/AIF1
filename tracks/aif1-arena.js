@@ -2468,6 +2468,7 @@
     hud.update=(frame,focus)=>{
       const phase=replay.poses?.[frame.f>=1?frame.hi:frame.lo]?.[focus]?.[keys.pit_phase]
       update.call(hud,frame,focus)
+      if(surface.dataset.mode!=='3d'||!surface.querySelector('.fm-mini'))drawDots(frame)
       frame.guideSpeed=hud.guideSpeed
       drawGuide(Boolean(geometry?.ribbon&&['CLEARED','COMMITTED','INBOUND','BOX','OUTBOUND','HOLD','EXIT_LANE','MERGING'].includes(phase)),frame.guideSpeed)
     }
@@ -2523,6 +2524,9 @@
       }
       const a = frames[lo], b = frames[hi], f = (t-a[0])/(b[0]-a[0])
       view.paint(lo,hi,f,raf?rate:0)
+    }
+    function drawDots({lo,hi,f}){
+      const a=frames[lo],b=frames[hi]
       // 先插值累计里程，再按圈长取模。 Interpolate unwrapped distance across the finish line.
       dots.forEach((dot,i) => {
         const snap=replay.poses?.[f>=1?hi:lo]?.[i]
