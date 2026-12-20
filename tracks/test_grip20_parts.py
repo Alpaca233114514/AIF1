@@ -133,6 +133,7 @@ class VehicleParts(TestCase):
         self.assertEqual(row["compound"],2)
         self.assertEqual(row["first"],[None]*4)
         for j in (0,1):
+            self.assertTrue(78 < row["skin"][j] < 100)
             self.assertTrue(.01 < row["peak"][j] < .5)
             self.assertGreater(row["drop"][j],.01)
 

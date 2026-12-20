@@ -14,6 +14,9 @@ def stint(job):
     g.sample_stride = 0
     obs = g.observe(0)
     pilot = Driver(obs, pace=pace/100) if bot == "free" else PackPilot(obs, "normal", "base", pace)
+    # 固定旧控制器以隔离热模型。 Freeze the original inputs policy for thermal comparisons.
+    if bot == "pack":
+        pilot.grip20_control = False
     pilot.plan = (kind,)
     c = g.cars[0]
     first = [None]*4
@@ -45,10 +48,10 @@ def stint(job):
 
 if __name__ == "__main__":
     import argparse
-    from game import VEHICLE_MODEL, VEHICLE_5, IDS
+    from game import VEHICLE_MODEL, VEHICLE_5, VEHICLE_6, IDS
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", choices=(VEHICLE_5, VEHICLE_MODEL), default=VEHICLE_MODEL)
+    parser.add_argument("--model", choices=(VEHICLE_5, VEHICLE_6, VEHICLE_MODEL), default=VEHICLE_MODEL)
     parser.add_argument("--track", choices=IDS, default="shanghai")
     parser.add_argument("--laps", type=int, default=19)
     parser.add_argument("--pace", type=int, nargs=2, default=(78,81), metavar=("FREE","PACK"))

@@ -61,7 +61,9 @@ inline void discs(Body& b,const Input& a,const Patch (&p)[4],double speed,
         double wake=j%2 ? a.dirty_r : a.dirty_l;
         double water=p[j].water;
         double cooling=.004+.00035*speed*(1.-.48*wake)+.004*sq(w.disc/800.)+.02*water;
-        double flow=H*1.6*(w.disc-(coupled ? a.core[j] : a.skin[j]));
+        // 前轮盘毂等效热导，单位 W/K。 Effective front disc-to-hub conductance in W/K.
+        double conductance=a.front_conduction && j<2 && a.kind<=3. ? 6.2 : 1.6;
+        double flow=H*conductance*(w.disc-(coupled ? a.core[j] : a.skin[j]));
         w.disc+=(heat-flow)/DiscCapacity-H*cooling*(w.disc-24.);
         // Water/groove terms are surface temperature changes in K. Keep
         // brake-to-wheel heat in joules until the carcass balance is applied.

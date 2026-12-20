@@ -43,8 +43,9 @@ PREVIOUS_VEHICLE = "vehicle-2"
 VEHICLE_3 = "vehicle-3"
 VEHICLE_4 = "vehicle-4"
 VEHICLE_5 = "vehicle-5"
-VEHICLE_MODEL = "vehicle-6"
-COUPLED_MODELS = (VEHICLE_3,VEHICLE_4,VEHICLE_5,VEHICLE_MODEL)
+VEHICLE_6 = "vehicle-6"
+VEHICLE_MODEL = "vehicle-7"
+COUPLED_MODELS = (VEHICLE_3,VEHICLE_4,VEHICLE_5,VEHICLE_6,VEHICLE_MODEL)
 DIRECT_VERSIONS = ("grip-17","grip-18",GRIP19,RIGID)
 SYNC_VERSIONS = ("grip-16",*DIRECT_VERSIONS)
 GEAR_VERSIONS = ("grip-15",*SYNC_VERSIONS)
@@ -113,9 +114,10 @@ class Game:
             raise ValueError("unsupported Grip-20 vehicle model")
         self.refined = self.vehicle_model is not None
         self.coupled = self.vehicle_model in COUPLED_MODELS
-        self.geometric_progress = self.vehicle_model in (VEHICLE_4,VEHICLE_5,VEHICLE_MODEL)
-        self.endpoint_forces = self.vehicle_model in (VEHICLE_5,VEHICLE_MODEL)
-        self.rolling_cleanup = self.vehicle_model==VEHICLE_MODEL
+        self.geometric_progress = self.vehicle_model in (VEHICLE_4,VEHICLE_5,VEHICLE_6,VEHICLE_MODEL)
+        self.endpoint_forces = self.vehicle_model in (VEHICLE_5,VEHICLE_6,VEHICLE_MODEL)
+        self.rolling_cleanup = self.vehicle_model in (VEHICLE_6,VEHICLE_MODEL)
+        self.front_conduction = self.vehicle_model==VEHICLE_MODEL
         if self.rigid and (not self.axles or not getattr(self,"direct",False)):
             raise ValueError("Grip-20 requires direct driving and current rules")
         self.strategy = self.axles and physics in (GRIP19,RIGID)

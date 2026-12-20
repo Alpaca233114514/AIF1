@@ -31,7 +31,32 @@ void test_graining() {
     assert(run(600,700.)==1.);
 }
 
+void test_disc_transfer() {
+    using namespace grip20;
+    Body old{}, current{};
+    Input a{};
+    Patch patches[4]{};
+    double work[4]{};
+    Output ref{}, out{};
+    a.kind=3.;
+    for (int j=0;j<4;++j) {
+        old.wheel[j].disc=current.wheel[j].disc=j==1 ? 40. : 500.;
+        a.core[j]=80.;
+    }
+    discs(old,a,patches,50.,work,0.,ref,true);
+    a.front_conduction=1.;
+    discs(current,a,patches,50.,work,0.,out,true);
+    assert(out.disc_transfer[0]>ref.disc_transfer[0]);
+    assert(out.disc_transfer[1]<ref.disc_transfer[1]);
+    for (int j=0;j<4;++j) {
+        double extra=out.disc_transfer[j]-ref.disc_transfer[j];
+        assert(abs(extra-DiscCapacity*(old.wheel[j].disc-current.wheel[j].disc))<1.e-8);
+        if (j>=2) assert(extra==0.);
+    }
+}
+
 int main() {
+    test_disc_transfer();
     test_graining();
     using namespace grip20;
     using namespace grip20::linkage;

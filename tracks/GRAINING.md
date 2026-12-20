@@ -29,8 +29,22 @@
 
 ```sh
 python grain_probe.py --model vehicle-5
-python grain_probe.py
+python grain_probe.py --model vehicle-6
 python grain_probe.py --model vehicle-5 --pace 85 85
-python grain_probe.py --pace 85 85
-python grain_probe.py --track monza
+python grain_probe.py --model vehicle-6 --pace 85 85
+python grain_probe.py --model vehicle-6 --track monza
 ```
+
+## vehicle-7 干胎前轮传热
+
+上海单车硬胎、配速 81、第 4–5 圈的左前轮，每 0.1 秒平均从滑移获得 117 J，滚阻约 121 J，盘毂传导约 67 J，向路面和空气散失约 305 J。同期左后轮仅滑移一项就有 536 J。前盘均温约 488°C，盘毂存在较大温差。因此将干胎前轴等效热导从 1.6 调至 6.2 W/K，仍按实际温差双向传热，从盘上扣除的能量全部进入本轮胎体。刹车盘冷却会影响制动衰减。未修改后轴、雨胎、最佳胎温或起粒系数。
+
+上海同一套 C2，表内为第 4–19 圈胎面均温，单位 °C。为隔离物理改动，单车探针沿用原有油门和刹车控制。
+
+|车手与配速|旧左前 / 右前|新左前 / 右前|新左后 / 右后|
+|---|---|---|---|
+|Free 78|65.8 / 64.6|84.5 / 83.6|92.4 / 94.2|
+|PackPilot 81|67.5 / 66.1|86.6 / 85.6|95.4 / 96.9|
+|Free 85|69.8 / 68.2|89.4 / 88.2|99.4 / 100.8|
+
+运行 `python grain_probe.py` 测新版，追加 `--pace 85 85` 或 `--track monza` 分别测更快节奏或蒙扎。蒙扎 C3 配速 81 的左右前胎均温 76.0 / 73.1°C，仍有赛道差异。参数用于模拟平衡，未经实车标定。

@@ -73,6 +73,7 @@ class Grid:
         for i, car in enumerate(g.cars):
             self.inputs[i].refined = self.refined
             self.inputs[i].rolling_cleanup = g.rolling_cleanup
+            self.inputs[i].front_conduction = g.front_conduction
             self.inputs[i].lap = g.length if g.multi else 0.
             self.inputs[i].until = 2.
             if self.refined:
