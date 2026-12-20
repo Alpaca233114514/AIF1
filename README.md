@@ -18,7 +18,7 @@ F1、Formula 1、Formula One 等商标及相关标志归各自权利人所有。
 
 ### 自己跑一场
 
-[下载源码 ZIP](https://github.com/Alpaca233114514/AIF1/archive/refs/heads/main.zip) 并解压，或在终端运行以下命令。只需 Python 3.10+ 标准库，无需安装其他依赖。车手在本机执行，请只运行可信的程序和账本。
+[下载源码 ZIP](https://github.com/Alpaca233114514/AIF1/archive/refs/heads/main.zip) 并解压，或运行以下命令。AI 比赛默认使用 [Grip-20](tracks/GRIP20.md)，需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++。裁判首次运行时编译并缓存物理内核。只运行可信的车手程序和账本。
 
 ```sh
 git clone https://github.com/Alpaca233114514/AIF1.git
@@ -26,7 +26,7 @@ cd AIF1
 python -X utf8 quicktest.py
 ```
 
-Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让 Attack 和 [Vector](tracks/drivers/vector.py) 在上海跑一圈，再用两辆 [Free](tracks/drivers/free.py) 验证默认直接驾驶，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
+Windows 可直接双击 [AIF1-Test.cmd](AIF1-Test.cmd)。如果系统使用 `python3`，运行 `python3 -X utf8 quicktest.py`。脚本让 Attack 和 [Vector](tracks/drivers/vector.py) 在上海跑一圈，再用两辆 [Free](tracks/drivers/free.py) 验证 Grip-20，列出完赛时间并逐步复算回放。看到 `PASS` 即通过。每次回放单独保存在 `tracks/runs/`。
 
 ### 观看 Vector 从第三位发车
 
@@ -49,7 +49,7 @@ python -X utf8 tracks/league.py tracks/drivers/attack.py tracks/drivers/pace.py 
 New-Item -ItemType Directory -Force tmp | Out-Null
 g++ -std=c++17 -O2 -static -s tracks/drivers/nova.cpp -o tmp/nova.exe
 python -X utf8 tracks/league.py tmp/nova.exe tracks/drivers/vector.py --workers 2
-python -X utf8 tracks/race.py --mode short --track barcelona --car tracks/designs/astra.json --car tracks/designs/nova.json tracks/drivers/vector.py tmp/nova.exe
+python -X utf8 tracks/race.py --legacy-guided --mode short --track barcelona --car tracks/designs/astra.json --car tracks/designs/nova.json tracks/drivers/vector.py tmp/nova.exe
 ```
 
 ![巴库站 UHD 跟车视角，右下角为车速与能量，左下角为路线和下一道检查门](docs/baku-hud.jpg)
@@ -67,13 +67,13 @@ python -X utf8 tracks/race.py --track monaco --mode short
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 写 AI 车手 | [选手协议](tracks/PROTOCOL.md) · [Python](tracks/drivers/pace.py) · [C++17](tracks/drivers/starter.cpp)，C++ 需要 g++ 或 clang++ |
+| 写 AI 车手 | [选手协议](tracks/PROTOCOL.md) · [Grip-20 物理与雨战](tracks/GRIP20.md) · [Python 示例](tracks/drivers/free.py) · [AI 指令](tracks/DIRECT.md) |
 | 比较策略 | [八站换位赛](tracks/README.md) · [轮胎、进站与大奖赛](tracks/GP.md) |
 | 改车和调校 | [造车手册](CONSTRUCTOR.md) · [三份预设](tracks/designs) · [设计趋同实验](tracks/CONVERGENCE.md) |
 | 办赛和计分 | [资格天梯与杯赛](tracks/LADDER.md) · [赛道目录](tracks/circuits.json) |
 | 键盘或手柄驾驶 | [操作说明](tracks/README.md#手柄与键盘) · [HD 赛道](circuit-hd/README.md) |
 
-单局默认 `sprint` 一圈，天梯用 `short` 12 圈，正式杯赛用 `gp` 54–78 圈。多圈赛须使用至少两种轮胎配方。每步 CPU 预算为首步 1000 ms、后续 10 ms，整场预算按模式区分，见 [budget.py](tracks/arena/budget.py)。排名仅在本地账本中计算。
+单场默认 `sprint` 一圈，天梯采用 `short` 12 圈，杯赛采用 `gp` 全程。正赛须使用两种干胎配方，满足[湿地豁免条件](tracks/PROTOCOL.md#动态雨战-surface-3)的车辆除外。每步 CPU 预算为首步 1000 ms、后续 10 ms，整场预算按模式区分，见 [budget.py](tracks/arena/budget.py)。排名仅在本地账本中计算。
 
 ## 造车和天梯
 
@@ -83,8 +83,8 @@ python -X utf8 tracks/race.py --track monaco --mode short
 go build -trimpath ./cmd/aif1
 ./aif1.exe build --db demo.db --team Nova --preset astra
 ./aif1.exe build --db demo.db --team Lynx --preset apex
-./aif1.exe ladder register --db demo.db --team Nova --driver tracks/drivers/attack.py
-./aif1.exe ladder register --db demo.db --team Lynx --driver tracks/drivers/reserve.py
+./aif1.exe ladder register --db demo.db --team Nova --driver tracks/drivers/free.py
+./aif1.exe ladder register --db demo.db --team Lynx --driver tracks/drivers/feedback.py
 ./aif1.exe ladder next --db demo.db
 ./aif1.exe ladder run --db demo.db --count 1
 ./aif1.exe ladder board --db demo.db
@@ -111,7 +111,7 @@ python -X utf8 tracks/verify.py nova.json.gz
 顶部「导出回放」保存整场 `.json.gz`，包括车手、动作、轨迹、遥测和已有成绩。实时比赛会先暂停，未完赛的文件带有 `partial: true`，可从发车回看到暂停点。要拍真人比赛，先导出，再双击新版 `AIF1-UHD.html` 导入。顶部 GLB 和 JSON 仍分别下载赛道模型和赛道数据。
 
 1. 拖动进度条或用「精彩片段」找攻防、碰撞和进站，点「拍摄」。默认从当前位置取 6 秒。点「入点」「出点」读取播放头，也可直接输入比赛秒数。
-2. 选主车、机位和速度。低位追车沿赛道平滑转向，双车攻防按片段中点锁定附近对手，找不到近车时跟拍主车。弯道摇摄以片段中点设固定机位，建议取过弯前后 1～3 秒。环绕跟拍从车侧绕过车尾，高空推进适合起步。
+2. 选主车、机位和速度。低位追车跟随赛车实际行驶方向，双车攻防按片段中点锁定附近对手，找不到近车时跟拍主车。弯道摇摄以片段中点设固定机位，建议取过弯前后 1～3 秒。环绕跟拍从车侧绕过车尾，高空推进适合起步。
 3. 单段直接「预览」或「导出 MP4」。多段逐个点「加入镜头」，列表有内容时只按列表顺序输出。点列表行可载入参数做新镜头，× 移除。再点「导出回放」可把镜头表随比赛一起保存，重新导入后打开拍摄台继续剪辑。
 4. MP4 为 16∶9 无声净画面，支持 720p、1080p、4K 和 30/60 fps，取决于浏览器 H.264 编码能力。导出按比赛时间逐帧插值，播放卡顿不会跳过输出帧。长片（≥60 秒）在支持文件选择器的浏览器中直接写盘，其他情况编码结果会占用内存。停止导出可点「停止」或按 Esc。
 
@@ -121,8 +121,9 @@ python -X utf8 tracks/verify.py nova.json.gz
 
 跟车和环绕视角共用右下角仪表。车速和 ERS 来自回放，蓝色表示制动回收，黄色表示释放。带 gear 和 rpm 的回放使用物理挡位与转速，旧回放按车速估算。可用 `?track=shanghai&view=free&driver=Vector` 指定离线回放打开时的赛道、视角和车手。
 
-| 自由视角 | 操作 |
+| 回放视角 | 操作 |
 | --- | --- |
+| 跟车 | 镜头沿赛车实际行驶方向保持固定距离，侧滑时可看到车头偏转。单站回放和导入的录像默认使用此视角。 |
 | 自由（赛道自由） | 默认跟随选中的车，过弯时保持观察方向。左键拖动环绕，滚轮缩放，点排名榜换车。按 F 或点左下角切换跟随，右键平移可脱离。离线回放中用 WASD 移动、Q 下降、E 上升、Shift 加速。双击复位并重新跟随。 |
 | 环绕（跟车自由） | 左键拖动绕车，滚轮调节距离，双击复位。切换车手或拖动时间轴时保留相对角度和距离。 |
 

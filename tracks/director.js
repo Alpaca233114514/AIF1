@@ -1,5 +1,6 @@
 import {Vector3,MathUtils} from 'three'
 import {motion} from 'motion'
+import {chaseDirection} from 'camera'
 import {BufferTarget,StreamTarget,CanvasSource,Mp4OutputFormat,Output,canEncodeVideo,QUALITY_HIGH} from 'mediabunny'
 
 const $=s=>document.querySelector(s)
@@ -47,7 +48,9 @@ function prepareShot(shot,{replay,track},pose){
 export function filmView(shot,time,pose,track,point,state,cam,a,b,seconds,fraction){
   const u=(time-shot.start)/(shot.end-shot.start),ease=u*u*(3-2*u)
   const s=state.s
-  const forward=pose(track,s+9).p.sub(pose(track,s-11).p).normalize()
+  const forward=shot.kind==='chase'
+    ?chaseDirection(pose,track,point,{a:a[shot.seat],b:b[shot.seat],seconds,t:fraction})
+    :pose(track,s+9).p.sub(pose(track,s-11).p).normalize()
   const left=up.clone().cross(forward).normalize()
   const target=point.p.clone().addScaledVector(up,.75)
   let eye=target.clone(),fov=48

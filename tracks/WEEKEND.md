@@ -1,18 +1,18 @@
-# 共享排位 · weekend-1 试验赛
+# 共享排位 · weekend-1
 
-> 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享天梯记录用 `--legacy-shared` 读取。
+AI 比赛默认使用 [Grip-20](GRIP20.md) 和 [direct-1 指令](DIRECT.md)。`race.py --shared` 和天梯、杯赛使用同一排位流程。指定 `--physics grip-19` 可复现上一周期。
 
 合测分支新增可选的[气动与赛制对照](WEEKEND-TRIAL.md)，含八站数据、用胎反例和复测命令。
 
-基于 2026-12-16《AIF1 比赛周末规则草案》0.2。本地运行，只用可信程序。用 `--shared` 选择新制。未接入线上 Arena。
+使用可信的车手程序运行比赛。排位固定干地，正赛天气见[赛制抽签](GRIP20.md#动态天气)。
 
 ```powershell
-python -X utf8 tracks/race.py --shared --mode short --track spa --draw 7 tracks/drivers/attack.py tracks/drivers/pace.py tracks/drivers/vector.py
+python -X utf8 tracks/race.py --shared --mode short --track shanghai --draw 7 tracks/drivers/free.py tracks/drivers/feedback.py
 ```
 
 改用 `--mode gp` 体验完整大奖赛。省略车辆时全场使用同规格赛车。每车各给一个 `--car` 或 `--team` 可测试造车。输出的 `qualifying.entries` 按原报名编号索引，`draw`、`raw`、`grid` 依次为抽签、原排位、最终发车顺序，均从 0 编号。`fastest` 与 `pole` 分开记录。每段回放路径见 `sessions[].file`，正赛见 `replay`，均可用 `python tracks/verify.py 文件路径` 复算。排位使用动作压缩，复算不启动 Bot。
 
-## 每次出场要决定什么
+## 排位赛程
 
 | 场次 | 计时窗口 | 每车飞驰机会 | 下一步 |
 |---|---:|---:|---|
@@ -23,24 +23,24 @@ python -X utf8 tracks/race.py --shared --mode short --track spa --draw 7 tracks/
 
 每阶段从满足人数的那一行开始。晋级清空圈速、重开车库，未晋级者保留本阶段区间的发车资格。正赛沿用现有赛道距离、胎规和积分，所有人重新选起步胎并重置资源。排位不加分。整站沿用同一份车手、硬件、调校。赛前公布抽签种子，申请先到先放，同步申请按抽签顺序，每 2 秒放一辆，经现有维修区控制器安全汇入。车库可以撤回申请重新排队。
 
-**相对草案增加飞驰次数上限**，避免最快的车同时凭圈速获得更多抽样机会。开圈即消耗机会，放弃、超界、进站均不返还。冲刺型可抢首批连续做圈，等空档者可读队列和车流，跟车型可找尾流但需承担被挡风险。稳定型可先交保底，再冷却或换胎。没有额外速度、积分或按流派发放的补偿。示例 `attack.py` 连续做圈，`pace.py` 先等 12 秒、有足够时间时插入冷却圈。见[选手协议](PROTOCOL.md)。
+每个阶段限制飞驰圈次数。开启飞驰圈即消耗一次机会，主动放弃、越界或进站均不返还。出场申请、冷却圈和换胎指令见[选手协议](PROTOCOL.md#排位计时)。
 
-## 新版天梯与杯赛
+## 天梯与杯赛
 
-用已在同一账本造车的两队举例。将路径和队名换成实际值。所有天梯命令均需带 `--shared`。新版报名、榜单、赛季与旧版分开，沿用原造车账本。
+已在同一账本完成造车的车队可直接登记车手。天梯和杯赛默认采用共享排位，报名与积分按物理版本分别管理。完整命令见[天梯手册](LADDER.md)。
 
 ```powershell
-python tracks/ladder.py register --shared --db demo.db --team Nova --driver tracks/drivers/attack.py
-python tracks/ladder.py register --shared --db demo.db --team Lynx --driver tracks/drivers/pace.py
-python tracks/ladder.py run --shared --db demo.db --count 1
-python tracks/ladder.py audit --shared --db demo.db
-python tracks/ladder.py cup --shared --db demo.db --name S1 --count 1
-python tracks/ladder.py audit --shared --db demo.db --name S1
+python tracks/ladder.py register --db demo.db --team Nova --driver tracks/drivers/free.py
+python tracks/ladder.py register --db demo.db --team Lynx --driver tracks/drivers/feedback.py
+python tracks/ladder.py run --db demo.db --count 1
+python tracks/ladder.py audit --db demo.db
+python tracks/ladder.py cup --db demo.db --name S1 --count 1
+python tracks/ladder.py audit --db demo.db --name S1
 ```
 
 - 天梯按现有规则匹配，单场 Q 后全员发车。上一场次累计数作为本站抽签种子，从 0 开始。天梯与杯赛各自计数。排位回放按场次存一次，审计从动作重算晋级、退位和发车顺序。
-- 杯赛 2–22 队直接参赛。超过 22 队时取本版天梯前 22 支转正队，名额不足先继续匹配。按赛历八站累积正赛积分。创建时冻结每队报名修订号和各站调校，后续换车手或重新报名仅影响天梯和后续新赛季。使用 `--sealed` 需已封存全部分站。
-- **整季最多三套调校**，每站用一套，重复使用不限次数。不指定的分站用报名默认调校。造车后通过 `register --shared --team 队名 --track 站名` 绑定分站。按所有免费调校字段组合计数，改车名不新增套数。首版给四类赛道三套调校，至少两类要共享一套。车队可以兼顾两条高速赛道，也可以把一套留给街道赛，牺牲别站的精细调整。这个数值是试验参数。
+- 杯赛 2–22 队直接参赛。超过 22 队时取本版天梯前 22 支转正队，名额不足先继续匹配。按九站赛历累积正赛积分。创建时冻结每队报名修订号和各站调校，后续换车手或重新报名仅影响天梯和后续新赛季。使用 `--sealed` 需已封存全部分站。
+- **整季最多三套调校**，每站使用一套，同一套可重复使用。未单独指定调校的分站使用报名时的默认调校。通过 `register --team 队名 --track 站名` 绑定分站调校。按所有免费调校字段的组合计数，修改车名不增加套数。
 
 ## 裁定
 

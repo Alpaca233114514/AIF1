@@ -7,7 +7,7 @@ import zlib
 from pathlib import Path
 from arena import recording
 
-from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS
+from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS, RIGID
 from grand_prix import GrandPrix
 from race_control import SPRINT, CONSTRUCTOR
 
@@ -79,6 +79,8 @@ def _verify(doc, expand):
         if not direct or h.get("mode")!="short" or not isinstance(rule,dict) or not isinstance(rule.get("start_kj"),list):
             raise ValueError("invalid energy rule")
         energy = dict(allowance=rule["start_kj"])
+    revision = dict(vehicle_model=h.get("vehicle_model")) if direct and physics==RIGID else {}
+    energy.update(revision)
     if "qualifying" in h:
         from qualifying import Qualifying
         q = h["qualifying"]
@@ -99,8 +101,15 @@ def _verify(doc, expand):
             if "tread" in h:
                 from surface_lab import TreadRace
                 variant = TreadRace
-            factory = partial(variant,weather=h["surface"].get("weather"),
-                              surface_version=h["surface"].get("version"))
+            if h["surface"].get("version")=="surface-3":
+                from grip20.weather import WeatherRace
+                if variant is not SurfaceRace or physics!=RIGID:
+                    raise ValueError("incompatible dynamic weather replay")
+                factory = partial(WeatherRace,weather=h["surface"].get("weather"),
+                                  weather_seed=h["surface"].get("seed"))
+            else:
+                factory = partial(variant,weather=h["surface"].get("weather"),
+                                  surface_version=h["surface"].get("version"))
         if "lap_recharge_kj" in h:
             if not direct:
                 raise ValueError("invalid lap recharge")
@@ -117,7 +126,7 @@ def _verify(doc, expand):
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
                       classic="-gp-2" in h["rules"],legacy_six=h["mode"]=="short" and h["laps"]==6)
     else:
-        g = (DirectSprint if direct else Game)(*args,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
+        g = (DirectSprint if direct else Game)(*args,**revision,track=h["track"],legacy=h.get("rules") == "constructor-1", carry=h.get("carry"),recovery=recovery,physics=physics,
                  legacy_limits=legacy_limits, aero_model=h.get("aero_model"),
                  classic=h.get("rules") not in ("constructor-4","sprint-5","sprint-6","constructor-5","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in ("constructor-5","sprint-6","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),

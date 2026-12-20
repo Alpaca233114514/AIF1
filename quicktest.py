@@ -1,4 +1,5 @@
-"""Run a one-lap race and verify its replay using only the Python standard library."""
+"""Run the previous control protocol and the current AI race, then verify both replays."""
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -8,11 +9,11 @@ import sys
 def main():
     if sys.version_info < (3, 10):
         sys.exit("Formula Meow requires Python 3.10 or later.")
-    check_race(["attack", "vector"], ["--legacy-guided"])
-    check_race(["free", "free"], [])
+    check_race(["attack", "vector"], ["--legacy-guided"], "grip-19")
+    check_race(["free", "free"], [], "grip-20")
 
 
-def check_race(expected, options):
+def check_race(expected, options, physics):
     root = Path(__file__).resolve().parent
     python = [sys.executable, "-X", "utf8"]
     print("Shanghai | 1 lap | " + " vs ".join(expected), flush=True)
@@ -26,6 +27,11 @@ def check_race(expected, options):
         sys.exit(f"Race failed (exit {race.returncode}).")
 
     result = json.loads(race.stdout)
+    with gzip.open(result["replay"], "rt", encoding="utf8") as file:
+        header = json.load(file)["header"]
+    if header["physics"] != physics:
+        sys.exit(f"Expected {physics}, got {header['physics']}")
+    print("Engine:", physics, flush=True)
     print("Replay:", result["replay"], flush=True)
     cars = result["stats"]["cars"]
     if result["names"] != expected or len(cars) != 2:

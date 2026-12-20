@@ -1,30 +1,32 @@
-# AIF1 · 本地资格天梯和大奖赛
+# AIF1 资格天梯和杯赛
 
-Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用 board、history、audit 加 --grip18，按原赛制组合天气与计时选项。见 [协议](PROTOCOL.md#grip-19-规则周期)。
+日常天梯和杯赛默认使用 [Grip-20](GRIP20.md) 和 [AI 车手指令](DIRECT.md)。日常天梯每场最多 22 队，每队一辆车，先跑同场排位，再跑 12 圈正赛。杯赛按九站赛历跑完整大奖赛。排位固定干地，正赛按[天气规则](GRIP20.md#动态天气)抽签。
 
-[赛制更新](SPORT-FORMAT.md) 雨战实际使用雨胎后免除两种配方要求。旧版天气榜通过 board、history 或 audit 加 --legacy-surface 读取，可与 --energy 组合。逐圈回收实验加 --recharge 访问独立短赛榜，与 --energy 互斥。
+首次进入 Grip-20 赛季需登记赛车和车手。报名、比赛、积分和复核按版本隔离。给各子命令加 `--physics grip-19` 可继续上一周期。Grip-18 记录用 `board`、`history`、`audit` 加 `--grip18` 查询。
 
-[共享放电额度天梯](ENERGY.md) 沿用直接驾驶报名和天气抽签。用 `run --energy`、`next --energy`、`watch --energy`、`board --energy`、`history --energy`、`audit --energy` 访问独立赛程与积分。普通天梯和杯赛不变。
+`--energy` 使用[共享放电额度](ENERGY.md)，`--recharge` 使用逐圈回收额度。两种模式各自计分，互斥，只用于短赛。报名沿用同一物理周期，匹配、开赛、查询和复核时使用相同参数。
 
-> 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享引导天梯记录用 `--legacy-shared` 读取。直接驾驶短赛 Q 改为同毫秒比较次快有效圈，再同按抽签。保留原报名，新积分表独立。旧直接驾驶积分和回放用 `board --legacy-timing`、`history --legacy-timing`、`audit --legacy-timing` 读取。大奖赛不变。
+## 旧记录与兼容命令
 
-默认直接驾驶 12 圈正赛启用[随机天气与雨胎](PROTOCOL.md#直接驾驶天梯天气-surface-2)。每场有一半概率全程降雨，另一半全程干地。沿用报名，积分按 `-surface-2` 分榜。用 `board`、`history` 或 `audit` 加 `--legacy-dry` 读取天气上线前采用次快圈计时的榜单。更早的计时规则仍用 `--legacy-timing`。
+- 旧目标速度和横移指令使用 `--legacy-guided`，旧共享引导榜用 `--legacy-shared`。`--classic` 访问经典单圈，`--six` 读取旧六圈记录。
 
-**同场排位试验**见 [weekend-1](WEEKEND.md)。以下命令中的 `ladder` 子命令后都加 `--shared` 即可使用独立报名和榜单。天梯每站只有一场全员 Q。新杯赛最多 22 车，创建时锁定整季车手、硬件与最多三套调校。下文描述默认旧制。
+- Grip-19 的[固定天气天梯](PROTOCOL.md#直接驾驶天梯天气-surface-2)按干地和持续雨战各 50% 抽签。`--legacy-surface` 查询旧双配方天气榜，可与 `--energy` 组合。`--legacy-dry` 查询天气上线前的次快圈计时榜，`--legacy-timing` 查询更早的计时榜。
 
-单车排位使用 constructor-7。日常天梯使用 constructor-gp-11-short12，统一跑 12 圈。晋级加赛和杯赛保持 [完整大奖赛](GP.md)。grip-19 的 gp-11 与 gp-10 及更早周期独立建榜，需重新报名。报名时用现行价格复核整车不超过一亿。旧账本保留，旧回放仍可按原版规则复算。所有 ladder 子命令都支持 --classic 选择单圈赛制。
+## 运行条件
 
-先解压整个 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。在有 aif1.exe 的目录打开 PowerShell。需要 Python 3.10+ 和本机可信的车手程序。编译 C++ 车手另需 g++ 或 clang++。Go CLI 和 Python 裁判共用本地 SQLite 账本，和 Arena 网上榜单没有数据交换。
+解压完整 AI 工具包，或在源码根目录执行 `go build ./cmd/aif1`。需要 Python 3.10+ 和支持 C++17 的 g++ 或 clang++。在有 `aif1.exe` 的目录打开 PowerShell。Go CLI 和 Python 裁判共用 SQLite 账本，成绩与线上榜单分开。仅运行可信程序与账本。
 
-## 用两个 AI 跑完第一季
+天梯报名时按现行价格核对一亿造车预算。新赛季沿用造车账本内的硬件，按[比赛周末](WEEKEND.md)组织同场排位。旧录像仍按原版规则复算。
+
+## 报名、开赛与复核
 
 以下命令以新的 demo.db 为例。队名可使用中文。所有查询和操作返回 JSON，watch 返回逐行 JSON。先检查每条命令的退出码。多次运行 build 可能改变车队预算，已有车队请先查 status。
 
 ```powershell
 ./aif1.exe build --db demo.db --team Nova --preset astra
 ./aif1.exe build --db demo.db --team Lynx --preset apex
-./aif1.exe ladder register --db demo.db --team Nova --driver tracks/drivers/attack.py
-./aif1.exe ladder register --db demo.db --team Lynx --driver tracks/drivers/reserve.py
+./aif1.exe ladder register --db demo.db --team Nova --driver tracks/drivers/free.py
+./aif1.exe ladder register --db demo.db --team Lynx --driver tracks/drivers/feedback.py
 ./aif1.exe ladder next --db demo.db
 ./aif1.exe ladder run --db demo.db --count 4
 ./aif1.exe ladder board --db demo.db
@@ -32,7 +34,7 @@ Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用
 ./aif1.exe ladder audit --db demo.db --name S1
 ```
 
-最多八队时可以直接办 cup，省去 next、run 和 board。天梯和锦标赛独立计分。默认账本为 tracks/runs/constructors.sqlite3。每次使用同一路径，回放在账本旁的同名 .races 目录。数据库内有可执行的车手源代码快照，仅运行可信账本。当前没有隔离不可信程序的服务器沙箱。
+2 至 22 队可以直接办 cup，省去 next、run 和 board。天梯和锦标赛独立计分。默认账本为 `tracks/runs/constructors.sqlite3`，回放在账本旁的同名 `.races` 目录。数据库内有可执行的车手源码快照，裁判没有隔离不可信代码的沙箱。
 
 ## 版本和分站调校
 
@@ -49,7 +51,7 @@ Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用
 ## 资格天梯
 
 - `ladder next` 预览匹配。日常天梯每场最多 22 队，报名不足时按实际队数匹配。经典单圈模式仍最多八队。十场循环中七场优先邻近、两场优先跨区、一场优先新人定位。邻近优先上下十名，考虑同队交手次数和等待时间。小池可能重复遇到同样的对手。赛道先补组内缺失类型，再选累计较少的类型和赛道。
-- `ladder run --count N` 最多完成 N 个周末。排位按含越界与车损罚时的 adjusted_time 排序，同秒看第二、第一计时线，再按分站轮换的队名顺序。固定规则、同版本、同站同调校复用无故障有效排位及终态。正赛按赛道和各车队的竞技版本去重。改变免费调校可更新排位缓存键，同一阵容在同一站仍只计一次，耗尽返回 exhausted。旧引导天梯无随机天气，车手需保持确定性。
+- `ladder run --count N` 最多完成 N 个周末。全体车手参加同一场 Q，最快有效圈同毫秒时比较次快有效圈，再按抽签顺序排列。罚退后确定发车位。按赛道和竞技版本去重，改变免费调校不会让相同阵容在同一站重复计分。无剩余匹配时返回 `exhausted`。
 - `ladder watch --count 1` 在前台每 60 秒尝试一批，比赛耗时超过间隔时等当前批次完成，不重叠。变化时输出 JSON 行，Ctrl+C 停止。仅适合可信本地环境。没有创建后台任务。可在另一终端报名。比赛开始后若报名修订发生变化，丢弃过期结算，重新运行调度即可。
 - `ladder board` 按当前已提交成绩计算。每车初始 1500，差 400 分代表模型中的两车胜负比 10:1。将同场名次拆成两两比较，平分各半，未完赛排在有效成绩之后。每场总权重按原人数归一化，再按已覆盖赛道类别等权。每个版本与 1500 分虚拟对手加入一次平局。老版本退役后仅剔除和它直接相关的比较。上一版评分仅供冷启动匹配。
 - 至少 4 场、遇到至少 7 名不同现役对手（人数不足时需覆盖其余车队）且跑齐所有类型，才解除 provisional。新增同类型赛道不要求所有车重新定位。新增类型需要补齐覆盖。tracks 列出各站次数。
@@ -58,11 +60,11 @@ Grip-19 开启独立报名和积分周期。旧车库与记录保留，旧榜用
 
 ## 正式大奖赛
 
-`ladder cup --name S1 --count 1` 启动或续跑一个周末。--count 0 只读。每个赛季使用唯一名称，开赛时固定参赛名单和赛历。若要在分站间更新车手和赛车，逐站运行并在下一站前重新 register。第一站前可选 --sealed，此时每站必须先用造车账本 advance 封存本站并登记相同硬件，裁判使用封存的分站设计。默认使用报名快照，便于快速测试。
+`ladder cup --name S1 --count 1` 启动或续跑一个周末，`--count 0` 只读。开赛前锁定名单、赛历、车手程序、整车硬件和最多三套调校，分站间重新报名不影响本届比赛。`--sealed` 要求在开赛前通过造车账本封存所有分站的设置。每个赛季使用唯一名称。
 
-超过八队时至少八队需已转正。临时排名不参与选拔。比较依次去掉一站后的排名，若前八边界可能交换或出现并列，第 5 至第 12 名参加高速与技术两场补赛，前四席直通。补赛按积分和名次次数选出另外四席，仍同分取天梯顺序。补赛计入 --count，不带入正式积分。参赛人数不足时按现有人数比赛。deciders、playoff、finalists、played、complete 分别表示补赛赛程、补赛积分、八强名单、已完成正赛站数和是否完赛。
+同场杯赛可直接接纳 2 至 22 支车队。超过 22 队时选取已转正的前 22 队。每站按人数进行一至三段排位，发车前重置车况。`played` 表示已完成的正赛站数，`complete` 表示是否完赛。旧引导杯赛仍采用八席和晋级补赛规则。
 
-每站一圈排位，正赛按分站距离跑 54–78 圈，继承排位的动力温度和电量，修复车损并重新发胎。八席全额积分为 25、18、15、12、10、8、6、4。先比完整圈数，再比最后一次过线时间加[累计罚时](PROTOCOL.md#犯规罚时)，精确并列平分所占名次积分。DNS、黑旗、未分类和进程终止均为零分。全员排位失效或裁判整场墙钟重试后仍超限则该场不记分。年度同分依次比较冠军数、亚军数等，仍相同并列。旧赛季已完赛的积分不会因更新版本改变。--classic 保留单圈正赛和 8 到 1 分。
+大奖赛前十名依次获得 25、18、15、12、10、8、6、4、2、1 分。先比完整圈数，再比最后一次过线时间加[累计罚时](PROTOCOL.md#犯规罚时)。精确并列平分所占名次积分，DNS、黑旗、未分类和进程终止均为零分。全员排位无效或裁判重试后仍超时，该场不记分。年度同分依次比较冠军数、亚军数等，仍相同则并列。`--classic` 沿用单圈正赛和 8 到 1 分。
 
 `ladder history --name S1` 和 `ladder audit --name S1` 查看或复算整季。省略 --name 则处理天梯。audit 逐步复算排位和正赛，核对车手、设计、继承状态、原始时间、累计罚秒、罚后时间与积分。统计的 replays 是引用次数，可能重复读取缓存的排位文件。物理规则和 CPU 限制见 [选手协议](PROTOCOL.md)。
 

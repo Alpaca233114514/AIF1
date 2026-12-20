@@ -227,6 +227,7 @@ async function choose(id,custom){
   }
   boardState=null
   replay=custom||replays[id]
+  if(custom&&!live)mode='chase'
   orders.fill(0)
   document.body.classList.toggle('gp',!!replay.header.mode)
   if(replay.header.mode){
@@ -259,7 +260,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     bindRearLights(car)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
@@ -471,7 +472,8 @@ function render(take){
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))
     }else if(following(mode)&&(split?i<2:chosen)){
-      views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null))
+      views.push(chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null,
+        {a:a[i],b:b[i],seconds,t:fraction}))
     }
     if(!chosen&&i>=humans&&!(split&&i<2))continue
     const power=powerStatus(a[i])
@@ -622,7 +624,7 @@ if(live){
 }else{
   const params=new URLSearchParams(location.search)
   const featured=window.liveryDriver||Object.keys(window.special).length
-  const initial=params.get('view')??(featured?'orbit':null)
+  const initial=params.get('view')??(featured||ids.length===1?'chase':null)
   if([...document.querySelectorAll('button[data-mode]')].some(b=>b.dataset.mode===initial))mode=initial
   await choose(ids.includes(params.get('track'))?params.get('track'):'shanghai')
 }

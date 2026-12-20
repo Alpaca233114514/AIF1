@@ -1,7 +1,8 @@
-"""Fixed, shared weather for direct 12-lap ladder races."""
+"""Archived fixed weather for 12-lap races (surface-1 and surface-2)."""
 from random import Random
 
 from direct import DirectRace
+from game import GRIP19
 from tyres import RACE_SPECS, SPECS, Tyres
 
 LEGACY = "surface-1"
@@ -18,14 +19,14 @@ class SurfaceRace(DirectRace):
     pit_codes = DirectRace.pit_codes+("5","6")
     starting_tyres = (1,2,3,5,6)
 
-    def __init__(self,*args,weather,surface_version=VERSION,**kwargs):
+    def __init__(self,*args,weather,surface_version=VERSION,physics=GRIP19,**kwargs):
         if weather not in ("dry","lasting") or kwargs.get("mode")!="short" or kwargs.get("legacy_six"):
             raise ValueError("invalid short race weather")
         if surface_version not in (LEGACY,VERSION):
             raise ValueError("unknown surface version")
         self.surface_version = surface_version
         self.weather = weather
-        super().__init__(*args,**kwargs)
+        super().__init__(*args,physics=physics,**kwargs)
         for stock in self.stock:
             stock.extend([0,2,2])  # 4 保留取消。 Slot 4 is reserved for cancellation.
         self.rubber = [self.make_tyre(2) for _ in self.cars]

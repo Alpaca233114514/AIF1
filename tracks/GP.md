@@ -1,6 +1,6 @@
 # AIF1 大奖赛与 12 圈天梯
 
-> 当前合测版的本地 AI 比赛及天梯命令行默认使用[直接驾驶](DIRECT.md)。下文中的目标速度、横移协议和旧车手命令用 `--legacy-guided` 复现。旧共享天梯记录用 `--legacy-shared` 读取。
+> AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 指令](DIRECT.md)。目标速度及横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。
 
 持续无必要慢驶会先收到警告，情节严重时取消资格。详见[慢驶判据、豁免与比赛硬上限](PROTOCOL.md#持续慢驶与比赛硬上限)。
 
@@ -13,8 +13,8 @@ grip-14 进站前先预约，车手自行选择走线和制动点。键盘和手
 ## 在项目根目录运行
 
 ```powershell
-python -X utf8 tracks/race.py --mode short --track shanghai tracks/drivers/attack.py tracks/drivers/starter.cpp
-python -X utf8 tracks/race.py --mode gp --track monaco --weekend --car tracks/designs/astra.json --car tracks/designs/apex.json tracks/drivers/attack.py tracks/drivers/reserve.py
+python -X utf8 tracks/race.py --mode short --track shanghai --shared tracks/drivers/free.py tracks/drivers/feedback.py
+python -X utf8 tracks/race.py --mode gp --track monaco --shared --car tracks/designs/astra.json --car tracks/designs/apex.json tracks/drivers/free.py tracks/drivers/feedback.py
 python -X utf8 tracks/race.py --mode short --humans 1
 ```
 

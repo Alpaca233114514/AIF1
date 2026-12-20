@@ -7,7 +7,7 @@ import sqlite3
 
 from arena import budget, core
 from constructor import normalize
-from game import IDS, PHYSICS, ROOT
+from game import IDS, GRIP19, ROOT
 from grand_prix import GrandPrix, LADDER_LAPS, LADDER_VERSION
 from ladder import Ladder, equipment
 from ladder_rules import LADDER_GRID
@@ -36,7 +36,7 @@ def local_test(args, save):
     elif args.db:
         if not args.db.is_file():
             raise ValueError("找不到本地账本")
-        with closing(Ladder(args.db)) as league:
+        with closing(Ladder(args.db,shared=False)) as league:
             entry = league.roster().get(args.team or "AIF1")
             if not entry:
                 raise ValueError("车队尚未报名，请指定已登记的 --team 或使用 --design")
@@ -121,7 +121,7 @@ def run(args, save, output_path):
     if args.cmd=="games":
         return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=LADDER_GRID)])
     if args.cmd=="spec":
-        return dict(local=True,game_id="aif1",physics=PHYSICS,rules=LADDER_VERSION,laps=LADDER_LAPS,
+        return dict(local=True,game_id="aif1",physics=GRIP19,rules=LADDER_VERSION,laps=LADDER_LAPS,
                     tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
         return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in OPPONENTS.items()
@@ -134,7 +134,7 @@ def run(args, save, output_path):
             return local_test(args,save)
         if not db.is_file():
             raise ValueError("找不到本地账本，请先用 aif1 build 登记赛车")
-        with closing(Ladder(db)) as league:
+        with closing(Ladder(db,shared=False)) as league:
             return ledger(args,league,save,output_path)
     except sqlite3.Error as exc:
         raise ValueError("本地账本读取失败 "+str(exc)) from exc

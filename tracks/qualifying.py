@@ -1,5 +1,5 @@
 """Timed shared qualifying. Uses GrandPrix traffic, gates and pit handoff."""
-from game import PHYSICS
+from game import GRIP19
 from grand_prix import GrandPrix
 from race_control import running
 import pit
@@ -35,7 +35,7 @@ def rank_laps(laps, fallback, *, countback=False):
 
 
 class Qualifying(GrandPrix):
-    def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=PHYSICS,
+    def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=GRIP19,
                  legacy_limits=False, legacy_finish_review=False, aero_model=None, legacy_timing=False, legacy_clock=True):
         if stage not in STAGES or (stage != "Q" and stage != stage_plan(n, "gp")[0]):
             raise ValueError("人数与排位阶段不符")

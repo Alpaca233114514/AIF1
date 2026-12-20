@@ -13,7 +13,7 @@ import webbrowser
 
 from arena_export import export, write_frontend
 from constructor import normalize
-from game import IDS, PHYSICS, ROOT
+from game import IDS, GRIP19, ROOT
 from grand_prix import LADDER_LAPS
 from ladder import Ladder
 from workshop import PRESETS, request
@@ -85,7 +85,7 @@ def trial(payload, season, trusted, review=False):
             if path.read_text("utf8") != text:
                 raise ValueError("审核文件已变化，请重新试跑")
         shutil.copyfile(DRIVERS / "pace.py", root / "pace.py")
-        with closing(Ladder(root / "trial.db")) as league:
+        with closing(Ladder(root / "trial.db",shared=False)) as league:
             for team in teams:
                 request(team, "build", design if team == PLAYER else PRESET[team.split("-")[0]], db=league.path)
                 league.register(team, path if team == PLAYER else DRIVERS / TEAMS[team])
@@ -95,7 +95,7 @@ def trial(payload, season, trusted, review=False):
             race = data["events"][0]
             car = next(c for c in race["cars"] if c["team"] == PLAYER)
             result = f'P{car["place"]}' if car.get("place") else car["status"]
-            message = f'{PHYSICS} · {LADDER_LAPS} 圈 · 发车 {car["grid"] or "—"} · {result} · 进站 {car.get("stops", 0)} 次'
+            message = f'{league.physics} · {LADDER_LAPS} 圈 · 发车 {car["grid"] or "—"} · {result} · 进站 {car.get("stops", 0)} 次'
             race["playback"]["focus"] = PLAYER
             return dict(event=race, layout=data["layouts"][track], message=message)
 
@@ -198,7 +198,7 @@ if __name__ == "__main__":
             print(f"当前源码 · {count} 张车衣 · {folder}")
         http = stack.enter_context(server(folder, args.port, allowed, args.review, frontend))
         url = f"http://127.0.0.1:{http.server_port}/#aif1/studio"
-        print(f"本机裁判 · {PHYSICS} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
+        print(f"本机裁判 · {GRIP19} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
         if args.open:
             webbrowser.open(url)
         try:

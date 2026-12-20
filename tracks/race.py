@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from arena import core, recording
-from game import DT, Game, PLAY_TRACKS, ROOT, carry_over
+from game import DT, Game, PLAY_TRACKS, ROOT, GRIP19, RIGID, carry_over, physics_for
 from constructor import AERO_TRIAL, Machine, load_grid
 from grand_prix import race_class
 from race_formats import FORMATS
@@ -247,11 +247,15 @@ def main():
     formats = parser.add_mutually_exclusive_group()
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
+    parser.add_argument("--physics", choices=(RIGID,GRIP19),
+                        help="AI race engine (default: grip-20; use grip-19 to reproduce older races)")
     parser.add_argument("--legacy-guided",action="store_true",help="use the old target-speed and offset protocol")
     parser.add_argument("--soft-range",action="store_true",help="experimental softer dry short race range")
     parser.add_argument("--recharge",action="store_true",help="short race lap recovery limit")
     parser.add_argument("--energy",action="store_true",help="share a deployment allowance between Q and race")
     parser.add_argument("--tread",action="store_true",help="fixed wet short race with groove wear")
+    parser.add_argument("--weather",choices=("dry","rain","showers"),help="surface-3 weather in a Grip-20 short or GP race")
+    parser.add_argument("--weather-seed",type=int,help="independent weather draw, default 0")
     parser.add_argument("--draw", type=int, default=0, help="published draw seed for shared qualifying")
     parser.add_argument("--aero-trial", action="store_true", help="experimental wing drag and shared inlet area for local constructor sprints or shared weekends")
     parser.add_argument("--humans", type=int, choices=(0, 1, 2), default=0)
@@ -290,6 +294,20 @@ def main():
     if args.aero_trial and ((args.mode != "sprint" and not args.shared) or args.live or args.humans or not (args.car or args.team)):
         parser.error("--aero-trial requires an AI sprint or --shared weekend and --car or --team without --live")
     direct = not (args.live or args.humans or args.legacy_guided)
+    args.physics = physics_for(direct,args.physics)
+    if args.weather_seed is not None and (not args.weather or not 0<=args.weather_seed<2**63):
+        parser.error("--weather-seed requires --weather and a seed in [0, 2^63)")
+    if args.weather and (args.physics!=RIGID or args.mode not in ("short","gp") or args.tread
+                         or args.soft_range or args.weekend):
+        parser.error("--weather requires a fresh Grip-20 short or GP race without --soft-range or --tread")
+    if args.physics==RIGID:
+        if not direct:
+            parser.error("Grip-20 requires direct driving")
+        from grip20.native import library
+        try:
+            library()
+        except (OSError,RuntimeError) as exc:
+            parser.error(str(exc))
     if direct:
         from direct import DirectSprint, DirectRace
     if args.soft_range and (not direct or args.mode!="short" or args.weekend or args.tread):
@@ -311,7 +329,7 @@ def main():
         parser.error("expected 1 to 22 seats")
     if not all(p.is_file() for p in drivers):
         parser.error("driver file missing")
-    sprint = DirectSprint if direct else Game
+    sprint = partial(DirectSprint,physics=args.physics) if direct else Game
     try:
         designs = load_grid(args.car, len(drivers)+args.humans)
         if args.team:
@@ -343,7 +361,7 @@ def main():
         grid, carry = None, None
         if args.shared:
             from weekend import qualify as shared_qualify
-            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,energy=args.energy,
+            grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,energy=args.energy,physics=args.physics,
                                   aero_model=AERO_TRIAL if args.aero_trial else None)
             order = grid["grid"]
             commands = [commands[i] for i in order]
@@ -360,12 +378,17 @@ def main():
         race = sprint if args.mode == "sprint" else race_class(args.mode)
         if direct and args.mode!="sprint":
             race = partial(DirectRace,mode=args.mode)
+        if args.weather:
+            from grip20.weather import WeatherRace
+            race = partial(WeatherRace,mode=args.mode,weather=args.weather,weather_seed=args.weather_seed or 0)
         if args.tread:
             from surface_lab import TreadRace
             race = partial(TreadRace,mode="short",weather="lasting")
         if args.soft_range:
             from nomination import NominationRace
             race = partial(NominationRace,mode="short",weather="dry")
+        if direct and args.mode!="sprint":
+            race = partial(race,physics=args.physics)
         if args.recharge:
             race = partial(race,recharge=True)
         if args.energy:

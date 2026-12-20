@@ -14,7 +14,10 @@ ENTRY = "team version rank rating provisional races opponents tracks bootstrap_9
 POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane ghost flag finish reason "
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
-RULINGS = dict(weaving="反复变线封堵",blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
+RIGID_POSE = ("yaw_rate vertical_v wheel_speed wheel_angle wheel_z wheel_steer camber wheel_dx wheel_dy "
+              "part_damage fragments").split()
+RULINGS = dict(wheel_loss="车轮脱落退赛",rollover="翻覆退赛",
+               weaving="反复变线封堵",blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
                pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")
@@ -30,6 +33,10 @@ def pack_playback(replay):
     # 每场独立压缩，榜单只处理元数据。 Decode just the selected race in the player.
     meta = replay.copy()
     rows = {key: meta.pop(key) for key in ("frames", "poses", "telemetry", "flags") if key in meta}
+    if "rain" in meta.get("surface",{}):
+        # The public index stays constant-size even for a 75,000-step GP.
+        rows["surface"] = meta["surface"]
+        meta["surface"] = select(meta["surface"], ["version","weather"])
     meta["duration"] = rows["frames"][-1][0]
     raw = json.dumps(rows, separators=(",", ":"), allow_nan=False).encode()
     meta["packed"] = base64.b64encode(gzip.compress(raw, compresslevel=2, mtime=0)).decode("ascii")
@@ -151,6 +158,8 @@ def project(replay, track, names, layouts):
         for car in frame["cars"]:
             available.update(car)
     pose_keys = [key for key in POSE if key in available]
+    if header.get("physics")=="grip-20":
+        pose_keys.extend(key for key in RIGID_POSE if key in available)
     if header.get("pit_lane",{}).get("geometry",{}).get("ribbon"):
         pose_keys.append("pit_phase")
     if "pit" in available:
@@ -251,6 +260,8 @@ def project(replay, track, names, layouts):
                   rules=header.get("rules"), score=result.get("score"))
     if "surface" in header:
         output["surface"] = select(header["surface"],["version","weather"])
+        if header["surface"].get("version")=="surface-3":
+            output["surface"]["rain"] = [bool(f["surface"]["raining"]) for f in replay["frames"]]
     if returns:
         output["giveBack"]=returns
     if has_trace:
