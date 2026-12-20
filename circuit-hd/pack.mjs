@@ -38,6 +38,7 @@ const modules={
   './paint.js':'./paint.js',
   './legacy.js':'./legacy.js',
   './car-detail.js':'./tracks/car-detail.js',
+  './tyre-wear.js':'./tracks/tyre-wear.js',
   'loader':'examples/jsm/loaders/GLTFLoader.js',
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',

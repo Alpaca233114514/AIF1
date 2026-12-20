@@ -5,6 +5,8 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {pitGhost,rig,place,releaseCar} from './motion.js'
+import {arenaTyres,bindTyres} from './tyre-wear.js'
+import {tyreView} from './camera.js'
 import {alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrap,unwrapRaceCar} from '../paint.js'
 import {autumn,panelRect} from '../itasha/autumn.js'
 
@@ -211,6 +213,82 @@ function checkWingFit(scene){
   }
 }
 
+function checkTyres(scene){
+  const old={graining_u8:0,flat_spot_u8:0xff804000,life_u8:0xffffffff}
+  arenaTyres(old,[10,20,30,40])
+  assert.deepEqual(old.tyres.life,[.1,.2,.3,.4])
+  assert.deepEqual(old.graining,[0,0,0,0])
+  assert.deepEqual(old.flat_spot,[0,64/255,128/255,1])
+  const packed={life_u8:0x0000ffff}
+  arenaTyres(packed)
+  assert.deepEqual(packed.tyres.life,[1,1,0,0])
+
+  const fresh={compound:'HARD',stops:0,tyres:{life:[1,1,1,1]},wheel_speed:[0,130,0,0]}
+  const mark={...fresh,wheel_angle:[0,0,Math.PI/2,0],flat_spot:[0,0,.00016,0]}
+  const worn={...mark,tyres:{life:[.75,.5,.25,0]},graining:[0,.6,.8,1],blistering:[.2,0,0,0],
+    flat_spot:[0,0,.5,0],wheel_angle:[0,0,3,0],wheel_water:[.1,.3,.5,1]}
+  const stop={...fresh,stops:1},next={...worn,stops:1,wheel_angle:[0,0,0,0]}
+  const frames=[fresh,mark,worn,stop,next]
+  const car=scene.clone(),peer=scene.clone(),full=count(car)
+  for(const c of [car,peer]){
+    rig(c);bindDetail(c)
+    bindTyres(c,Number(c===peer),{HARD:'#eeeeee',WET:'#4488ff'},i=>frames[i])
+  }
+  const tyres=car.parts.wheels.map(w=>w.getObjectByName(w.name+'_TYRE'))
+  const shader=mesh=>{
+    const s={...T.ShaderLib.standard,uniforms:{}}
+    mesh.material.onBeforeCompile(s)
+    assert.match(s.fragmentShader,/textureGrad\(treadMap/)
+    return s.uniforms
+  }
+  const u=tyres.map(shader),map=u[0].treadMap.value
+  assert.ok(u.every(x=>x.treadMap.value===map))
+  assert.equal(new Set(tyres.map(m=>m.material.customProgramCacheKey())).size,1)
+  const other=shader(peer.getObjectByName(tyres[0].name))
+  assert.equal(other.treadMap.value,map)
+  assert.equal(count(car),full)
+  const sample=(i,t=0,rate=0)=>car.tyres.sample(frames[i],frames[i+1]??frames[i],t,i,rate)
+  sample(1,.5,1)
+  assert.deepEqual(u.map(x=>x.treadWear.value.x),[.125,.25,.375,.5])
+  assert.equal(u[1].treadAxis.value.z,1)
+  assert.equal(u[0].treadAxis.value.z,0)
+  sample(2,.99)
+  assert.deepEqual(u[2].treadWear.value.toArray(),[.75,.8,0,.5])
+  assert.equal(u[0].treadWear.value.z,.2)
+  assert.equal(u[2].treadShape.value.w,.5)
+  assert.equal(u[2].treadAxis.value.y,1)
+  assert.deepEqual(other.treadWear.value.toArray(),[0,0,0,0])
+  sample(2,1)
+  assert.deepEqual(u[2].treadWear.value.toArray(),[0,0,0,0])
+  sample(4)
+  assert.equal(u[2].treadAxis.value.x,-1)
+  sample(2)
+  assert.equal(u[2].treadAxis.value.y,1)
+  for(const [compound,type] of [['INTER',1],['WET',2]]){
+    const wet={...fresh,compound}
+    car.tyres.sample(wet,wet,0,0)
+    assert.equal(u[1].treadShape.value.z,type)
+  }
+  car.tyres.sample({wear:.8},{},0,0)
+  assert.equal(u[0].treadAxis.value.z,-1) // No per-wheel measurements.
+  const cam=new T.PerspectiveCamera(55,1,.1,500),near=tyres[0].material
+  cam.position.z=100;updateDetail([car],cam)
+  assert.equal(tyres[0].material,scene.getObjectByName(tyres[0].name).material)
+  pitGhost(car,'grip-20','IN')
+  assert.ok(tyres[0].material.transparent)
+  assert.equal(shader(tyres[0]).treadWear.value,u[0].treadWear.value)
+  cam.position.z=1;updateDetail([car],cam)
+  pitGhost(car,'grip-20','TRACK')
+  assert.equal(tyres[0].material,near)
+  assert.ok(tyreView(car,2,10,1)[0].x>0)
+  car.parts.wheels[2].visible=false
+  assert.equal(tyreView(car,2,10,1),undefined)
+  let freed=0
+  map.addEventListener('dispose',()=>freed++)
+  releaseCar(peer);assert.equal(freed,0)
+  releaseCar(car);assert.equal(freed,1)
+}
+
 function checkLamps(car){
   const mesh=car.getObjectByName('BODY_6')
   assert.ok(mesh.visible)
@@ -243,6 +321,7 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
     checkWrap(scene.getObjectByName('BODY_1'))
   }
   checkWingFit(scene)
+  checkTyres(scene)
   const cars=Array.from({length:22},(_,i)=>{
     const car=scene.clone()
     bindDetail(car)

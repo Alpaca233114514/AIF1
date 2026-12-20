@@ -9,6 +9,34 @@ from arena_export import export, preview, project, website, race_records
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_tread_channels_and_legacy_life(self):
+        car = dict(s=2, tyres=dict(life=[1., .5, .25, 0]), graining=[0, .25, .5, 1],
+                   flat_spot=[0, .00016, 0, 0], blistering=[0]*4, wheel_water=[1]*4, release_turn=7)
+        frames = [dict(turn=0, cars=[dict(s=0)]), dict(turn=1, cars=[car])]
+        doc = dict(header=dict(format="AIF1/1", track="shanghai", physics="grip-20", dt=.1),
+                   names=["A"],frames=frames)
+        def project_car():
+            result = project(doc, "shanghai", ["A"], {})
+            for row in result["poses"]:
+                self.assertEqual(len(row[0]), len(result["poseKeys"]))
+            return result, dict(zip(result["poseKeys"], result["poses"][1][0]))
+
+        result, pose = project_car()
+        self.assertIsNone(result["poses"][0][0][result["poseKeys"].index("graining_u8")])
+        self.assertEqual(pose["life_u8"], 0x004080ff)
+        self.assertEqual(pose["graining_u8"], 0xff804000)
+        self.assertEqual(pose["flat_spot_u8"], 0x00000100)
+        self.assertEqual(pose["blistering_u8"], 0)
+        self.assertEqual(pose["wheel_water_u8"], 0xffffffff)
+        self.assertEqual(pose["release_turn"], 7)
+        frames[1]["telemetry"] = [{}]
+        result, pose = project_car()
+        self.assertNotIn("life_u8", pose)
+        self.assertEqual(result["telemetry"][1][0][4], [100,50,25,0])
+        doc["header"]["physics"] = "grip-19"
+        _, pose = project_car()
+        self.assertFalse(any(key.endswith("_u8") for key in pose))
+
     def test_weaving_is_not_a_collision(self):
         names = ["A","B"]
         review = dict(turn=59,seat=0,other=1,reason="weaving",decision="penalty",covers=[13,38,59])

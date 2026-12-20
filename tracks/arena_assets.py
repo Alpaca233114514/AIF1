@@ -32,6 +32,7 @@ MODULES = {
     "fuhd.js": HD / "fuhd.js",
     "shadows.js": ROOT / "shadows.js",
     "car-detail.js": ROOT / "car-detail.js",
+    "tyre-wear.js": ROOT / "tyre-wear.js",
     "motion.js": ROOT / "motion.js",
     "camera.js": ROOT / "camera.js",
     "instruments.js": ROOT / "instruments.js",

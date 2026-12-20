@@ -591,7 +591,11 @@
         border-radius:12px;color:var(--ink);font:13px/1.6 var(--mono);padding:12px;display:grid;gap:10px 18px}
       .rk-telemetry{grid-template-columns:1fr 1fr 1.2fr}
       .rk-telemetry>div{display:grid;align-content:start;gap:3px;min-width:0}
-      .rk-pedal,.rk-wheels>div{display:flex;align-items:center;gap:7px;justify-content:space-between}
+      .rk-pedal,.rk-wheels>button{display:flex;align-items:center;gap:7px;justify-content:space-between}
+      .rk-wheels>button{padding:2px 5px;font:inherit;color:inherit;border:0;background:none;border-radius:5px}
+      .rk-wheels>button:disabled{opacity:1;cursor:default}
+      .rk-wheels>button:enabled:is(:hover,[aria-pressed=true]){color:var(--accent);background:var(--you)}
+      .rk-wheels>small{grid-column:1/-1;color:var(--muted);line-height:1.4}
       .rk-pedal b{text-align:right;min-width:4ch}
       .rk-pedal i{flex:1;border-radius:4px;height:7px;background:linear-gradient(to right,#37ad76 var(--pct),var(--line) var(--pct))}
       .rk-pedal:nth-child(2) i{background:linear-gradient(to right,#e56552 var(--pct),var(--line) var(--pct))}
@@ -2090,21 +2094,26 @@
     const power=node('span'),steer=node('span'),offset=node('span'),force=node('span')
     const ers=node('span',null,'rk-ers')
     const air=node('span'),stint=node('span'),times=node('span'),reasons=node('span')
-    const wheels=['左前','右前','左后','右后'].map(k=>wrap('div','',node('span',k),node('b')))
+    const wheelHint=node('small')
+    const wheels=['左前','右前','左后','右后'].map((name,j)=>{
+      const row=button('',()=>hud.inspect(j))
+      row.append(node('span',name),node('b'))
+      return row
+    })
     panel.append(wrap('div','rk-inputs',pedal('油门',throttle),pedal('刹车',brake),power,ers,force,air),
-      wrap('div','rk-physics',stint,times,steer,offset,reasons),wrap('div','rk-wheels',...wheels))
+      wrap('div','rk-physics',stint,times,steer,offset,reasons),wrap('div','rk-wheels',wheelHint,...wheels))
     function toggle(text,on,update) {
       const btn=button(text,()=>{on=!on;btn.setAttribute('aria-pressed',on);update(on)})
       btn.setAttribute('aria-pressed',on)
       tools.append(btn)
       return btn
     }
-    const hud={quality,line:read('line')!=='off',refresh:()=>{}}
+    const hud={quality,line:read('line')!=='off',wheel:-1,refresh:()=>{}}
     const line=toggle('赛车线',hud.line,on=>{hud.line=on;save('line',on?'on':'off');hud.refresh()})
     line.title='动态赛车线 · 绿加速 / 黄收油 / 红制动'
     line.hidden=!layout.guide?.length
     panel.hidden=incidents.hidden=true
-    toggle('遥测',false,on=>{panel.hidden=!on;hud.refresh()})
+    toggle('遥测',false,on=>{panel.hidden=!on;hud.wheel=-1;hud.refresh()})
     toggle('裁判'+(count?' · '+count:''),false,on=>{incidents.hidden=!on})
     tools.append(wrap('label','rk-quality',node('span','画质'),quality))
     box.append(panel,incidents)
@@ -2187,9 +2196,27 @@
       steer.textContent=get('steer')==null?'':'前轮 '+(mix('steer')*180/Math.PI).toFixed(1)+'° · 横向 '+(mix('ay')/9.81).toFixed(2)+' g'
       offset.textContent=get('left')==null?'':'走线 '+(mix('left')<0?'右':'左')+Math.abs(mix('left')).toFixed(2)+' m'
       reasons.textContent=[...(why||[]).map(k=>causes[k]),kerb?'压路肩':''].filter(Boolean).join(' · ')
+      const packed=get('life_u8')
+      wheelHint.hidden=!hud.inspect
+      if(hud.wheel>=0&&get('part_damage')?.[hud.wheel+2]>=1)hud.wheel=-1
+      if(hud.inspect){
+        const summary=[]
+        if(hud.wheel>=0){
+          for(const [key,label] of [['graining','起粒'],['blistering','起泡'],['flat_spot','平斑'],['wheel_water','积水']]){
+            const value=get(key+'_u8')>>>(8*hud.wheel)&255
+            if(value)summary.push(label+' '+(value===1?'<1':Math.round(value*100/255))+'%')
+          }
+        }
+        const hint=hud.wheel<0?'点按车轮查看胎面':(summary.join(' · ')||'胎面特写')+' · 再按返回'
+        if(wheelHint.textContent!==hint)wheelHint.textContent=hint
+      }
       wheels.forEach((row,j)=>{
+        const pct=life?.[j]??(packed==null?null:Math.round((packed>>>(j*8)&255)*100/255))
+        row.disabled=!hud.inspect||get('part_damage')?.[j+2]>=1
+        row.title=row.disabled?'':'查看胎面 · 再按返回'
+        row.setAttribute('aria-pressed',String(hud.wheel===j&&!row.disabled))
         row.lastChild.textContent=[loads?.[j]!=null?(loads[j]/1000).toFixed(2)+' kN':'',
-          temp?.[j]!=null?temp[j]+'°C':'',life?.[j]!=null?'余 '+life[j]+'%':''].filter(Boolean).join(' · ')||'—'
+          temp?.[j]!=null?temp[j]+'°C':'',pct!=null?'余 '+pct+'%':''].filter(Boolean).join(' · ')||'—'
       })
     }
     return hud
@@ -2203,6 +2230,7 @@
     status.setAttribute('role','status')
     let camera='chase', focus=0, scene, frame, pending=false, requested='2d'
     const cameras = segments('3D 镜头',[['chase','跟车'],['orbit','环绕'],['free','自由'],['air','航拍']],camera,value=>{
+      hud.wheel=-1
       camera=value
       host.dataset.camera=value
       draw()
@@ -2216,6 +2244,12 @@
     controls.append(modes)
     function display(next) {
       surface.dataset.mode=next
+      hud.wheel=-1
+      hud.inspect=next==='3d'?j=>{
+        if(camera!=='chase')cameras.firstChild.click()
+        hud.wheel=hud.wheel===j?-1:j
+        draw()
+      }:null
       hud.quality.parentNode.hidden=next!=='3d'
       host.hidden=cameras.hidden=driver.hidden=next!=='3d'
       for (const [i,btn] of [...modes.children].entries()) btn.setAttribute('aria-pressed',String(i===Number(next==='3d')))
@@ -2235,6 +2269,7 @@
     function draw() {
       if (frame) hud.update(frame,focus)
       if (!scene || !frame || host.hidden) return
+      frame.wheel=hud.wheel
       try {scene.render(frame,focus,camera,hud.quality.value,hud.line)} catch(error) {console.warn('AIF1 3D',error);failed()}
     }
     function follow(index) {
@@ -2409,7 +2444,7 @@
     let rate = 1
     const speed = segments('倍速',[.5,1,2,4,8,16].map(n=>[n,n+'×']),1,n=>{rate=n})
     const play = button('▶',() => {
-      if (raf) return pause()
+      if (raf) {pause();return seek(now)}
       if (now >= duration) seek(0)
       last = performance.now()
       view.resetClock()
@@ -2500,10 +2535,11 @@
     }
     function tick(t) {
       if (!view.due(t)) {raf=requestAnimationFrame(tick);return}
-      seek(Math.min(duration,now+Math.max(0,t-last)*.001*rate))
+      const next=Math.min(duration,now+Math.max(0,t-last)*.001*rate)
+      if(next>=duration)pause()
+      seek(next)
       last = t
-      if (now >= duration) pause()
-      else raf = requestAnimationFrame(tick)
+      if(raf)raf=requestAnimationFrame(tick)
     }
     function seek(t) {
       if (records.length) {

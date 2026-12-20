@@ -15,7 +15,8 @@ POSE = ("left v lateral_v travel ax ay yaw steer heave pitch roll straight lane 
         "lap completed lap_start best_lap last_lap compound age stops penalty_s finish_adjustment_s pending_penalties race_flag blue_for "
         "vsc_delta energy_kj deployment_kw regen_kw attack_ticks overtake aero_front aero_rear gear rpm shift_ms").split()
 RIGID_POSE = ("yaw_rate vertical_v wheel_speed wheel_angle wheel_z wheel_steer camber wheel_dx wheel_dy "
-              "part_damage fragments").split()
+              "part_damage fragments release_turn").split()
+TREAD = ("graining", "blistering", "flat_spot", "wheel_water")
 RULINGS = dict(wheel_loss="车轮脱落退赛",rollover="翻覆退赛",
                weaving="反复变线封堵",blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
                pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
@@ -55,6 +56,25 @@ def telemetry(car, trace):
 
 def select(obj, keys):
     return {key: obj[key] for key in keys if key in obj}
+
+
+def wheel_bytes(values, *, preserve_onset=False):
+    """Pack FL, FR, RL, RR in one unsigned integer, least significant wheel first."""
+    if not values or len(values) != 4:
+        return None
+    if values == [0, 0, 0, 0]:
+        return 0
+    # The first positive flat spot fixes the angular reference even when the
+    # initial loss (e.g. 0.00016) is smaller than half a quantization step.
+    packed = 0
+    for j, value in enumerate(values):
+        if not isinstance(value, (int, float)):
+            return None
+        byte = round(min(1., max(0., value)) * 255)
+        if preserve_onset and value > 0 and not byte:
+            byte = 1
+        packed |= byte << (8 * j)
+    return packed
 
 
 def read(path):
@@ -168,6 +188,11 @@ def project(replay, track, names, layouts):
     moments, flags, traces = [], [], []
     last_flag = "GREEN"
     has_trace = any(frame.get("telemetry") for frame in replay["frames"])
+    # Old players ignore extra pose columns. Reuse life percentages in
+    # telemetry[4] when present instead of storing four duplicate floats.
+    tread = [k for k in TREAD if k in available] if header.get("physics") == "grip-20" else []
+    if not has_trace and "tyres" in available:
+        tread.append("life")
     previous = None
     leader = None
     returns = {}
@@ -187,8 +212,15 @@ def project(replay, track, names, layouts):
             row = frame.get("telemetry") or []
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
-        poses.append([[round(v, 5) if isinstance(v, float) else v
-                       for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)] for car in cars])
+        row = []
+        for car in cars:
+            values = [round(v, 5) if isinstance(v, float) else v
+                      for v in (car.get("pit",{}).get(k[4:]) if k.startswith("pit_") else car.get(k) for k in pose_keys)]
+            for k in tread:
+                wheels = (car.get("tyres") or {}).get("life") if k == "life" else car.get(k)
+                values.append(wheel_bytes(wheels, preserve_onset=k == "flat_spot"))
+            row.append(values)
+        poses.append(row)
         first = live_leader(cars)
         if previous is not None:
             if (first is not None and leader is not None and first != leader
@@ -254,6 +286,7 @@ def project(replay, track, names, layouts):
             row = select(bot, ["avg_ms", "p99_ms", "max_ms"])
             row["faults_count"] = len(bot.get("faults", []))
             timings.append(row)
+    pose_keys.extend(k+"_u8" for k in tread)
     output = dict(names=names, frames=frames, dt=header["dt"], moments=moments,
                   track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
                   timings=timings, seed=result.get("seed"), flags=flags, laps=header.get("laps", 1),
