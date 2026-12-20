@@ -398,7 +398,7 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
     })
     return corridor(model,track,light,web,atlas)
   }
-  function paint(car,atlas){
+  function paint(car,atlas,stock){
     car.traverse(o=>{
       if(!o.isMesh)return
       const m=o.material
@@ -406,14 +406,18 @@ export function fuhdLighting(web,scene,sun,sky,smooth=false){
       if(!converted.has(m)){
         let next
         if(m.name==='AIF1_Wrap'){
-          next=new T.MeshPhysicalMaterial({name:m.name,map:m.map,color:m.color,side:m.side,
+          next=stock?m.clone():new T.MeshPhysicalMaterial({name:m.name,map:m.map,color:m.color,side:m.side,
             roughness:.28,metalness:.32,clearcoat:.85,clearcoatRoughness:.13})
         }else{
           next=m.clone()
           next.roughness=m.name==='EXT_TYRE'?.77:.42
           next.metalness=m.name==='EXT_TYRE'?0:.27
         }
-        atlas.receive(next)
+        // Material.clone() drops the stock shell's combined shadow and sill hooks.
+        if(stock&&m.name==='AIF1_Wrap'){
+          next.onBeforeCompile=m.onBeforeCompile
+          next.customProgramCacheKey=m.customProgramCacheKey
+        }else atlas.receive(next)
         if(m.name==='AIF1_Wrap')light.apply(next,true)
         if(m.name==='EXT_TYRE')slick(next,grain)
         converted.set(m,next)

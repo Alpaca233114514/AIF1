@@ -78,13 +78,13 @@ export function rig(car,design){
   }
   if(design){
     car.parts.body.position.y=design.suspension.ride_height-.04
-    // LC26's numbered endplates are part of the fixed shell. Its rear
-    // elements already span the opening at native scale. Wider designs
-    // still use their full width in physics, but cannot pierce the plates.
+    // LC26's fixed rear plates fit the native span. The front tabs allow
+    // a little travel. Keep the tips on their mounts at both flap angles.
     const fixedPlates=!!get('LC26')
     car.parts.wings.forEach((part,j)=>{
       const front=j>=2,wing=front?design.front_wing:design.rear_wing
-      const scale=front?wing.width/1.8:fixedPlates?Math.min(1,wing.width):wing.width
+      const span=wing.width/(front?1.8:1)
+      const scale=fixedPlates?(front?clamp(span,1,1.035):1):span
       part.position.x*=scale
       part.scale.set(scale,1,wing.chord/(front?.28:.36))
       part.userData.trim=T.MathUtils.degToRad(wing.angle-(front?18:24))

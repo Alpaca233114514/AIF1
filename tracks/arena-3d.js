@@ -15,7 +15,7 @@ import {mountDial} from './instruments.js'
 import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
-import {paintAtlas,alignRaceWrap,unwrapRaceCar} from './paint.js'
+import {paintAtlas,alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrapRaceCar} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
@@ -82,13 +82,14 @@ async function sidePanel(src,signal) {
 
 function makeCar(base,color,design,atlas,map,contact) {
   const car=base.clone()
-  const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',side:T.DoubleSide,color:map?'white':color,map,metalness:.19,roughness:.32})
+  const paint=racePaint(base.getObjectByName('BODY_1').material,map,color)
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
     if(o.material.name==='AIF1_Wrap')o.material=paint
     atlas.receive(o.material)
   })
+  finishSill(paint)
   bindDetail(car)
   rig(car,design)
   bindRearLights(car)
@@ -234,7 +235,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         if(film){
           film.illuminate(track.id)
           stream=film.scenery(next,atlas,track)
-          for(const car of cars)film.paint(car,atlas)
+          for(const car of cars)film.paint(car,atlas,true)
         }
       }
       circuit={...circuit,model:next}
@@ -248,8 +249,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       canvas.dataset.batches=next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
-    const maps=new Map()
-    let autumnCar
+    const maps=new Map(),numbered=new Set()
+    let hasArt=false,numbersCar,autumnCar
     if(liveries.length) {
       const unique=new Map(liveries.map(t=>[t.key,t]))
       const images=await Promise.all([...unique.values()].map(t=>sidePanel(t.src,signal)))
@@ -261,23 +262,38 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           autumnCar=base.clone()
           unwrapRaceCar(autumnCar,autumn)
         }
-        alignRaceWrap(base.getObjectByName('BODY_1'),false)
         let i=0
         for(const t of unique.values()){
           const img=images[i++]
-          if(t.layout!=='autumn'){maps.set(t.key,paintAtlas(t,img,.5));continue}
+          if(t.layout!=='autumn'){
+            if(img)hasArt=true
+            else numbered.add(t.key)
+            maps.set(t.key,paintAtlas({...t,numbered:!img},img,.5))
+            continue
+          }
           const map=new T.CanvasTexture(drawWrap(img,{panel:true,scale:.5}))
           map.colorSpace=T.SRGBColorSpace
           map.flipY=false
           map.anisotropy=8
           maps.set(t.key,map)
         }
+        // Use a second UV set only for a mixed grid. With no image, use the
+        // same high-contrast numbers on both sides as the standalone replay.
+        if(numbered.size){
+          numbersCar=base
+          if(hasArt){
+            numbersCar=base.clone()
+            separateWrapUV(numbersCar.getObjectByName('BODY_1'))
+          }
+          alignRaceWrap(numbersCar.getObjectByName('BODY_1'),true)
+        }
+        if(hasArt)alignRaceWrap(base.getObjectByName('BODY_1'),false)
       } finally {for(const image of images)image?.close()}
     }
     const contact=lighting.contact(base)
     cars=replay.names.map((name,i)=>{
       const t=liveries[i]
-      const chassis=t?.layout==='autumn'?autumnCar:base
+      const chassis=t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base
       return makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact)
     })
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')

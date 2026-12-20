@@ -167,12 +167,15 @@ export function detail(T,web,scene,sun,sky){
       }
     }
   }
-  function car(root){
+  function car(root,stock){
     batchParts(root)
     root.traverse(o=>{
       if(!o.isMesh)return
       const m=o.material
-      if(m.name==='AIF1_Wrap'){m.roughness=.235;m.metalness=.26;m.map.anisotropy=8}
+      if(m.name==='AIF1_Wrap'){
+        if(!stock){m.roughness=.235;m.metalness=.26}
+        if(m.map)m.map.anisotropy=8
+      }
       if(m.name==='EXT_carbon'){m.roughness=.38;m.metalness=.28}
       if(m.name==='EXT_TYRE'){m.roughness=.64;m.color.setHex(0x272829)}
       if(m.name==='EXT_clearled_security'){m.emissive.setHex(0xe00b02);m.emissiveIntensity=1.65}
