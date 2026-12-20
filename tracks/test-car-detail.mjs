@@ -5,14 +5,15 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {pitGhost,rig,place,releaseCar} from './motion.js'
-import {alignRaceWrap,unwrapRaceCar} from '../paint.js'
+import {alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrap,unwrapRaceCar} from '../paint.js'
 import {autumn,panelRect} from '../itasha/autumn.js'
 
 // 几何回归不依赖浏览器图片解码。 Skip image decoding for headless geometry checks.
 globalThis.self=globalThis
 const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 loader.register(parser=>({name:'geometryOnly',beforeRoot(){
-  parser.json.materials=parser.json.materials.map(({name})=>({name}))
+  parser.json.materials=parser.json.materials.map(m=>
+    m.name==='AIF1_Wrap'&&!m.pbrMetallicRoughness?.baseColorTexture?m:{name:m.name})
 }}))
 function count(car){
   let n=0
@@ -20,9 +21,73 @@ function count(car){
   return n
 }
 
+function checkPaint(mesh){
+  const source=mesh.material,map=new T.Texture()
+  const tint=source.color.clone(),wrap=racePaint(source,map),solid=racePaint(source,null,0x3589ca)
+  assert.equal(wrap.map,map)
+  assert.equal(wrap.color.getHex(),0xffffff)
+  assert.equal(solid.color.getHex(),0x3589ca)
+  assert.equal(solid.map,null)
+  assert.equal(source.map,null)
+  assert.ok(source.color.equals(tint))
+  for(const m of [wrap,solid]){
+    assert.ok(m.isMeshPhysicalMaterial&&m.vertexColors)
+    assert.equal(m.specularIntensity,source.specularIntensity)
+    assert.ok(m.clearcoat>=source.clearcoat&&m.clearcoat<=1)
+    assert.ok(m.clearcoatRoughness>0&&m.clearcoatRoughness<m.roughness&&m.roughness<source.roughness)
+  }
+  const original=wrap.onBeforeCompile
+  finishSill(wrap)
+  assert.equal(wrap.onBeforeCompile,original)
+  map.userData.racePanels=true
+  wrap.onBeforeCompile=shader=>{shader.shadow=true}
+  finishSill(wrap)
+  const shader={...T.ShaderLib.physical}
+  wrap.onBeforeCompile(shader)
+  assert.ok(shader.shadow)
+  assert.match(shader.fragmentShader,/material\.clearcoat\*=1\.-sill/)
+  const custom=mesh.clone()
+  unwrap(custom)
+  const a=mesh.geometry,b=custom.geometry
+  assert.equal(b.attributes.color.count,b.attributes.position.count)
+  for(let i=0;i<a.index.count;i+=103){
+    const old=a.attributes.color.getX(a.index.getX(i))
+    assert.ok(Math.abs(old-b.attributes.color.getX(b.index.getX(i)))<1e-6)
+  }
+  b.dispose()
+}
+
+// Check the actual open edges, not just UV deltas within each triangle. The
+// outer rail used to cross the sawtooth seam while all edge deltas still passed.
+function checkNose(g){
+  const {position:p,uv}=g.attributes,idx=g.index.array
+  const edges=new Set()
+  for(let i=0;i<idx.length;i+=3){
+    if(uv.getX(idx[i])*3072>=1880||uv.getY(idx[i])*2048<=1280)continue
+    for(let j=0;j<3;j++){
+      const a=idx[i+j],b=idx[i+(j+1)%3]
+      const edge=Math.min(a,b)*p.count+Math.max(a,b)
+      if(!edges.delete(edge))edges.add(edge)
+    }
+  }
+  const sides=new Set()
+  for(const edge of edges)for(const i of [Math.floor(edge/p.count),edge%p.count]){
+    const x=p.getX(i),z=p.getZ(i)
+    if(Math.abs(x)<.09||z<.96||z>2.55)continue // skip centre and service hatch
+    const offset=(1650-uv.getY(i)*2048)*Math.sign(x)
+    assert.ok(offset>228+12&&offset<360,'Nose stripe clipped at '+[x,z])
+    sides.add(Math.sign(x))
+  }
+  assert.equal(sides.size,2)
+}
+
 function checkWrap(mesh){
+  checkPaint(mesh)
   const art=mesh.clone()
-  art.geometry=mesh.geometry.clone()
+  separateWrapUV(art)
+  assert.equal(art.geometry.index,mesh.geometry.index)
+  for(const name of ['position','normal','color'])assert.equal(art.geometry.attributes[name],mesh.geometry.attributes[name])
+  assert.notEqual(art.geometry.attributes.uv.array,mesh.geometry.attributes.uv.array)
   alignRaceWrap(art,false)
   alignRaceWrap(mesh,true)
   const {position:p,uv}=mesh.geometry.attributes
@@ -30,6 +95,19 @@ function checkWrap(mesh){
   const seen=new Set()
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    if(Math.abs(x)>.667&&z>2.1&&z<2.30&&uv.getY(i)*2048>2000){
+      for(const t of [uv,artwork])assert.ok(t.getX(i)*3072>2560,'Dark front tab outside the endplate')
+      seen.add('tab'+Math.sign(x))
+    }
+    if(Math.abs(x)<.33&&z>.43&&z<.95&&y<.10){
+      for(const t of [uv,artwork])assert.ok(Math.abs(t.getY(i)*2048-1230)<=7,'Paint on the floor seam')
+      if(x!==0)seen.add('floor'+Math.sign(x))
+    }
+    if(z< -1.58&&z> -1.82&&Math.abs(x)>.15&&y>.29&&y<.51){
+      const u=uv.getX(i)*3072
+      assert.ok(Math.abs((x>0?u:3072-u)-(1200-1000*z)/2)<.01)
+      seen.add('tail'+Math.sign(x))
+    }
     if(Math.abs(x)<.22||Math.abs(x)>.55||y<.37||y>.51)continue
     const number=z> -1.03&&z<-.81,label=z>.75&&z<.88
     if(!number&&!label)continue
@@ -39,16 +117,17 @@ function checkWrap(mesh){
     assert.ok(Math.abs(artwork.getX(i)*3072-(number?2130:475))<175)
     seen.add((number?'number':'name')+Math.sign(x))
   }
-  assert.equal(seen.size,4)
+  assert.equal(seen.size,10)
   // A triangle must not interpolate across the base swatch into a printed island.
   for(const g of [mesh.geometry,art.geometry]){
+    checkNose(g)
     const {uv}=g.attributes,idx=g.index.array
     // The nose number is rotated on the atlas. Check both axes from the front.
     const quadrants=new Set()
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),z=p.getZ(i)-2.08
       if(p.getY(i)<.45||Math.abs(x)<.01||Math.abs(x)>.065||Math.abs(z)<.025||Math.abs(z)>.125)continue
-      assert.ok((uv.getX(i)*3072-562)*z>0&&(uv.getY(i)*2048-1650)*x<0)
+      assert.ok((uv.getX(i)*3072-1300)*z>0&&(uv.getY(i)*2048-1650)*x<0)
       quadrants.add(Math.sign(x)+2*Math.sign(z))
     }
     assert.equal(quadrants.size,4)
@@ -112,6 +191,26 @@ function checkAutumn(source){
   for(const level of [detail.mid,detail.far])assert.equal(level.attributes.uv,uv)
 }
 
+function checkWingFit(scene){
+  for(const [front,rear] of [[1.5,.8],[1.8,1],[2,1.2]]){
+    const car=scene.clone()
+    bindDetail(car)
+    rig(car,{suspension:{ride_height:.04},
+      front_wing:{width:front,chord:.36,angle:14},rear_wing:{width:rear,chord:.46,angle:16}})
+    for(const wing of [0,1]){
+      place(car,{p:new T.Vector3(),forward:new T.Vector3(0,0,1),left:new T.Vector3(1,0,0),curve:0},
+        {speed:30,side:0,travel:0,ax:0,ay:0,wing})
+      car.updateMatrixWorld(true)
+      for(const [j,part] of car.parts.wings.entries()){
+        const box=new T.Box3().setFromObject(part,true)
+        const tip=Math.max(Math.abs(box.min.x),Math.abs(box.max.x))
+        assert.ok(j<2?tip>.48&&tip<.507:tip>.615&&tip<.645,'Wing outside fixed mounts')
+        assert.ok(Math.abs(part.rotation.x-(T.MathUtils.degToRad(j<2?-8:-4)-wing*(j<2?.27:.14)))<1e-7)
+      }
+    }
+  }
+}
+
 function checkLamps(car){
   const mesh=car.getObjectByName('BODY_6')
   assert.ok(mesh.visible)
@@ -143,6 +242,7 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
     checkAutumn(scene)
     checkWrap(scene.getObjectByName('BODY_1'))
   }
+  checkWingFit(scene)
   const cars=Array.from({length:22},(_,i)=>{
     const car=scene.clone()
     bindDetail(car)
@@ -159,7 +259,8 @@ for(const file of ['chassis-low.glb','08/s01.glb','09/s01.glb']){
   assert.equal(full,counts[0])
   assert.ok(full>500000&&counts[1]<full*.42&&counts[2]<full*.1)
   const shell=cars.map(c=>c.getObjectByName('BODY_1').geometry)
-  for(const g of shell.slice(1,3)){
+  for(const g of [shell[1],shell[2],shell[10]]){
+    if(file==='chassis-low.glb')checkNose(g)
     assert.equal(g.attributes.normal,shell[0].attributes.normal)
     assert.equal(g.attributes.uv,shell[0].attributes.uv)
     assert.notEqual(g.index,shell[0].index)

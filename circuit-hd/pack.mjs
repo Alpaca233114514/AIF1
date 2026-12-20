@@ -36,6 +36,7 @@ const modules={
   'meshopt':'examples/jsm/libs/meshopt_decoder.module.js',
   'meshoptimizer':'./node_modules/meshoptimizer/meshopt_simplifier.module.js',
   './paint.js':'./paint.js',
+  './legacy.js':'./legacy.js',
   './car-detail.js':'./tracks/car-detail.js',
   'loader':'examples/jsm/loaders/GLTFLoader.js',
   'orbit':'examples/jsm/controls/OrbitControls.js',

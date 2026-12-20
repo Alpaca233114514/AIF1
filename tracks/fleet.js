@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {MeshoptDecoder} from 'meshopt'
-import {alignRaceWrap} from './paint.js'
+import {alignRaceWrap,separateWrapUV,racePaint,raceWrapMap,finishSill} from './paint.js'
+import {legacy} from './legacy.js'
 import {bindDetail} from './car-detail.js'
 import {carIndex} from 'motion'
 
@@ -36,25 +37,27 @@ export async function loadFleet(loader,unpack,atlas,owner,special,artwork=[],uhd
   const shell=chassis.getObjectByName('BODY_1')
   const art=artwork.length?shell.clone():null
   if(art){
-    art.geometry=shell.geometry.clone()
+    separateWrapUV(art)
     alignRaceWrap(art,false)
   }
   alignRaceWrap(shell,true)
   const fleet=await Promise.all([...skin,...Object.keys(special)].map(async (name,index)=>{
     const bytes=await unpack(name)
-    const car=index<3?chassis.clone():(await loader.parseAsync(bytes,'')).scene
-    if(index<3){
-      if(artwork.includes(name))car.getObjectByName('BODY_1').geometry=art.geometry
-      const map=new T.Texture(await createImageBitmap(new Blob([bytes])))
-      map.flipY=false
-      map.colorSpace=T.SRGBColorSpace
-      map.needsUpdate=true
-      const paint=new T.MeshStandardMaterial({name:'AIF1_Wrap',map,metalness:.18,roughness:.32,side:T.DoubleSide})
-      car.traverse(o=>{if(o.material?.name==='AIF1_Wrap')o.material=paint})
+    const stock=index<3
+    const car=stock?chassis.clone():(await loader.parseAsync(bytes,'')).scene
+    if(stock){
+      const illustrated=artwork.includes(name)
+      if(illustrated)car.getObjectByName('BODY_1').geometry=art.geometry
+      const bitmap=await createImageBitmap(new Blob([bytes]))
+      try{
+        const paint=racePaint(shell.material,raceWrapMap(legacy[name.slice(3)],bitmap,illustrated))
+        car.traverse(o=>{if(o.material?.name==='AIF1_Wrap')o.material=paint})
+      }finally{bitmap.close()}
     }
     seatDriver?.(car)
     car.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;atlas.receive(o.material)}if(o.material?.map)o.material.map.anisotropy=4})
-    if(uhd){uhd.car(car);film?.paint(car,atlas);return car}
+    if(stock)finishSill(car.getObjectByName('BODY_1').material)
+    if(uhd){uhd.car(car,stock);film?.paint(car,atlas,stock);return car}
     const contact=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.38,depthWrite:false}))
     contact.name='GroundShadow'
     contact.scale.set(1.04,2.63,1);contact.rotation.x=-Math.PI/2;contact.position.y=.012

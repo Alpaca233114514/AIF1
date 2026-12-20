@@ -1,5 +1,42 @@
 import * as T from 'three'
 
+// Keep the chassis' specular response and baked vertex shading. Neutralise
+// the silver tint under the artwork and leave a softer base under the clear coat.
+export function racePaint(source,map,color=0xffffff){
+  const paint=source.clone()
+  paint.color.set(map?0xffffff:color)
+  paint.map=map
+  paint.roughness=.105
+  paint.metalness=.15
+  paint.clearcoat=.97
+  paint.clearcoatRoughness=.08
+  return paint
+}
+
+// Blend the exposed lower return into the adjoining carbon material before
+// the mesh split. Use the side atlas gutter as the mask, without a second map.
+export function finishSill(paint){
+  if(!paint.isMeshPhysicalMaterial||!paint.map?.userData.racePanels)return
+  const patch=paint.onBeforeCompile,key=paint.customProgramCacheKey()
+  paint.customProgramCacheKey=()=>key+'-sill'
+  paint.onBeforeCompile=(shader,renderer)=>{
+    patch(shader,renderer)
+    // Carbon floor uses constant vertex shading (178/255) at the shared edge.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`
+      float sill=1.-smoothstep(7.,29.,abs(vMapUv.y*2048.-1230.));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.030,.042)*(178./255.),sill);
+      roughnessFactor=mix(roughnessFactor,.404,sill);
+      metalnessFactor=mix(metalnessFactor,.055,sill);
+      #include <lights_physical_fragment>
+      #ifdef USE_CLEARCOAT
+        material.clearcoat*=1.-sill;
+      #endif
+      material.specularColor=mix(material.specularColor,mix(vec3(.04),diffuseColor.rgb,.055),sill);
+      material.specularF90=mix(material.specularF90,1.,sill);
+    `)
+  }
+}
+
 export function paintAtlas(t, image, scale=1) {
   const canvas = document.createElement('canvas')
   canvas.width=3072*scale
@@ -37,7 +74,12 @@ export function paintAtlas(t, image, scale=1) {
   if(t.numbered)paintNumbers(t,ctx,stripe,text)
   else paintArtwork(t,image,ctx,fill,stripe,text)
   paintWings(t,ctx,fill,stripe,text)
+  return wrapTexture(canvas)
+}
+
+function wrapTexture(canvas){
   const map=new T.CanvasTexture(canvas)
+  map.userData.racePanels=true
   map.colorSpace=T.SRGBColorSpace
   map.flipY=false
   map.anisotropy=8
@@ -69,6 +111,8 @@ function paintArtwork(t,image,ctx,fill,stripe,text){
   stripe(t.line,0,310,1400,690,0,321)
   stripe(t.line,0,970,1600,845,1560,875,0,1120)
   stripe(t.flash,0,1130,1500,890,1420,912,0,1180)
+  // Keep the ends of these stripes out of transparent regions of the side art.
+  fill(t.base,1420,260,1420,1000)
   if(image && t.blend) {
     // Feather into body paint, keeping the faces clear. 人物中心保留原图，边缘融入车漆。
     ctx.drawImage(image,1420,376,1420,710)
@@ -98,21 +142,71 @@ function paintArtwork(t,image,ctx,fill,stripe,text){
   text(t.label,475,679,Math.min(490,t.label.length*94),99,'#fff')
 }
 
+// Use one projection for both halves and the hatch, in garage and replay.
+// Fit the stripe inside the narrowest rows of the stepped shoulder seam.
+const nose={u:1300,v:1650,half:228}
+function noseUV(x,z){
+  const {smoothstep,clamp}=T.MathUtils
+  const edge=.106+.048*(1-smoothstep(z,.83,1.52))
+    +.009*smoothstep(z,1.65,2.06)-.018*smoothstep(z,2.15,2.66)
+  return [nose.u+820*(z-2.08),nose.v-clamp(x*nose.half/edge,-344,344)]
+}
+
+// The race shell has a separate, tapered top panel. Draw the rounded ends in
+// the atlas so a simplified triangle never has to approximate their curvature.
+function racePanels(t,ctx,artwork=false){
+  ctx.save()
+  // The artwork atlas uses a short name panel. End it in the base colour
+  // instead of bending the stripes through the intake to hide them.
+  if(artwork)for(const [x,w,from,to] of [[0,220,36,220],[736,684,940,736]]){
+    const fade=ctx.createLinearGradient(from,0,to,0)
+    fade.addColorStop(0,t.base)
+    fade.addColorStop(1,t.base+'00')
+    ctx.fillStyle=fade
+    ctx.fillRect(x,260,w,990)
+  }
+  ctx.fillStyle=t.base
+  ctx.fillRect(0,1280,1880,760)
+  function band(color,inset){
+    const half=nose.half-inset
+    ctx.fillStyle=color
+    ctx.beginPath()
+    ctx.roundRect(266+inset,nose.v-half,1524-2*inset,2*half,{x:100-inset,y:174-inset})
+    ctx.fill()
+  }
+  band(t.dark,0)
+  band(t.line,36)
+  band(t.dark,51)
+  band(t.flash,62)
+  band(t.base,72)
+  // Centre the visible ink, including italic overhang, within the inner band.
+  ctx.translate(nose.u,nose.v)
+  ctx.rotate(-Math.PI/2)
+  ctx.font='900 italic 200px Arial, sans-serif'
+  const {actualBoundingBoxLeft:l,actualBoundingBoxRight:r,
+    actualBoundingBoxAscent:a,actualBoundingBoxDescent:d}=ctx.measureText(t.no)
+  ctx.scale(266/(l+r),106/(a+d))
+  ctx.fillStyle=t.ink
+  ctx.fillText(t.no,(l-r)/2,(a-d)/2)
+  ctx.restore()
+}
+
+// Keep original side illustrations and wings on existing garage exports.
+export function raceWrapMap(t,bitmap,artwork=false){
+  const canvas=document.createElement('canvas')
+  canvas.width=bitmap.width
+  canvas.height=bitmap.height
+  const ctx=canvas.getContext('2d')
+  ctx.drawImage(bitmap,0,0)
+  ctx.scale(canvas.width/3072,canvas.height/2048)
+  racePanels(t,ctx,artwork)
+  return wrapTexture(canvas)
+}
+
 function paintWings(t,ctx,fill,stripe,text){
   // Nose and endplate islands. 鼻锥和翼端板独立展开。
   fill(t.dark,0,1260,3072,788)
-  fill(t.base,0,1280,1880,760)
-  for(const sign of [-1,1]) {
-    const mid=1650
-    stripe(t.dark,0,mid+sign*99,1860,mid+sign*40,1860,mid+sign*210,0,mid+sign*310)
-    stripe(t.flash,0,mid+sign*83,1860,mid+sign*25,1860,mid+sign*35,0,mid+sign*95)
-    stripe(t.line,0,mid+sign*118,1860,mid+sign*47,1860,mid+sign*54,0,mid+sign*148)
-  }
-  ctx.save()
-  ctx.translate(562,1650)
-  ctx.rotate(-Math.PI/2)
-  text(t.no,0,0,153,168,t.ink)
-  ctx.restore()
+  racePanels(t,ctx,!t.numbered)
   stripe(t.line,1920,1870,2500,1600,2500,1635,1920,1990)
   stripe(t.flash,1920,1840,2500,1590,1920,1853)
   text(t.no,2210,1447,270,142,'#fff')
@@ -123,6 +217,16 @@ function paintWings(t,ctx,fill,stripe,text){
   stripe(t.line,0,11,1790,100,0,40)
   stripe(t.flash,0,230,1790,148,0,248)
   fill(t.dark,0,80,1830,92)
+}
+
+// A mixed grid needs two projections but only one copy of the shell buffers.
+export function separateWrapUV(mesh){
+  const src=mesh.geometry,g=new T.BufferGeometry()
+  g.setIndex(src.index)
+  for(const [key,a] of Object.entries(src.attributes))g.setAttribute(key,key==='uv'?a.clone():a)
+  g.boundingBox=src.boundingBox?.clone()??null
+  g.boundingSphere=src.boundingSphere?.clone()??null
+  mesh.geometry=g
 }
 
 function islands({index,attributes:{position:p}}){
@@ -157,8 +261,11 @@ export function alignRaceWrap(mesh,numbered){
     if(v>260&&v<1260)zones.set(k,!numbered&&u>1419?'art':'side')
     else if(v>1280&&u<1880)zones.set(k,'nose')
     else if(v>1280&&v<1900&&u>2540)zones.set(k,'front')
+    else if(z>2&&v>2000&&Math.abs(u-2508)<1)zones.set(k,'tab')
     else if(z<-.40&&z>-1.60&&Math.abs(x)<.20&&y>.755)zones.set(k,'spine')
     else if(Math.abs(x)<.70&&z>.32&&z<.95&&y<.54)zones.set(k,'side')
+    // Carry the numbered livery through the two blank return panels at the tail.
+    else if(numbered&&z< -1.56&&z> -1.85&&Math.abs(x)>.15&&y<.53)zones.set(k,'side')
   }
   for(let i=0;i<p.count;i++){
     const k=find(i),zone=zones.get(k)
@@ -173,27 +280,29 @@ export function alignRaceWrap(mesh,numbered){
       const drop=smoothstep(roof-y,.005,.084)
       const offset=lerp(Math.min(118,a*560+118*drop),118,smoothstep(z,-.48,-.37))
       uv.setXY(i,clamp((-z-.18)*1070,290,1780)/3072,(125+sign*offset)/2048)
+    }else if(zone==='tab'){
+      // The fixed flap tips overlap the endplates. Return to the base swatch
+      // before the outboard face, keeping the inner span in the accent colour.
+      uv.setX(i,lerp(2508,2600,smoothstep(a,.646,.666))/3072)
     }else if(zone==='front'){
       const band=clamp(1510+(.184-y)*1500,1305,2010)
       uv.setXY(i,clamp(2800+sign*(2.226-z)*910,2550,3050)/3072,
         lerp(1285,band,smoothstep(a,.792,.86))/2048)
     }else if(zone==='nose'){
-      const width=.136+.043*(1-smoothstep(z,1,1.5))-.023*smoothstep(z,2.2,2.7)
-      // Read the number from in front of the car. The stripe rounds off
-      // before the cockpit without sampling the opposite edge of the atlas.
-      const dz=z-2.08,column=562+195*dz+488*(smoothstep(dz,-.5,.5)-.5)
-      const cap=330*(1-smoothstep(z,.78,1.08)+smoothstep(z,2.53,2.74))
-      const offset=Math.min(338,Math.hypot(805*a+245*(a/width)**6,cap))
-      uv.setXY(i,column/3072,(1650-sign*offset)/2048)
+      const [u,v]=noseUV(x,z)
+      uv.setXY(i,u/3072,v/2048)
     }else{
       // Keep lettering clear of the intake. The blank row above the artwork
       // lets the belt line finish inside the shoulder instead of at a mesh edge.
-      const half=clamp(1200-1000*z+95*smoothstep(z,.32,.58),10,3062)/2
-      const column=numbered?(sign>0?half:3072-half):clamp(475+sign*(.844-z)*1050,10,1405)
+      const label=(.845-z)*1140
+      const half=clamp(lerp(1200-1000*z,490+label,smoothstep(z,.27,.64)),10,3062)/2
+      const column=numbered?(sign>0?half:3072-half):clamp(475+sign*label,10,1405)
       const top=smoothstep(y,.53,.66-.085*smoothstep(z,1.08,1.73))
-      const span=(numbered?1:smoothstep(z,.35,.56))*(1-smoothstep(z,1.14,1.73))
+      const span=1-smoothstep(z,1.14,1.73)
       const row=lerp(276,lerp(1200,1170-y*1000,smoothstep(y,.16,.26)),(1-top)*span)
-      uv.setXY(i,column/3072,row/2048)
+      // The empty strip below the illustration doubles as the floor blend mask.
+      const sill=smoothstep(z,.20,.31)*clamp((.151-y)*480,0,37)
+      uv.setXY(i,column/3072,(row+sill)/2048)
     }
   }
   uv.needsUpdate=true
@@ -253,8 +362,7 @@ export function unwrap(mesh,layout) {
           u=Math.max(10,Math.min(1800,(-v.z-.18)*1070))
           w=Math.max(6,Math.min(245,125+v.x*470))
         }else if(zone==='nose'){
-          u=(2.79-v.z)*810
-          w=1650+v.x*820
+          [u,w]=noseUV(v.x,v.z)
         }else if(zone==='rear'){
           u=Math.max(1930,Math.min(2480,2210+side*(-v.z-2.357)*850))
           w=Math.max(1280,Math.min(2020,1447+(.765-v.y)*900))
@@ -269,7 +377,9 @@ export function unwrap(mesh,layout) {
     }
   }
   const next=new T.BufferGeometry()
-  for(const name of ['position','normal']){
+  const attributes=['position','normal']
+  if(g.attributes.color)attributes.push('color')
+  for(const name of attributes){
     const a=g.attributes[name], dst=new T.Float32BufferAttribute(new Float32Array(original.length*3),3)
     // Decode interleaved, normalized normals. 解码交错存储的归一化法线。
     original.forEach(({id},i)=>dst.setXYZ(i,a.getX(id),a.getY(id),a.getZ(id)))
