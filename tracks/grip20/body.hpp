@@ -97,7 +97,7 @@ struct Input {
     double pedal, request, draft, relief, damage, straight, attack, boost, vsc;
     double derate, energy, allowance, recharge, gear, shift, hold, from_rpm;
     double grip[4], entry, depth, inner, pit_side, pit_speed;
-    double refined, kind, optimum, skin[4], core[4], life[4];
+    double refined, rolling_cleanup, kind, optimum, skin[4], core[4], life[4];
     double dirty_l, dirty_r, dirty_rear;
     double lap, front_loss, rear_loss;
     double until;

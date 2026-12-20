@@ -37,8 +37,14 @@ inline void tread(Wheel& w,const Input& a,const Patch& p,int j,double speed,
         deposit(w,stopped*min(.06,work/150000.));
     }
     double tearing=cold*shear*min(1.,bearing);
-    double cleanup=(1.-cold)*(1.-shear)*min(1.,bearing);
-    w.grain=clamp(w.grain+distance*(.0018*tearing-.00055*cleanup),0.,1.);
+    if (a.rolling_cleanup && a.kind<=3.) {
+        // 冷胎滚动仍可磨掉已有胶粒。 Cold rolling still removes existing grains.
+        double cleanup=(1.-.65*cold)*(1.-shear)*min(1.,bearing)*w.grain;
+        w.grain=clamp(w.grain+distance*(.00022*tearing-.00055*cleanup),0.,1.);
+    } else {
+        double cleanup=(1.-cold)*(1.-shear)*min(1.,bearing);
+        w.grain=clamp(w.grain+distance*(.0018*tearing-.00055*cleanup),0.,1.);
+    }
     w.blister=min(1.,w.blister+distance*.00036*hot*bearing*(.25+.75*shear));
     double grooves=p.dynamic && a.kind>=5. ? (a.kind==6. ? .9 : .36)*(1.-p.water) : 0.;
     out.exchange[j]+=H*grooves*bearing*min(1.,speed/34.)*1.6;

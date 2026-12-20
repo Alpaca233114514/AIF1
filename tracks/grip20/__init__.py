@@ -72,6 +72,7 @@ class Grid:
         self.rows = None  # GrandPrix finalizes kerbs after Game.__init__.
         for i, car in enumerate(g.cars):
             self.inputs[i].refined = self.refined
+            self.inputs[i].rolling_cleanup = g.rolling_cleanup
             self.inputs[i].lap = g.length if g.multi else 0.
             self.inputs[i].until = 2.
             if self.refined:

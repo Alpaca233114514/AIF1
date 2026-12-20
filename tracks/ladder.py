@@ -16,7 +16,7 @@ import uuid
 from arena import core
 from constructor import FIELDS, Machine
 from game import (Game, IDS, CIRCUITS, ROOT, GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_3,
-                  VEHICLE_4, PREVIOUS_VEHICLE, COUPLED_MODELS, carry_over, physics_for)
+                  VEHICLE_4, VEHICLE_5, PREVIOUS_VEHICLE, COUPLED_MODELS, carry_over, physics_for)
 from race_control import CONSTRUCTOR
 from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_class
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
@@ -204,6 +204,7 @@ class Ladder:
         self.legacy_vehicle = False
         self.legacy_progress = False
         self.legacy_feedback = False
+        self.legacy_grain = False
         self.weekend_version = FORMAT+"-"+DIRECT if shared else FORMAT
         if physics==RIGID:
             # One registration pool and locked cup namespace. New short
@@ -297,7 +298,9 @@ class Ladder:
             return None  # Events predate per-event vehicle markers.
         if self.legacy_progress:
             return VEHICLE_3
-        return VEHICLE_4 if self.legacy_feedback else VEHICLE_MODEL
+        if self.legacy_feedback:
+            return VEHICLE_4
+        return VEHICLE_5 if self.legacy_grain else VEHICLE_MODEL
 
     def race_rules(self,series="",six=False):
         if six:
@@ -363,7 +366,7 @@ class Ladder:
             if self.physics==RIGID:
                 if self.fixed_weather:
                     raise ValueError("fixed Grip-20 weather ladder is read-only")
-                if self.legacy_vehicle or self.legacy_progress or self.legacy_feedback:
+                if self.legacy_vehicle or self.legacy_progress or self.legacy_feedback or self.legacy_grain:
                     raise ValueError("previous Grip-20 vehicle ladder is read-only")
                 from grip20 import season
                 weather_ticket = self.weather_ticket(prior)
@@ -809,6 +812,7 @@ def main():
             sub.add_argument("--fixed-weather",action="store_true",help="读取 Grip-20 的旧固定天气天梯")
             sub.add_argument("--legacy-vehicle",action="store_true",help=argparse.SUPPRESS)
             sub.add_argument("--legacy-progress",action="store_true",help=argparse.SUPPRESS)
+            sub.add_argument("--legacy-grain",action="store_true",help=argparse.SUPPRESS)
             sub.add_argument("--legacy-feedback",action="store_true",help=argparse.SUPPRESS)
             versions.add_argument("--legacy-dry",action="store_true",help="只读天气上线前的直接驾驶天梯")
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
@@ -852,6 +856,10 @@ def main():
         league.legacy_vehicle = getattr(a,"legacy_vehicle",False)
         league.legacy_progress = getattr(a,"legacy_progress",False)
         league.legacy_feedback = getattr(a,"legacy_feedback",False)
+        league.legacy_grain = getattr(a,"legacy_grain",False)
+        if league.legacy_grain and (a.physics!=RIGID or league.legacy_feedback or league.legacy_progress
+                                    or league.legacy_vehicle or league.fixed_weather or getattr(a,"name","")):
+            p.error("--legacy-grain requires a separate Grip-20 ladder query")
         if league.legacy_feedback and (a.physics!=RIGID or league.legacy_progress or league.legacy_vehicle
                                        or league.fixed_weather or getattr(a,"name","")):
             p.error("--legacy-feedback requires a separate Grip-20 ladder query")

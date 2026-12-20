@@ -4,7 +4,35 @@
 #include <cassert>
 #include <limits>
 
+void test_graining() {
+    using namespace grip20;
+    Input a{};
+    a.kind=3.;
+    a.optimum=101.;
+    a.skin[0]=65.;
+    auto run=[&](int metres,double work,double initial=0.) {
+        Wheel w{};
+        Output out{};
+        w.grain=initial;
+        for (int i=0;i<metres;++i) tread(w,a,Patch{},0,40.,3200.,0.,work,out);
+        return w.grain;
+    };
+    assert(run(600,700.)==1.);
+    a.rolling_cleanup=1.;
+    assert(run(600,700.)<.15 && run(5000,700.)==1.);
+    double cold=run(3000,0.,1.);
+    assert(cold>.5 && cold<.6);
+    double steady=run(20000,70.);
+    assert(steady>.1 && steady<.15);
+    a.skin[0]=101.;
+    assert(run(3000,0.,1.)<cold && run(3000,700.)==0.);
+    a.skin[0]=65.;
+    a.kind=6.;
+    assert(run(600,700.)==1.);
+}
+
 int main() {
+    test_graining();
     using namespace grip20;
     using namespace grip20::linkage;
     const double nan=std::numeric_limits<double>::quiet_NaN();

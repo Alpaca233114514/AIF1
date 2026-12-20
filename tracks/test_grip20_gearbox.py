@@ -9,7 +9,7 @@ from unittest import TestCase, SkipTest, mock
 from arena import recording
 from arena.core import find_compiler
 from direct import DirectRace
-from game import IDS, RIGID, VEHICLE_MODEL, VEHICLE_3, VEHICLE_4, PREVIOUS_VEHICLE
+from game import IDS, RIGID, VEHICLE_MODEL, VEHICLE_3, VEHICLE_4, VEHICLE_5, PREVIOUS_VEHICLE
 from grip20 import native
 from ladder import Ladder, check_vehicle
 from test_grip20 import drive, straight
@@ -58,14 +58,15 @@ class TransmissionTests(TestCase):
         self.assertEqual(archived.cars[0]["gear"],6)
 
     def test_replay_selects_its_own_vehicle(self):
-        for model in (None,PREVIOUS_VEHICLE,VEHICLE_3,VEHICLE_4,VEHICLE_MODEL):
+        for model in (None,PREVIOUS_VEHICLE,VEHICLE_3,VEHICLE_4,VEHICLE_5,VEHICLE_MODEL):
             with self.subTest(model=model):
                 g = DirectRace(1,0,mode="short",physics=RIGID,vehicle_model=model)
                 self.assertEqual(g.header().get("vehicle_model"),model)
                 self.assertEqual(g.observe(0).get("vehicle_model"),model)
-                self.assertEqual(bool(g.engine.grid.rules.coupled),model in (VEHICLE_3,VEHICLE_4,VEHICLE_MODEL))
-                self.assertEqual(bool(g.engine.grid.rules.geometric_progress),model in (VEHICLE_4,VEHICLE_MODEL))
-                self.assertEqual(g.endpoint_forces,model==VEHICLE_MODEL)
+                self.assertEqual(bool(g.engine.grid.rules.coupled),model in (VEHICLE_3,VEHICLE_4,VEHICLE_5,VEHICLE_MODEL))
+                self.assertEqual(bool(g.engine.grid.rules.geometric_progress),model in (VEHICLE_4,VEHICLE_5,VEHICLE_MODEL))
+                self.assertEqual(g.endpoint_forces,model in (VEHICLE_5,VEHICLE_MODEL))
+                self.assertEqual(bool(g.engine.grid.inputs[0].rolling_cleanup),model==VEHICLE_MODEL)
                 log = recording.Recorder(g,["fixture"],actions_only=True)
                 g.sample_stride = log.stride
                 while not g.done and g.turn<250:
@@ -105,8 +106,13 @@ class TransmissionTests(TestCase):
             with self.assertRaisesRegex(ValueError,"read-only"):
                 league.weekend(plan,{},"",0)
             league.legacy_feedback = False
+            league.legacy_grain = True
+            self.assertEqual(league.race_rules(),previous+"-"+VEHICLE_5)
+            with self.assertRaisesRegex(ValueError,"read-only"):
+                league.weekend(plan,{},"",0)
+            league.legacy_grain = False
             with mock.patch("ladder.weekend.qualify",side_effect=RuntimeError("before start")) as q:
-                for model in (None,VEHICLE_3,VEHICLE_4,VEHICLE_MODEL):
+                for model in (None,VEHICLE_3,VEHICLE_4,VEHICLE_5,VEHICLE_MODEL):
                     if model:
                         plan["vehicle_model"] = model
                     with self.assertRaisesRegex(RuntimeError,"before start"):
