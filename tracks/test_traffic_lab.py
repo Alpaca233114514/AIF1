@@ -1,5 +1,7 @@
 import unittest
 
+from unittest.mock import patch
+
 from direct_lab import create
 from game import IDS
 from short_lab import entrants, PLANS
@@ -15,6 +17,36 @@ class TrafficTests(unittest.TestCase):
         obs["car"].update(s=100.,left=left,v=60.,lateral_v=0.)
         obs["cars"][0].update(s=100.+gap,left=0.,v=60.-closing)
         return obs,PackPilot(obs,"normal","base",106)
+
+    def test_grip20_slip_control(self):
+        obs,bot = self.straight()
+        obs["physics"] = "grip-20"
+        car = obs["car"]
+        car.update(slip_ratio=[0.]*4,ay=0.,yaw=0.)
+        with patch.object(ExitPilot,"drive",return_value=(-1.,0.,0,2,1)):
+            dry = bot.drive(obs)
+            car["slip_ratio"][0] = -.5
+            released = bot.drive(obs)
+            self.assertLess(dry[0],released[0])
+            self.assertLess(released[0],0.)
+            self.assertEqual(released[1:],dry[1:])
+        with patch.object(ExitPilot,"drive",return_value=(1.,0.,1,2,1)):
+            car["slip_ratio"][2] = .4
+            pedal,_,boost,pit,_ = bot.drive(obs)
+            self.assertLess(pedal,.4)
+            self.assertEqual((boost,pit),(0,2))
+            bot.grip20_control = False
+            self.assertEqual(bot.drive(obs),(1.,0.,1,2,1))
+
+    def test_grip20_detects_closing_before_follow_window(self):
+        obs,bot = self.straight(60.,30.)
+        obs["physics"] = "grip-20"
+        self.assertLess(bot.traffic(obs,.01,90.,0.)[0],60.)
+        self.assertTrue(bot.emergency)
+        obs["cars"][0]["left"] = 4.
+        bot.emergency = False
+        self.assertEqual(bot.traffic(obs,.01,90.,0.)[0],90.)
+        self.assertFalse(bot.emergency)
 
     def test_tow_and_early_pullout(self):
         obs,bot = self.straight()
