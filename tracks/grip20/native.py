@@ -54,7 +54,7 @@ class Input(C.Structure):
     _fields_ = scalars("active s left speed side yaw rate steer heave pitch roll "
                       "pedal request draft relief damage straight attack boost vsc "
                       "derate energy allowance recharge gear shift hold from_rpm") + [
-        ("grip", Four)] + scalars("entry depth inner pit_side pit_speed refined kind optimum") + [
+        ("grip", Four)] + scalars("entry depth inner pit_side pit_speed refined rolling_cleanup front_conduction kind optimum") + [
         ("skin", Four), ("core", Four), ("life", Four)] + scalars("dirty_l dirty_r dirty_rear lap front_loss rear_loss until")
 
 

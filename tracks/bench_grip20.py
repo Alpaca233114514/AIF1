@@ -9,7 +9,7 @@ import time
 
 from arena import core, recording
 from direct import DirectQ, DirectRace
-from game import GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_4
+from game import GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_6
 from workshop import PRESETS
 
 TICKS = 140
@@ -25,7 +25,7 @@ for i, _ in enumerate(sys.stdin.buffer):
 
 
 def fixture(size, mode, version, *, wet=False, previous=False):
-    options = dict(physics=version, track="shanghai", vehicle_model=VEHICLE_4 if previous else VEHICLE_MODEL)
+    options = dict(physics=version, track="shanghai", vehicle_model=VEHICLE_6 if previous else VEHICLE_MODEL)
     if mode=="Q":
         g = DirectQ(size,0,[PRESETS[0]]*size,stage="Q",**options)
     elif wet:
@@ -60,7 +60,7 @@ def inputs(mode):
 def compare(size, mode, repeats, *, previous=False, capture="auto"):
     weather = mode=="weather"
     if previous:
-        versions = [VEHICLE_4,VEHICLE_MODEL]
+        versions = [VEHICLE_6,VEHICLE_MODEL]
         if weather:
             mode = "short"
         base = [fixture(size,mode,RIGID,wet=weather,previous=old) for old in (True,False)]

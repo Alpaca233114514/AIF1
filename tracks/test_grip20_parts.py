@@ -126,6 +126,17 @@ class VehicleParts(TestCase):
             force.append(a.engine.grid.outputs[0].mean_load[0])
         self.assertGreater(force[1],force[0]+1.)
 
+    def test_shanghai_hard_stint(self):
+        from grain_probe import stint
+        row = stint(("shanghai", "free", 3, 19, VEHICLE_MODEL, 78))
+        self.assertEqual(row["laps"],19)
+        self.assertEqual(row["compound"],2)
+        self.assertEqual(row["first"],[None]*4)
+        for j in (0,1):
+            self.assertTrue(78 < row["skin"][j] < 100)
+            self.assertTrue(.01 < row["peak"][j] < .5)
+            self.assertGreater(row["drop"][j],.01)
+
     def test_tread_damage_and_remount(self):
         g = straight(60.)
         t = g.rubber[0]

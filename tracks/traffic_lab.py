@@ -56,6 +56,35 @@ class ExitPilot(WeekendPilot):
 
 
 class PackPilot(ExitPilot):
+    grip20_control = True
+
+    def drive(self,obs):
+        self.emergency = False
+        pedal,steer,boost,pit,q = super().drive(obs)
+        c = obs["car"]
+        if not self.grip20_control or obs.get("physics")!="grip-20" or c.get("lane")!="TRACK":
+            return pedal,steer,boost,pit,q
+        v = c["v"]
+        ratio = c["slip_ratio"]
+        # 制动与转向共享抓地。 Reserve tyre force for cornering and release locked wheels.
+        if pedal<0:
+            limit = min(.52,.285+.000043*v*v)
+            limit *= max(.55,1.-abs(c["ay"])*.019)
+            if self.emergency:
+                limit = max(limit,min(.65,.36+.00006*v*v))
+            if min(ratio)<-.16:
+                limit *= .45
+            pedal = max(pedal,-limit)
+        else:
+            # 后轮空转时先收油。 Unload spinning rears before asking for boost.
+            spin = max(ratio[2:])
+            limit = min(1.,.69+.006*v)-min(.33,abs(c["ay"])*.017)
+            if spin>.14 or abs(c["yaw"])>.22:
+                limit *= .35
+            pedal = min(pedal,limit)
+            boost = int(boost and pedal>.78 and spin<.09)
+        return pedal,steer,boost,pit,q
+
     adaptive_traffic = True
     waiting_for = None
 
@@ -94,6 +123,14 @@ class PackPilot(ExitPilot):
             if j==obs["seat"] or o["lane"]!="TRACK" or o["flag"] in ("BLACK","RETIRED","CHEQUERED"):
                 continue
             d = (o["s"]-s+.5*self.length)%self.length-.5*self.length
+            if self.grip20_control and obs.get("physics")=="grip-20" and 0<d<90 and abs(x-o["left"])<2.8:
+                # 用相对制动距离预判追尾。 Compare stopping distances before the corner.
+                closing = max(0.,v-o["v"])
+                margin = d-6.-.22*v
+                if closing*(v+o["v"])>max(0.,margin)*32.:
+                    self.emergency = True
+                if d<12.+.4*v+1.8*closing:
+                    speed = min(speed,o["v"]+.62*margin)
             if not -9<d<46:
                 continue
             dx = x-o["left"]

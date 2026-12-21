@@ -9,7 +9,7 @@ from unittest import SkipTest, TestCase, mock
 
 from arena import recording
 from direct import DirectQ, DirectRace, DirectSprint
-from game import DT, Game, IDS, GRIP19, PHYSICS, RIGID, VEHICLE_4, VEHICLE_MODEL
+from game import DT, Game, IDS, GRIP19, PHYSICS, RIGID, VEHICLE_4, VEHICLE_5, VEHICLE_MODEL
 from grip20 import native
 from ladder import Ladder
 from pit_control import DRIVE, STOP
@@ -153,7 +153,7 @@ class VehicleTests(TestCase):
                 self.assertAlmostEqual(c["fy_rear"],axle[1],places=8)
 
     def test_feedback_revision_preserves_motion_and_tick_averages(self):
-        old,new = straight(55.,model=VEHICLE_4),straight(55.)
+        old,new = straight(55.,model=VEHICLE_4),straight(55.,model=VEHICLE_5)
         for angle in (.032,.032,-.032,-.032):
             before,after = (drive(g,.7,angle) for g in (old,new))
             self.assertEqual(bytes(old.engine.grid.bodies),bytes(new.engine.grid.bodies))
