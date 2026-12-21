@@ -1,11 +1,12 @@
-import {clock,initViewerHUD,mountStrategy,section,drawTrackMap,compoundColor,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
-import {cameras,chaseView,following,pose,freeOffset,markDriver} from 'camera'
+import {clock,initViewerHUD,mountStrategy,mountTyres,section,drawTrackMap,compoundColor,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
+import {cameras,chaseView,tyreView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
 import {rig,motion,place,pitGhost,prepareGhostCars,releaseCar,powerStatus,highlights,releaseCircuit,showTelemetry,showGuide,sportingFlags,defaultDriver} from 'motion'
 import * as T from 'three'
 import {loadFleet} from './fleet.js'
 import {updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
+import {bindTyres} from './tyre-wear.js'
 import {GLTFLoader} from 'loader'
 import {OrbitControls} from 'orbit'
 import {applyNumber,startTime} from './showcase.js'
@@ -125,11 +126,9 @@ const live=document.body.dataset.live==='1',pressed=new Set()
 const pads=[],startHeld=[]
 const orders=[0,0]
 
-const corners=['FL','FR','RL','RR'].map(name=>{
-  const cell=document.createElement('div')
-  cell.innerHTML=name+'<strong></strong><span></span><i></i>'
-  $('#wheels').append(cell)
-  return cell
+const tyrePanel=mountTyres(()=>{
+  if(tyrePanel.wheel>=0&&mode==='orbit')view('chase')
+  dirty=true
 })
 let padWarning='',lastHelp=''
 let humans=0,pending=false,finished=false,split=false,nextTick=0
@@ -288,7 +287,7 @@ function setPlay(on){
   if(on)padWarning=''
   const changed=playing!==on
   playing=on
-  if(changed&&level==='uhd'){fitPixels();dirty=true}
+  if(changed){if(level==='uhd')fitPixels();dirty=true}
   last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
 }
@@ -315,6 +314,7 @@ async function choose(id,custom){
     old.then(releaseCircuit,()=>{})
   }
   replays[id]=next.demo
+  tyrePanel.reset()
   boardState=null
   replay=custom||replays[id]
   if(custom&&!live)mode='chase'
@@ -344,14 +344,9 @@ async function choose(id,custom){
     $('#driver').add(new Option(name,i))
     const car=makeCar(name,i)
     if(!custom&&replay.showcase&&!Object.values(window.special).includes(name))applyNumber(car,name,i,carColors[i],atlas)
-    if(replay.header.mode){
-      car.stripes=new T.MeshBasicMaterial()
-      for(const pos of ['LF','RF','LR','RR']){
-        const wheel=car.getObjectByName('WHEEL_'+pos)
-        for(const mesh of wheel?.children||[])if(mesh.isMesh&&(!mesh.material.name||mesh.material.name.endsWith('sidewall stripe')))mesh.material=car.stripes
-      }
-    }
     rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    if(replay.header.mode||replay.header.physics==='grip-20')
+      bindTyres(car,i,replay.header.mode&&compoundColor,k=>replay.frames[k].cars[i])
     uhd?.bindShadows(car)
     if(film)car.driverPose=bindDriver(car)
     bindRearLights(car)
@@ -453,6 +448,7 @@ function selectShot(i){
 }
 function view(key){
   if(!track)return
+  if(key!=='chase')tyrePanel.reset()
   film?.reset?.()
   mode=key
   const W=innerWidth,H=innerHeight,chase=following(mode),top=mode==='map'
@@ -518,15 +514,7 @@ function recordStints(frame){
     if(!last||last.stops!==c.stops)replay.stints[i].push({turn:frame.turn,compound:c.compound,stops:c.stops})
   })
 }
-function showStrategy(c,focus,turn){
-  const t=c.tyres,shade=compoundColor[c.compound]
-  corners.forEach((cell,i)=>{
-    const pct=Math.round(100*t.life[i])+'%'
-    cell.children[0].textContent=pct
-    cell.children[1].textContent=Math.round(t.temperature[i])+'°'
-    cell.style.setProperty('--life',pct)
-    cell.style.setProperty('--color',t.life[i]<.2?'#ff5959':shade)
-  })
+function showStints(focus,turn){
   const stints=replay.stints[focus],bar=$('#stints')
   let count=0
   for(const stint of stints){
@@ -592,7 +580,8 @@ function refreshBoard(a,idx,focus,atEnd,gp,checkpoints){
     ranks[i]=j&&scores[i]===scores[prev]?ranks[prev]:j+1
   })
   standings({cars:a,names:replay.names,carColors,ranking,rank:i=>ranks[i],focus,progress,gp,atEnd,compoundColor})
-  if(gp)showStrategy(a[focus],focus,replay.frames[idx].turn)
+  tyrePanel.update(a[focus])
+  if(gp)showStints(focus,replay.frames[idx].turn)
   showTelemetry(replay.frames[idx],focus)
   return {cars:a,focus,atEnd,ranks}
 }
@@ -601,7 +590,7 @@ function render(take){
   const raining=replay.frames[idx].surface?.raining??(replay.header.surface?.weather==='lasting')
   updateRearLights(vehicles,now,raining,track.id==='abudhabi')
   const focus=take?.seat??$('#driver').selectedIndex
-  showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
+  showGuide(circuit,pose,replays[track.id].guide,!take&&tyrePanel.wheel<0&&!document.body.classList.contains('clean')&&following(mode) &&
     guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'),undefined,undefined,
     a[focus].v+fraction*(b[focus].v-a[focus].v))
   const checkpoints=replay.header.checkpoints
@@ -611,12 +600,10 @@ function render(take){
     boardState=refreshBoard(a,idx,focus,atEnd,gp,checkpoints)
   updateStrategy(a[focus],grid[focus],replay.header.laps,now,replay.header.pit_lane?.limit,gp,atEnd,replay.frames[idx].control?.vsc)
   const views=[]
+  const rate=take?.speed??(playing?(live?1:parseFloat($('#rate').value)):0)
   let nextGate
   for(const [i,car] of vehicles.entries()){
     const k=name=>T.MathUtils.lerp(a[i][name],b[i][name],fraction)
-    if(car.stripes){
-      car.stripes.color.set(compoundColor[a[i].compound])
-    }
     pitGhost(car,replay.header.physics,a[i].lane,!!a[i].ghost)
     const state=motion(a[i],b[i],seconds,fraction,track)
     const {s,left}=state,point=pose(track,s,left,a[i].lane==="OUT"),p=point.p
@@ -625,6 +612,7 @@ function render(take){
     car.driverPose?.(state)
     const chosen=i===focus
     car.visible=mode!=='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||split&&i<2||!a[i].finish)))
+    if(car.visible)car.tyres?.sample(a[i],b[i],fraction,idx,rate)
     const dot=dots[i];dot.visible=mode==='map'&&(a[i].ghost||(!['BLACK','RETIRED'].includes(a[i].flag)&&(chosen||!a[i].finish)))
     dot.position.copy(p).y+=3
     dot.material.opacity=car.ghost?.active ? .45 : 1
@@ -636,8 +624,10 @@ function render(take){
     if(take&&chosen){
       views.push(filmView(take,now,pose,track,point,state,cam,a,b,seconds,fraction))
     }else if(following(mode)&&(split?i<2:chosen)){
-      views.push([...chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null,
-        {a:a[i],b:b[i],seconds,t:fraction}),state.speed])
+      const close=!split&&tyrePanel.wheel>=0&&tyreView(car,tyrePanel.wheel,s,cam.aspect)
+      const shot=close||chaseView(pose,track,point,s,mode==='orbit'?camera.offset:null,
+        {a:a[i],b:b[i],seconds,t:fraction})
+      views.push([...shot,state.speed])
     }
     if(!chosen&&i>=humans&&!(split&&i<2))continue
     const power=powerStatus(a[i])

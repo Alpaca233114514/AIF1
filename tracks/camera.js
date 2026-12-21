@@ -28,6 +28,18 @@ export function pose(t,s,offset=0,outbound=false){
 
 export const following=mode=>mode==='chase'||mode==='orbit'
 
+// Track the hub, not the rotating wheel. Look past the front/rear wing
+// from the outside of the car. Fall back to chase if the wheel detached.
+export function tyreView(car,j,s,aspect){
+  const wheel=car.parts.wheels[j]
+  if(!wheel?.visible||!car.visible)return
+  const target=wheel.position.clone()
+  target.y+=.035
+  const eye=new V(j%2?-.49:.49,.505,j<2?.84:-.84)
+    .multiplyScalar(Math.max(1,.78/aspect)).add(target)
+  return [car.localToWorld(eye),car.localToWorld(target),s]
+}
+
 // Leave the whole chassis inside the frustum, but clip the mesh of a fence
 // immediately in front of a low side camera on a street circuit.
 export function orbitNear(offset){

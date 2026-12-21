@@ -10,9 +10,10 @@ import {detail,skyDome,nightLighting} from './detail.js'
 import {fuhdLighting,playbackBudget} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
-import {pose,chaseView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
+import {pose,chaseView,tyreView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
 import {mountDial} from './instruments.js'
-import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid} from './hud.js'
+import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid,compoundColor} from './hud.js'
+import {bindTyres,arenaTyres} from './tyre-wear.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {paintAtlas,alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrapRaceCar} from './paint.js'
@@ -294,7 +295,10 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     cars=replay.names.map((name,i)=>{
       const t=liveries[i]
       const chassis=t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base
-      return makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact)
+      const car=makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact)
+      const compounds=replay.poseKeys?.includes('compound')
+      if(compounds||replay.physics==='grip-20')bindTyres(car,i,compounds&&compoundColor,k=>stateAt(k,i,0))
+      return car
     })
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     scene.add(...cars)
@@ -322,6 +326,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const data=replay.poses?.[index]?.[i]
       const state={s:row[i+1],v,left:0}
       if(data)for(const [j,key] of replay.poseKeys.entries())if(data[j]!=null)state[key]=data[j]
+      arenaTyres(state,replay.telemetry?.[index]?.[i]?.[4])
       // 兼容未导出 ghost 列的旧回放。 Infer non-racing cars in older exports.
       state.ghost ||= state.finish!=null || ['CHEQUERED','RETIRED','BLACK'].includes(state.flag)
       return state
@@ -367,6 +372,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         const s=motion(start,end,seconds,f,track)
         const point=pose(track,s.s,s.left,snap.lane==="OUT")
         car.visible=i===focus||snap.ghost||(!['BLACK','RETIRED'].includes(snap.flag)&&!snap.finish)
+        if(car.visible)car.tyres?.sample(start,end,f,lo,frame.rate)
         pitGhost(car,replay.physics,snap.lane,!!snap.ghost)
         place(car,point,s)
         const dot=dots[i]
@@ -388,7 +394,8 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       const gate=track.checkpoints?.find(g=>g.s>local)
       drawMinimap(ctx,mini,toMap,cars,dots,focus,gate&&pose(track,gate.s).p)
       const [start,end]=pairs[focus]
-      const [eye,look]=chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null,
+      const inspection=mode==='chase'&&frame.wheel>=0&&tyreView(cars[focus],frame.wheel,state.s,cam.aspect)
+      const [eye,look]=inspection||chaseView(pose,track,target,state.s,mode==='orbit'?pivot.position:null,
         {a:start,b:end,seconds,t:f})
       if(mode==='free'){
         if(reframe){
@@ -470,7 +477,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
         const snap=samplePair(next.lo,next.hi).pairs[seat][next.f>=1?1:0]
-        showGuide(circuit,pose,guide,line,replay.pitLane,snap.pit_phase,next.guideSpeed)
+        showGuide(circuit,pose,guide,line&&!(next.wheel>=0),replay.pitLane,snap.pit_phase,next.guideSpeed)
         frame=next
         if(mode!==camera){
           orbit.enabled=false

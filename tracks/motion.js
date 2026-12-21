@@ -7,6 +7,7 @@ const ghostDepth=new T.MeshBasicMaterial({transparent:true,colorWrite:false,dept
 export function pitGhost(car,physics,lane,ghost=false){
   const active=ghost||['grip-3','grip-4','grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14','grip-15','grip-16','grip-17','grip-18','grip-19','grip-20'].includes(physics)&&['IN','SERVICE','OUT'].includes(lane)
   if(active===!!car.ghost?.active)return
+  if(active)car.tyres?.detail(0)
   if(!car.ghost){
     // 同一涂装的车辆共享原材质，只为进站车辆复制。 Keep the shared fleet materials untouched.
     const materials=new Map(),parts=[]
@@ -45,6 +46,7 @@ export function pitGhost(car,physics,lane,ghost=false){
     if(active)mesh.add(depth)
     else mesh.remove(depth)
   }
+  if(!active)car.tyres?.detail(car.detailLevel)
 }
 
 // 使用实际灯光和雾预编译两套材质。 Warm both states under the active lights and fog.
@@ -65,6 +67,7 @@ export function prepareGhostCars(web,scene,cam,cars){
 export function releaseCar(car){
   car.parts?.debris?.forEach(piece=>piece.removeFromParent())
   car.rearLights?.dispose()
+  car.tyres?.dispose()
   car.stripes?.dispose()
   if(car.ghost)for(const m of car.ghost.materials.values())m.dispose()
 }

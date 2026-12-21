@@ -71,6 +71,7 @@ export function updateDetail(cars,camera){
       distance>(car.detailLevel>=2?8:10)**2?2:distance>(car.detailLevel?3.2:4)**2?1:0
     if(car.detailLevel===level)continue
     car.detailLevel=level
+    car.tyres?.detail(level)
     for(const {mesh,near,mid,far,distant} of car.detailParts){
       if(!far)mesh.visible=level===0
       else mesh.geometry=level===3?distant:level===2?far:level===1?mid:near

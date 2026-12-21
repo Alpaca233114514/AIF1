@@ -121,6 +121,61 @@ export function mapState(c,gp,atEnd,vsc){
 export const compoundColor={SOFT:'#ff5959',MEDIUM:'#ffd44d',HARD:'#f0f5ff',INTER:'#45cf78',WET:'#439aff'}
 const tyreName={SOFT:'软胎',MEDIUM:'中性胎',HARD:'硬胎',INTER:'半雨胎',WET:'全雨胎'}
 
+export function mountTyres(redraw){
+  const panel=$('#wheels'),hint=document.createElement('small'),faults=document.createElement('small')
+  const names=['左前','右前','左后','右后']
+  let wheel=-1,state
+  panel.append(hint)
+  const buttons=names.map((name,j)=>{
+    const cell=document.createElement('button')
+    cell.innerHTML=name+'<strong></strong><span></span><i></i>'
+    cell.title=name+'轮特写 · 再按返回'
+    cell.onclick=()=>select(wheel===j?-1:j)
+    panel.append(cell)
+    return cell
+  })
+  panel.append(faults)
+  function select(j){
+    if(wheel===j)return
+    wheel=j
+    update(state)
+    redraw()
+  }
+  function update(c){
+    state=c
+    panel.hidden=!(c.tyres?.life||c.graining||c.flat_spot||c.blistering||c.wheel_water)
+    if(panel.hidden||wheel>=0&&c.part_damage?.[wheel+2]>=1)wheel=-1
+    document.body.classList.toggle('inspecting',wheel>=0)
+    if(panel.hidden)return
+    const remaining=c.tyres?.life?.[wheel]
+    const loss=Number.isFinite(remaining)?' · 磨损 '+(100*(1-remaining)).toFixed(1)+'%':''
+    write(hint,wheel<0?(c.tyres?.life?'轮胎余量':'未记录余量')+' · 点按查看胎面':
+      names[wheel]+loss+' · 再按返回')
+    buttons.forEach((cell,j)=>{
+      const life=c.tyres?.life?.[j],temp=c.tyres?.temperature?.[j]
+      const pct=Number.isFinite(life)?Math.round(100*life)+'%':''
+      cell.disabled=c.part_damage?.[j+2]>=1
+      cell.setAttribute('aria-pressed',String(j===wheel))
+      write(cell.children[0],cell.disabled?'脱落':pct)
+      write(cell.children[1],!cell.disabled&&Number.isFinite(temp)?Math.round(temp)+'°':'')
+      cell.lastElementChild.hidden=!pct||cell.disabled
+      cell.style.setProperty('--life',pct||'0%')
+      cell.style.setProperty('--color',life<.2?'#ff5959':compoundColor[c.compound]||'#fff')
+    })
+    const fields=[]
+    if(wheel>=0){
+      for(const [name,values] of [['起粒',c.graining],['起泡',c.blistering],['平斑',c.flat_spot],['积水',c.wheel_water]]){
+        const x=values?.[wheel]
+        if(x>0)fields.push(name+' '+(x<.005?'<1':Math.round(x*100))+'%')
+      }
+    }
+    write(faults,fields.join(' · '))
+    faults.hidden=!fields.length
+  }
+  $('#details').addEventListener('click',()=>select(-1))
+  return {get wheel(){return wheel},update,reset:()=>select(-1)}
+}
+
 export function mountStrategy(root){
   root.innerHTML=`
   <div class="metric"><span id="startSlot" title="发车位"><small>GRID</small><strong id="startGrid"></strong></span><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
