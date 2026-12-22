@@ -1,42 +1,48 @@
-# Formula Meow（FM） 涂装车库
+# AIF1 车库
+
+在仓库根目录执行 `npm ci --ignore-scripts` 安装依赖。用 `npm start` 启动[本地车库](http://127.0.0.1:5173/)，或用 `npm run pack:garage` 生成 `AIF1-Garage.html`，在支持 WebGL 2 的 Chrome 或 Edge 中离线打开。打包只写新文件，可用 `npm run pack:garage -- my-garage.html` 指定文件名。
+
+## 看车与摄影
+
+- 底栏切换涂装，「全部涂装」展示 25 支车队、00 号秋日限定和素车。按 A、D 切换涂装，左右方向键切换机位。可用 `?livery=gemini#left` 指定初始涂装和机位。
+- 拖动旋转，滚轮缩放，右键拖动平移，双击复位。L 切换日夜，R 开关环绕，H 隐藏或显示界面。
+- 按 P 打开摄影模式。照片沿用当前构图，长边可选 1920、2560、3840 像素。每像素采样 8、32、128 或 256 次，首轮完成后即可保存 PNG。停止拍摄会保留最近一张完整照片。也可直接保存不带界面的预览。
+- 「导出模型」下载当前车辆的 GLB。素车直接导出原始车体，涂装车内嵌贴图。
 
 ## 车体和涂装
 
-[car.js](../car.js) 加载一次 `assets/chassis.glb`。调用 `setLivery(key)` 只换 AIF1_Wrap 材质的贴图。传 `null` 得到无涂装车体。连续选择时以最后一次为准，卸下的贴图会释放。车库里的 GLB 下载按当前状态生成，包含所选材质，旧的三个独立车模与赛事回放不变。
+[车库](../car.js)与回放共用 `assets/chassis-low.glb`。换装沿用当前机位，连续选择时以最后一次为准。[车队配色和编号](../liveries.js) 与[贴图布局](../paint.js) 分开维护。03、04、06 号沿用[原配色](../legacy.js)。06 是白龙 Astra，16 是绿白 Astra，88 军需官使用 `quartermaster-race`。
 
-[配色和编号](../liveries.js) 与 [贴图布局](../paint.js) 分开维护。原三款沿用 [原配色](../legacy.js) 和 03、04、06 号。06 是白龙 Astra，16 是绿白 Astra。03 Claude 和 13 Fable 各用各的图。88 军需官用 `quartermaster-race`，旧稿留作扩展壁纸。编号供本地车库识别。
+启动服务或打包前可将本地 PNG 放入 `assets/<车队键>.png`。选择带图涂装后可点「查看原画」。缺图的车队使用配色和车号。已提供的角色图会内嵌到离线文件，含图成品请保留在本机。
 
-本地启动用 `npm start`，无角色图的源码环境仍能显示号码与条纹。离线成品用 `node pack-show.mjs AIF1-Garage-25.html` 构建，需要全部 25 张 `assets/<key>.png`。每个输出只写新文件。使用 `node test.mjs` 和 `node test-show.mjs AIF1-Garage-25.html` 检查在线服务和离线车库。已安装的依赖和本机 Chrome 即可。
+<a id="adachi-00-秋日车库"></a>
 
-## adachi 00 秋日车库
+## adachi 00 秋日涂装
 
-秋日车库和赛事回放共用 LC26 车体 `assets/chassis-low.glb`。旧版车库导出的 GLB 需要重新导出，原画可直接复用。侧箱、车鼻、头枕和尾翼按当前模型的贴图分区定位，左右侧箱的双人图和字标分别排版。尾翼活动面以固定端板间距为显示上限，开合时保留两侧的 00 号。这个显示限制不改变设计中的翼宽和比赛物理。
+在「全部涂装」中选择 00 号秋日限定。默认是深蓝底枫叶版，点「选择原画」载入本地 PNG，点「换图」重新选择。两侧车衣共用原画，字标分别正读。横图居中，竖图按 750 × 1334 的上半部构图等比缩放。
 
-其余车库皮肤继续使用 `assets/chassis.glb`。车库的 GLB 和 Meow 的 WebP 使用不同的贴图布局，请分别使用两个导出按钮。
+「车衣」导出 1420 × 710 的 `adachi.webp`，可放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣)。「导出模型」生成 `00-adachi-autumn.glb`，可用于赛事回放。
 
-在仓库根目录安装依赖后运行下面的命令。用 Chrome 或 Edge 打开生成的 HTML，可拖动旋转、滚轮缩放，或用六个机位检查车身、侧箱、车鼻和尾翼。车库离线运行，无需准备官方车队的 25 张原画。
-
-```sh
-npm ci --ignore-scripts
-node pack-show.mjs adachi.html --autumn
-```
-
-打包时若有本地 `assets/quartermaster-race.png`，默认在两侧显示军需官。显式指定的 PNG 优先，横图居中、竖图沿用原构图。缺图时保留深蓝底、枫叶、银杏、车号 00 和小写 adachi 字标。此时点「选择原画」载入本地 PNG，点「换图」重新选择。侧箱按 750 × 1334 竖图的上半部构图，等比缩放。同一张图在两侧共用，左右字标各自正读。「导出车衣 WebP」生成 1420 × 710 的 `adachi.webp`，放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣) 即可用于侧视图和 3D 回放。
-
-也可以在打包时内嵌《安达与岛村》秋日双人插画（图上署名 ©Moke Yuzuhara/Hitoma Iruma 2020）。原画、含图的 GLB、WebP 和离线 HTML 留在本机。下例的 `--race` 可选，打开本地文件时会在车库右上角链接到同目录的 `adachi-race.html`，通过 HTTP 打开时链接到相对路径 `./race`。
+以下命令可将同一车库默认打开在 00 号车。指定 PNG 时只内嵌该文件，否则优先使用本地 `assets/quartermaster-race.png`，缺图时显示枫叶版。`--race` 在选图工具旁显示「赛事回放」，本地文件链接同目录的 `adachi-race.html`，HTTP 页面链接相对路径 `./race`。
 
 ```sh
-node pack-show.mjs adachi-preview.html --autumn liveries/cover.png --race
+node garage/pack.mjs adachi.html --autumn
+node garage/pack.mjs adachi-preview.html --autumn liveries/cover.png --race
 ```
 
-在车库中点「下载 GLB」，把导出的 `00-adachi-autumn.glb` 放到 `liveries/`。下例假设 `tmp/grid/回放/` 中有相应赛道的 `.json.gz` 回放。用实际参赛车手名替换 `--livery` 后的 `adachi`，只有名字完全匹配的车手使用这台车，换发车位也会保留车衣。打开回放可加 `?driver=adachi&view=orbit&angle=side` 查看侧面。
+《安达与岛村》秋日双人插画的图上署名为 ©Moke Yuzuhara/Hitoma Iruma 2020。原画、含图的 GLB、WebP 和离线 HTML 留在本机。
+
+将导出的 GLB 放入 `liveries/` 后，可按下例打包回放。`tmp/grid/回放/` 需含相应的 `.json.gz` 文件。用实际参赛车手名替换 `--livery` 后的 `adachi`，只有名字完全匹配的车手使用这台车。打开回放时可加 `?driver=adachi&view=orbit&angle=side` 查看侧面。
 
 ```sh
 npm run build:cars
 node tracks/pack.mjs tmp/grid adachi-race.html --livery adachi liveries/00-adachi-autumn.glb
 node circuit-hd/pack.mjs tmp/grid adachi-hd.html --fuhd --livery adachi liveries/00-adachi-autumn.glb
-node itasha/test.mjs
 ```
+
+## 验证
+
+`npm test` 检查服务和换装，`npm run test:garage` 检查默认离线文件。追加 `-- --photo` 实测 1920 × 1080、每像素 8 次采样的摄影输出。生成三款回放车模后，可用 `node itasha/test.mjs` 检查秋日车衣和回放打包。测试默认使用 Chrome，可设置环境变量 `AIF1_BROWSER=msedge` 使用 Edge。
 
 ## 角色来源
 

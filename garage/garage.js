@@ -1,9 +1,9 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {createCar} from '../car.js'
 import {panels,contact,background} from './lighting.js'
-import {$,all,pressed,save,unpack} from './ui.js'
-import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {$,all,pressed,unpack} from './ui.js'
+import {artwork,connectCollection} from './collection.js'
 import {connectCamera} from './photo.js'
 import {connectReflections} from './reflections.js'
 
@@ -29,8 +29,8 @@ async function studio(){
  web.shadowMap.enabled=true;web.shadowMap.type=T.PCFSoftShadowMap;web.shadowMap.autoUpdate=false
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(22,1,.014,88)
 
- const glb=await unpack('model')
- const {scene:car}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
+ const vehicle=await createCar({glb:await unpack('model'),artwork})
+ const {car,paint:coat}=vehicle
  car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
@@ -54,8 +54,6 @@ async function studio(){
  orbit.minDistance=.086;orbit.maxDistance=35;orbit.zoomSpeed=.86
  orbit.screenSpacePanning=true
  orbit.minPolarAngle=.00001;orbit.maxPolarAngle=Math.PI-.00001
- const coat=car.getObjectByName('BODY_1').material
- if(coat.name!=='AIF1_Wrap')throw Error('Paint surface missing')
  const source=[],painted=[]
  car.traverse(o=>{
    if(!o.isMesh)return
@@ -64,10 +62,29 @@ async function studio(){
  })
  const tris=source.reduce((n,o)=>n+o.geometry.index.count/3,0)
  let cam='hero',dark=true,spinning=false,silent=false,pending=0,timer,seq=0,frame=0
- const viewPose=()=>poses[cam]
+ // Portrait uses a steeper view down the length of the car.
+ const portrait=matchMedia('(max-aspect-ratio: 4/5)')
+ const tall={hero:[2.08,6.32,7.85,0,.36,.45,3.48],aft:[2.3,6.1,-8,0,.5,-.40,3.5],top:[.012,7.7,.05,0,.5,.02,2.48]}
+ const viewPose=()=>portrait.matches&&tall[cam]||poses[cam]
+ const labels={hero:'主视角',left:'左侧',right:'右侧',aft:'车尾',top:'俯视',crest:'左侧箱',other:'右侧箱',inlet:'进气口',sign:'驾驶舱',nose:'前翼',above:'尾翼'}
+ const select=$('#poses'),buttons=all('[data-view]')
+ for(const [id,label] of Object.entries(labels))select.add(new Option(label,id))
+ select.onchange=()=>{reset(select.value);select.blur()}
+ for(const button of buttons)button.onclick=()=>reset(button.dataset.view)
+ const compact=matchMedia('(max-width:640px),(max-height:520px)')
+ function paintViews(){
+   for(const button of buttons)pressed(button,button.dataset.view===cam)
+   const detail=!buttons.some(button=>button.dataset.view===cam)
+   doc.toggleAttribute('data-detail',detail)
+   $('#detail').setAttribute('aria-current',String(detail))
+   $('#detail span').textContent=detail||compact.matches?labels[cam]:'特写'
+   select.value=cam
+ }
+ compact.addEventListener('change',paintViews)
  function paintUI(){
    pressed($('#spin'),spinning)
-   $('#lamp use').setAttribute('href',dark?'#sun':'#moon')
+   paintViews()
+   $('#lamp use').setAttribute('href',dark?'#i-sun':'#i-moon')
    Object.assign(doc.dataset,{dark,cam,triangles:tris})
  }
  const reflections=connectReflections({
@@ -76,7 +93,7 @@ async function studio(){
    redraw:()=>render(!spinning)
  })
  function lighting(){
-   const [x]=poses[cam]
+   const [x]=viewPose()
    const axis=cam==='sign'||cam==='above'||Math.abs(x)<.02?0:Math.sign(x)
    scene.environment=env(dark)
    scene.environmentRotation.z=axis===-1?.29:axis===1?-.27:0
@@ -106,21 +123,24 @@ async function studio(){
    doc.dataset.frame=String(++seq)
  }
  function layout(){
-   const [x,y,z,tx,ty,tz,width]=poses[cam]
+   const [x,y,z,tx,ty,tz,width]=viewPose()
    const ratio=innerWidth/innerHeight
    const isWide=cam==='hero'||cam==='aft'
    const isLarge=['hero','left','right','top','aft'].includes(cam)
    const minimum=({crest:1.03,other:1.03,sign:.436,nose:2.76,above:.88,
-             left:1.45,right:1.45,hero:2.04,top:2.06,aft:2.30,inlet:.62})[cam]||1.05
-   const spaceTop=ui.hidden?0:Math.max(0,$('header').getBoundingClientRect().bottom)
+             left:1.43,right:1.43,hero:1.80,top:2.11,aft:2.20,inlet:.62})[cam]||1.05
+   const heading=$('#title').getBoundingClientRect().bottom+18
+   const header=$('header').getBoundingClientRect().bottom
+   const art=portrait.matches&&!$('#art-tools').hidden?$('#art-tools').getBoundingClientRect().bottom+16:0
+   const spaceTop=ui.hidden?0:isLarge?Math.max(art,Math.min(heading,innerHeight*.26)):header
    const spaceBottom=ui.hidden?0:Math.max(0,innerHeight-$('footer').getBoundingClientRect().top)
-   const extra=ui.hidden||!isLarge||innerHeight<592?0:Math.min(88,innerHeight*.113)
-   const realheight=Math.max(innerHeight*.44,innerHeight-spaceTop-spaceBottom-extra-23)
-   const span=Math.max(width/ratio,minimum*innerHeight/realheight)
+   const realheight=Math.max(innerHeight*.36,innerHeight-spaceTop-spaceBottom-20)
+   const height=portrait.matches&&tall[cam]?(cam==='top'?5.92:4.62):minimum
+   const span=Math.max(width/ratio,height*innerHeight/realheight)
    const dist=Math.hypot(x-tx,y-ty,z-tz)
    camera.aspect=ratio
    camera.fov=360/Math.PI*Math.atan(span*.5/dist)
-   const shift=ui.hidden?0:.5*(spaceTop-spaceBottom+extra*(isWide?.68:.82))
+   const shift=ui.hidden?0:.5*(spaceTop-spaceBottom)-(isWide&&!art?innerHeight*.024:0)
    camera.setViewOffset(innerWidth,innerHeight,0,-shift,innerWidth,innerHeight)
    camera.updateProjectionMatrix()
  }
@@ -162,31 +182,41 @@ async function studio(){
  canvas.ondblclick=resetView
  $('#reset').onclick=resetView
  $('#lamp').onclick=()=>{dark=!dark;lighting();paintUI();render()}
- $('#download').onclick=()=>save(new Blob([glb],{type:'model/gltf-binary'}),'AIF1-chassis-low.glb')
+ const collection=await connectCollection({vehicle,redraw(){
+   if(!doc.dataset.ready)return
+   layout()
+   render()
+ }})
  function hidden(action){
    ui.hidden=action
+   $('#reveal').hidden=!action
    layout();render()
  }
+ $('#hide').onclick=()=>hidden(true)
+ $('#reveal').onclick=()=>hidden(false)
  addEventListener('keydown',e=>{
-   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
+   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||$('dialog[open]')||e.target===select)return
+   if(e.code==='KeyA'||e.code==='KeyD')collection.step(e.code==='KeyA'?-1:1)
    if(e.code==='KeyL')$('#lamp').click()
    if(e.code==='KeyR')$('#spin').click()
    if(e.code==='KeyH')hidden(!ui.hidden)
    if(e.code==='Escape'){stop();hidden(false)}
    if(e.code==='ArrowRight'||e.code==='ArrowLeft'){
-     const ids=Object.keys(poses)
+     e.preventDefault()
+     const ids=Object.keys(labels)
      reset(ids[(ids.indexOf(cam)+(e.code==='ArrowRight'?1:-1)+ids.length)%ids.length])
    }
  })
- addEventListener('resize',()=>{layout();render()})
+ portrait.addEventListener('change',()=>{if(tall[cam]&&!$('#photo').open)reset(cam)})
+ addEventListener('resize',()=>{layout();render();collection.reveal()})
  $('#status').hidden=true
  connectCamera({
-   web,canvas,camera,scene,render,stop,cancelRedraw,glb,
-   release:reflections.release,
+   web,canvas,camera,scene,render,stop,cancelRedraw,collection,snapshot:vehicle.snapshot,
    get cam(){return cam},get dark(){return dark}
  })
  function navigate(){
-   const id=location.hash.slice(1)
+   const request=location.hash.slice(1)||new URLSearchParams(location.search).get('view')
+   const id=request==='back'?'aft':request==='detail'?'crest':request
    reset(Object.hasOwn(poses,id)?id:'hero')
  }
  addEventListener('hashchange',navigate)

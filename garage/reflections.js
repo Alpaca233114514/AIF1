@@ -1,90 +1,57 @@
 import * as T from 'three'
 import {MeshBVH,MeshBVHUniformStruct,FloatVertexAttributeTexture,getBVHExtremes,
   shaderStructs,shaderIntersectFunction} from 'three-mesh-bvh'
-import {$,pressed,rendererScript} from './ui.js'
+import {rendererScript} from './ui.js'
 
 // Keep the standard renderer usable while the worker indexes the static car.
 export function connectReflections(view){
  const doc=document.body
- let lensRT=null,requestRT=true,peek=false,failed=false
- const toggleRT=$('#rt')
- function rtState(){
-   const status=failed?'unavailable':!lensRT?'loading':!requestRT||peek?'off':'on'
-   if(doc.dataset.rt===status)return
-   compare.disabled=failed||!lensRT||!requestRT
-   doc.dataset.rt=status
-   pressed(toggleRT,status==='on')
-   const label={unavailable:'仅原版',loading:'准备中',off:'原版',on:'光追'}[status]
-   toggleRT.querySelector('em').textContent=label
-   const hint={unavailable:'当前设备不支持光追反射',loading:'正在后台构建反射模型',off:'开启车漆单次反射 · T',on:'切换原版 · T　按住 V 对照'}[status]
-   toggleRT.disabled=failed||!lensRT
-   toggleRT.title=hint;toggleRT.setAttribute('aria-label',hint)
- }
- function refreshRT(){rtState();view.redraw()}
- toggleRT.onclick=()=>{requestRT=!requestRT;peek=false;refreshRT()}
- addEventListener('keydown',e=>{
-   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||toggleRT.disabled)return
-   if(e.code==='KeyT')toggleRT.click()
-   if(e.code==='KeyV'&&requestRT){peek=true;refreshRT()}
- })
- function releaseRT(){if(peek){peek=false;refreshRT()}}
- addEventListener('keyup',e=>{if(e.code==='KeyV')releaseRT()})
- addEventListener('blur',releaseRT)
- const compare=$('#compare')
- function release(){compare.classList.remove('pressed');releaseRT()}
- compare.onpointerdown=e=>{
-   if(!requestRT||!lensRT||failed)return
-   compare.setPointerCapture(e.pointerId)
-   compare.classList.add('pressed')
-   peek=true;refreshRT()
- }
- compare.onpointerup=compare.onpointercancel=compare.onlostpointercapture=release
- compare.oncontextmenu=e=>e.preventDefault()
- compare.onkeydown=e=>{if(!e.repeat&&!compare.disabled&&['Space','Enter'].includes(e.code)&&requestRT){peek=true;refreshRT()}}
- compare.onkeyup=compare.onblur=release
+ let lensRT=null
+ doc.dataset.rt='loading'
  function disable(error){
-   failed=true
    lensRT?.(false)
    lensRT=null
-   rtState()
+   doc.dataset.rt='unavailable'
    console.warn('Reflections disabled',error)
  }
  function draw(w,h,final){
    if(!lensRT)return
-   try{lensRT(doc.dataset.rt==='on',w,h,final)}
+   try{lensRT(true,w,h,final)}
    catch(error){disable(error)}
  }
- rtState()
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-   buildRT(view).then(pass=>{lensRT=pass;refreshRT()}).catch(disable)
+   buildRT(view).then(pass=>{
+     lensRT=pass
+     doc.dataset.rt='on'
+     view.redraw()
+   }).catch(disable)
  }))
- return {draw,release}
+ return {draw}
 }
 
 async function buildRT(view){
  const {web,car,source,painted,coat,camera}=view
  car.updateMatrixWorld(true)
- const geos=source.map(o=>o.geometry), vCount=geos.reduce((a,g)=>a+g.attributes.position.count,0), idxCount=geos.reduce((a,g)=>a+g.index.count,0)
- const xyz=new Float32Array(3*vCount),idx=new Uint32Array(idxCount), albedo=new Float32Array(4*vCount),v=new T.Vector3()
+ // A wrap changes UV seams but never triangle positions or triangle order.
+ // Index the painted triangles by corner so all layouts share a single BVH.
+ const geos=source.map(o=>o.geometry)
+ const count=(g,i)=>painted.includes(source[i])?g.index.count:g.attributes.position.count
+ const n=geos.reduce((a,g,i)=>a+count(g,i),0)
+ const xyz=new Float32Array(3*n),idx=new Uint32Array(geos.reduce((a,g)=>a+g.index.count,0))
+ const attr=new T.BufferAttribute(new Float32Array(4*n),4),v=new T.Vector3(),panels=[]
  let vo=0,io=0
  for(let i=0;i<geos.length;i++){
-  const g=geos[i],o=source[i],{position}=g.attributes,inked=painted.includes(o),pbr=o.material
-  for(let j=0;j<position.count;j++){
-   const k=vo+j
-   v.fromBufferAttribute(position,j).applyMatrix4(o.matrixWorld).toArray(xyz,3*k)
-   if(inked){
-     const rgb=g.attributes.color
-     const ao=rgb?rgb.getX(j):1
-     albedo[4*k]=pbr.color.r*ao;albedo[4*k+1]=pbr.color.g*ao;albedo[4*k+2]=pbr.color.b*ao
-     albedo[4*k+3]=1
-   }else{
-     const gray=/TYRE/.test(o.name)?.016:/SUSP|Carbon/.test(o.name)?.035:Math.max(.025,Math.min(.095,pbr.color?.r??.06))
-     albedo[4*k]=albedo[4*k+1]=albedo[4*k+2]=gray
-     albedo[4*k+3]=1
+   const g=geos[i],o=source[i],inked=painted.includes(o)
+   const gray=/TYRE/.test(o.name)?.016:/SUSP|Carbon/.test(o.name)?.035:Math.max(.025,Math.min(.095,o.material.color?.r??.06))
+   if(inked)panels.push({o,offset:vo})
+   const length=count(g,i)
+   for(let j=0;j<length;j++){
+     const vertex=inked?g.index.getX(j):j
+     v.fromBufferAttribute(g.attributes.position,vertex).applyMatrix4(o.matrixWorld).toArray(xyz,3*(vo+j))
+     if(!inked)attr.setXYZW(vo+j,gray,gray,gray,0)
    }
-  }
-  for(let j=0;j<g.index.count;j++){idx[io++]=g.index.getX(j)+vo}
-  vo+=position.count
+   for(let j=0;j<g.index.count;j++)idx[io++]=vo+(inked?j:g.index.getX(j))
+   vo+=length
  }
  const merged=new T.BufferGeometry()
  merged.setAttribute('position',new T.BufferAttribute(xyz,3));merged.setIndex(new T.BufferAttribute(idx,1))
@@ -102,12 +69,32 @@ async function buildRT(view){
  })
  const tree=MeshBVH.deserialize(packed,merged)
  const tex=new MeshBVHUniformStruct();tex.updateFrom(tree)
- const attrs=new FloatVertexAttributeTexture();attrs.updateFrom(new T.BufferAttribute(albedo,4))
+ const attrs=new FloatVertexAttributeTexture()
+ let lastGeometry
+ function syncPaint(){
+   const u=tracer.uniforms
+   u.wrap.value=coat.map
+   u.hasArt.value=!!coat.map
+   u.tint.value=coat.color
+   u.vertexTint.value=coat.vertexColors
+   const shell=car.getObjectByName('BODY_1').geometry
+   if(lastGeometry===shell)return
+   lastGeometry=shell
+   for(const {o,offset} of panels){
+     const {index,attributes:{uv,color}}=o.geometry
+     for(let j=0;j<index.count;j++){
+       const v=index.getX(j)
+       attr.setXYZW(offset+j,uv.getX(v),uv.getY(v),color?color.getX(v):1,1)
+     }
+   }
+   attrs.updateFrom(attr)
+ }
  const info=getBVHExtremes(tree)[0],stack=info.depth.max+3
 
  const pass=new T.Scene(),rt=new T.WebGLRenderTarget(480,270,{depthBuffer:true,count:2})
  const tracer=new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{bvh:{value:tex},attrs:{value:attrs},lampScale:{value:1}},
+  side:T.DoubleSide,uniforms:{bvh:{value:tex},attrs:{value:attrs},lampScale:{value:1},
+     wrap:{value:null},hasArt:{value:false},tint:{value:coat.color},vertexTint:{value:true}},
   vertexShader:`
     varying vec3 wP,wN;
     void main(){
@@ -123,6 +110,7 @@ async function buildRT(view){
      ${shaderIntersectFunction}
      uniform BVH bvh;
      uniform sampler2D attrs; uniform float lampScale;
+     uniform sampler2D wrap; uniform vec3 tint; uniform bool hasArt,vertexTint;
      varying vec3 wP,wN;
      void main(){
        vec3 I=normalize(wP-cameraPosition);
@@ -134,6 +122,10 @@ async function buildRT(view){
        if(hit){
          vec4 attr=textureSampleBarycoord(attrs,bary,faces.xyz);
          vec3 albedo=attr.xyz;
+         if(attr.w>.5){
+           albedo=tint*(vertexTint?attr.z:1.);
+           if(hasArt)albedo*=textureLod(wrap,attr.xy,2.).rgb;
+         }
          float keyLight=max(0.,dot(fn,normalize(vec3(-2.74,6.88,3.72))));
          float fillLight=max(0.,dot(fn,normalize(vec3(3.,1.9,-3.8))));
          float light=.10+.35*max(0.,fn.y)+.28*keyLight+.16*fillLight;
@@ -215,6 +207,7 @@ async function buildRT(view){
  return (active,w,h,final)=>{
     enable(active)
     if(!active)return
+    syncPaint()
     const cap=final?1152:320
     const area=final?746496:57600
     const scale=Math.min(1,cap/Math.max(w,h),Math.sqrt(area/(w*h)))

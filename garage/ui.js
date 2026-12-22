@@ -1,4 +1,4 @@
-export const $=q=>document.querySelector(q)
+export const $=(q,root=document)=>root.querySelector(q)
 export const all=q=>[...document.querySelectorAll(q)]
 export const pressed=(node,on)=>node.setAttribute('aria-pressed',String(on))
 export function save(blob,name){
