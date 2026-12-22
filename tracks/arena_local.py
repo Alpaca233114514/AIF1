@@ -26,7 +26,7 @@ TEAMS = {"astra-vector": "vector.py", "swift-attack": "attack.py", PLAYER: "rese
          "astra-cruise": "cruise.py", "swift-vector": "vector.py", "apex-attack": "attack.py"}
 TYPES = {".py": "python", ".cpp": "cpp"}
 PRESET = dict(zip(("astra", "swift", "apex"), PRESETS))
-STATIC = re.compile(r"/(?:aif1-3d/garage\.html|index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb|webp|png))")
+STATIC = re.compile(r"/(?:index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb|webp|png))")
 MIME = {".png": "image/png", ".webp": "image/webp", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html"}
 
 

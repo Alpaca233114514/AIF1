@@ -134,8 +134,8 @@ def build(destination, art=None):
         (destination / name).write_bytes(data)
     manifest = json.dumps({Path(name).stem: name for name in panels})
     (destination / "art.js").write_text("export const art=" + manifest, "utf8")
-    config = '<script id="arena-panels" type="application/json">' + manifest + '</script>'
-    (destination / "garage.html").write_bytes(template.replace(b"<!-- arena-panels -->", config.encode()))
+    encoded = base64.b64encode(template).decode("ascii")
+    (destination / "garage.js").write_text(f'export default "{encoded}"', "utf8")
     for name, path in GARAGE.items():
         (destination / name).write_bytes(path.read_bytes())
     for name, source in sources():

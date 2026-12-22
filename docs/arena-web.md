@@ -203,9 +203,11 @@ python -X utf8 tracks/arena_local.py --review --open
 
 #### 赛车设定与车衣
 
-在「我的 Bot」选择车衣后，点「进入 3D 车库」在新标签页查看同款 LC26，支持环绕、摄影和模型导出。车库内试穿不会改写 Bot 的选择。00 号在 Meow 使用 adachi，在车库对应 adachi-autumn。
+在「我的 Bot」点选车衣即可设为出战款。「进入 3D 车库」打开页内全屏 LC26 车库，点选正式车衣直接同步，点击「我的 Bot」返回。素车、无社区贴图的秋日版和临时上传的图片仅用于预览。独立打开的车库没有绑定 Bot。00 号在 Meow 使用 adachi，在车库对应 adachi-autumn。
 
-构建前使用 Node.js 24 和 npm ci --ignore-scripts 安装锁定依赖。网页导出包含 aif1-3d/garage.html，需与同目录车衣一起提供。单文件预览内置车库。两种形式都只使用传入的车衣，生成车库时不额外扫描本机原画。
+构建前使用 Node.js 24 和 npm ci --ignore-scripts 安装锁定依赖。网页导出包含 aif1-3d/garage.js，需与同目录车衣一起提供。单文件预览内置车库。两种形式都使用仓库内的 S01 车衣和显式传入的素材，不额外扫描本机原画。
+
+站方可接入 `panel.services.saveLivery({botId,livery})`，按已登录账号核验 Bot 归属并保存车衣键。保存失败时抛出异常或返回 `{ok:false}`，页面保留上次成功的出战款。站方将选择写入榜单或比赛的车衣字段后，其他观众才能看到。没有接入服务时只在当前浏览器生效。
 
 「我的 Bot」的社区车衣包括 [Subitto（@Subittox）的 08 Yakumo 和 09 Saigyouji](s01.md)。两款从仓库内的模型读取侧箱剪影，使用独立键名 yakumo、saigyouji，保留原车号，与官方 MiMo、千问分开。选择、保存、车库、模型导出和回放均使用键名。
 

@@ -21,6 +21,11 @@ function block(id,bytes){
 
 async function boot(){
   try{
+    if(document.body.hasAttribute('data-arena'))window.addEventListener('message',event=>{
+      if(event.source!==window.parent||event.data!=='aif1-garage'||!event.ports[0])return
+      window.entryPort=event.ports[0]
+      window.entryPort.onmessage=({data})=>window.dispatchEvent(new CustomEvent('aif1-entry',{detail:data}))
+    })
     const node=document.getElementById('app')
     const bytes=Uint8Array.from(atob(node.textContent),c=>c.charCodeAt(0))
     node.remove()
@@ -127,7 +132,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
     block('model',model),...art,block('worker',worker),block('app',garage),
     '<script>('+boot.toString()+')()</script>'
   ]
-  return html.replace('<body ',()=>'<body '+(autumn?'data-autumn ':'')+(race?'data-race ':''))
+  return html.replace('<body ',()=>'<body '+(arena?'data-arena ':'')+(autumn?'data-autumn ':'')+(race?'data-race ':''))
     .replace('<link rel="stylesheet" href="garage.css">',()=>'<style>'+css+'</style>')
     .replace('<!-- bundle -->',()=>parts.join('\n'))
 }

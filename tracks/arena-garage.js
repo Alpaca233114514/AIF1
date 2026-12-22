@@ -6,12 +6,13 @@ const keys = Object.keys(teams).sort((a,b)=>teams[a].no-teams[b].no)
 const custom = Object.keys(personal).filter(key=>art[key])
 const catalog = {...teams,...Object.fromEntries(custom.map(key=>[key,personal[key]]))}
 const choices = new Map()
+const writes = new Map()
 const storage = id => 'aif1.livery.'+id
 
 export function livery(id,key,mine) {
   if (mine) {
     let saved = choices.get(id)
-    try { saved = localStorage.getItem(storage(id)) ?? saved } catch {}
+    try { saved ??= localStorage.getItem(storage(id)) } catch {}
     key = saved ?? key
   }
   if (!Object.hasOwn(catalog,key)) {
@@ -185,7 +186,10 @@ function leader([title,value,details,x,y,bend],i) {
 const style = `
 .rk-garage{overflow:hidden;container:garage / inline-size}
 .rk-garage .garage-head,.rk-garage .garage-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 20px}
-.rk-garage .garage-head a{margin-left:auto;white-space:nowrap}
+.rk-garage .garage-head .open-studio{margin-left:auto;white-space:nowrap}
+.rk-garage .studio-dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#101114}
+.rk-garage .studio-dialog iframe{display:block;width:100%;height:100%;border:0}
+.rk-garage .studio-dialog button{position:absolute;left:12px;top:12px;z-index:2}
 .rk-garage .garage-head b{font:700 15px var(--mono)}
 .rk-garage .garage-head h2{padding-left:10px;border-left:4px solid var(--accent)}
 .rk-garage .blueprint{color:var(--ink);background-color:color-mix(in srgb,var(--paper),var(--soft) 34%);
@@ -227,19 +231,18 @@ const style = `
 }
 `
 
-let studioURL
-function offlineStudio() {
-  if (!studioURL) {
-    const template = document.getElementById('aif1-studio').textContent
-    const bytes = Uint8Array.from(atob(template), c=>c.charCodeAt(0))
-    const config = '<script id="arena-panels" type="application/json">'+JSON.stringify(art).replaceAll('<','\\u003c')+'</script>'
-    const html = new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config)
-    studioURL = URL.createObjectURL(new Blob([html],{type:'text/html'}))
-  }
-  return studioURL
+async function studioPage(){
+  const offline=import.meta.url.startsWith('blob:')
+  const template=offline
+    ? document.getElementById('aif1-studio').textContent
+    : (await import('./garage.js')).default
+  const bytes=Uint8Array.from(atob(template),c=>c.charCodeAt(0))
+  const panels=offline?art:Object.fromEntries(Object.entries(art).map(([k,v])=>[k,new URL(v,import.meta.url).href]))
+  const config='<script id="arena-panels" type="application/json">'+JSON.stringify(panels).replaceAll('<','\\u003c')+'</script>'
+  return new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config)
 }
 
-export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) {
+export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup,saveLivery,signal}) {
   slot.className = ''
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
@@ -258,13 +261,11 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) 
   const header = slot.querySelector('.garage-head')
   header.querySelector('b').textContent = design?.car_name || (design ? 'AIF1' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
-  const studio = document.createElement('a')
-  studio.className = 'action btn'
+  const studio = document.createElement('button')
+  studio.className = 'open-studio btn'
   studio.textContent = '进入 3D 车库'
-  studio.target = '_blank'
-  studio.rel = 'noopener'
+  studio.type = 'button'
   header.append(studio)
-  const page = import.meta.url.startsWith('blob:') ? offlineStudio() : new URL('./garage.html',import.meta.url).href
   const select = slot.querySelector('select')
   const byline = slot.querySelector('.livery-picker small')
   const swatches = slot.querySelector('.swatches')
@@ -283,7 +284,6 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) 
   function choose(next) {
     const t = livery(id,next,false)
     select.value = t.key
-    studio.href = page+'#livery='+encodeURIComponent(t.key)
     const own = custom.includes(t.key)
     slot.querySelector('.garage-tools strong').textContent = own?'社区车衣':'官方车衣'
     byline.textContent = own?t.credit:''
@@ -293,10 +293,70 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) 
     if (t.src) body.querySelector('image').setAttribute('href',t.src)
     for (const swatch of swatches.children) swatch.setAttribute('aria-pressed',swatch.dataset.key===t.key)
   }
+  const status=document.createElement('span')
+  status.setAttribute('role','status')
+  status.hidden=true
+  byline.after(status)
   function save(next) {
-    choices.set(id,next)
-    try {localStorage.setItem(storage(id),next)} catch {}
-    choose(next)
+    const commit=async()=>{
+      try {
+        if(saveLivery){
+          const result=await saveLivery({botId:id,livery:next})
+          if(result===false||result?.ok===false)throw Error('车衣保存失败')
+        }
+        choices.set(id,next)
+        let persisted=true
+        try {localStorage.setItem(storage(id),next);choices.delete(id)} catch {persisted=false}
+        choose(next)
+        status.hidden=true
+        return saveLivery?'已设为出战车衣':persisted?'已设为本机出战车衣':'仅本次会话生效'
+      } catch {
+        choose(livery(id,key,true).key)
+        status.hidden=false
+        return status.textContent='车衣保存失败，请重试'
+      }
+    }
+    // 快速切换时按选择顺序提交。 Serialize writes so the last selection wins.
+    const pending=(writes.get(id)??Promise.resolve()).then(commit)
+    writes.set(id,pending)
+    pending.finally(()=>{if(writes.get(id)===pending)writes.delete(id)})
+    return pending
+  }
+  studio.onclick=async()=>{
+    studio.disabled=true
+    try{
+      const html=await studioPage()
+      await writes.get(id)
+      if(!slot.isConnected)return
+      const dialog=document.createElement('dialog')
+      dialog.className='studio-dialog'
+      const frame=document.createElement('iframe')
+      frame.title='AIF1 3D 车库'
+      const close=document.createElement('button')
+      close.textContent='‹ 我的 Bot'
+      close.onclick=()=>dialog.close()
+      const url=URL.createObjectURL(new Blob([html],{type:'text/html'}))
+      frame.src=url+'#livery='+encodeURIComponent(select.value)
+      const channel=new MessageChannel()
+      channel.port1.onmessage=async({data})=>{
+        if(!slot.isConnected||typeof data!=='string'||!Object.hasOwn(catalog,data))return
+        const message=await save(data)
+        channel.port1.postMessage({key:data,message})
+      }
+      frame.onload=()=>frame.contentWindow.postMessage('aif1-garage','*',[channel.port2])
+      const dispose=()=>{
+        signal?.removeEventListener('abort',dispose)
+        channel.port1.close()
+        URL.revokeObjectURL(url)
+        dialog.remove()
+      }
+      dialog.onclose=dispose
+      signal?.addEventListener('abort',dispose,{once:true})
+      dialog.append(close,frame)
+      slot.append(dialog)
+      dialog.showModal()
+    }catch{status.hidden=false;status.textContent='车库加载失败，请重试'}
+    finally{studio.disabled=false}
   }
   const official = document.createElement('optgroup')
   official.label = '官方车衣'
@@ -319,5 +379,6 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) 
   }
   select.onchange = ()=>save(select.value)
   choose(livery(id,key,true).key)
+  writes.get(id)?.then(()=>{if(slot.isConnected)choose(livery(id,key,true).key)})
   addAero(slot,design,{saved,saveSetup,specs})
 }

@@ -1895,7 +1895,7 @@
         garage.replaceChildren(slot)
         ctx.garage().then(module=>{
           if (!slot.isConnected) return
-          module.drawGarage(slot,{id,design,version:selected,livery:replay?.liveries?.[seat] ?? e.livery,
+          module.drawGarage(slot,{id,design,version:selected,signal:ctx.signal,saveLivery:ctx.saveLivery,livery:replay?.liveries?.[seat] ?? e.livery,
             saved:readSetup(id,selected),saveSetup:car=>localStorage.setItem(setupKey(id,selected),JSON.stringify(car))})
         }).catch(()=>{slot.textContent='赛车设定加载失败，请检查车库资源。'})
       }
@@ -2989,6 +2989,8 @@
         }
         const ctx = model(data)
         ctx.garage = garage
+        ctx.signal = this.#screen.signal
+        ctx.saveLivery = this.services?.saveLivery?.bind(this.services)
         ctx.fleet = fleet
         ctx.viewer = this.viewer3D || hostedViewer
         if (this.services?.restore) {

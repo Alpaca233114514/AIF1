@@ -150,7 +150,7 @@ export async function connectCollection({vehicle,redraw}){
     reveal(key)
     body.dataset.team=key||'bare'
   }
-  async function choose(key,file){
+  async function choose(key,file,initialLoad=false){
     if(locked)return
     const id=++serial
     wanted=key
@@ -166,6 +166,11 @@ export async function connectCollection({vehicle,redraw}){
       if(key===edition&&file)savedCover=custom
       current=key
       describe(key)
+      if(!initialLoad&&window.entryPort){
+        if(key&&key!==edition)window.entryPort.postMessage(key)
+        else if(key===edition&&panels.adachi&&!savedCover)window.entryPort.postMessage('adachi')
+        else notify('仅预览，出战车衣保持不变')
+      }
       redraw()
       return true
     }catch(error){
@@ -221,8 +226,11 @@ export async function connectCollection({vehicle,redraw}){
     }catch(error){console.error(error);notify('导出失败，请重试。')}
     finally{locked=false;disable(false);$('#download span').textContent='导出模型'}
   }
+  window.addEventListener('aif1-entry',({detail})=>{
+    if(body.dataset.team===(detail.key==='adachi'?edition:detail.key))notify(detail.message)
+  })
   const request=new URLSearchParams(location.search).get('livery')??new URLSearchParams(location.hash.slice(1)).get('livery')
   const initial=isAutumn||request==='adachi'?edition:request==='bare'?null:Object.hasOwn(catalog,request)?request:keys[0]
-  await choose(initial)
+  await choose(initial,null,true)
   return {step,stem,label:()=>catalog[current]?.name||plain.name,reveal:()=>reveal(current)}
 }
