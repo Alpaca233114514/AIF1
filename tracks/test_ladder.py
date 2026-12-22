@@ -8,7 +8,8 @@ from copy import deepcopy
 from pathlib import Path
 
 from game import CIRCUITS, IDS, ROOT, read_circuits
-from ladder import Ladder, admission, audit
+from ladder import Ladder, VOID_COOLDOWN, admission, audit, main
+from weekend import VoidWeekend
 from ladder_rules import MODES, board, championship, points, schedule, qualifying_grid
 from workshop import request, PRESETS
 
@@ -151,6 +152,45 @@ class RatingTests(unittest.TestCase):
 
 
 class CircuitLedgerTests(unittest.TestCase):
+    def test_void_weekend_defers_only_that_draw_across_restart(self):
+        roster = entries(2)
+        for i,e in enumerate(roster.values()):
+            e["revision"] = i+1
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"watch.db"
+            league = Ladder(path)
+            try:
+                first = league.next_plan([],roster,True)
+                with patch.object(league,"roster",return_value=roster), patch.object(
+                        league,"weekend",side_effect=VoidWeekend("no times")), patch("ladder.time.time",return_value=100):
+                    with self.assertRaises(VoidWeekend):
+                        league.run(1,new_only=True)
+            finally:
+                league.close()
+            league = Ladder(path)
+            try:
+                self.assertEqual(league.events(),[])
+                with patch("ladder.time.time",return_value=101):
+                    self.assertNotEqual(league.next_plan([],roster,True)["track"],first["track"])
+                    changed = deepcopy(roster)
+                    changed["0"]["revision"] += 5
+                    self.assertEqual(league.next_plan([],changed,True),first)
+                    with patch("ladder.CIRCUITS",{first["track"]:first["kind"]}):
+                        self.assertIsNone(league.next_plan([],roster,True))
+                with patch("ladder.time.time",return_value=100+VOID_COOLDOWN):
+                    self.assertEqual(league.next_plan([],roster,True),first)
+            finally:
+                league.close()
+
+    def test_watch_survives_void_but_reports_unexpected_errors(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.argv",["ladder.py","watch","--new-only",
+                "--db",str(Path(tmp)/"watch.db")]), patch("ladder.time.sleep") as sleep, patch("builtins.print") as log:
+            with patch.object(Ladder,"run",side_effect=[VoidWeekend("no times"),RuntimeError("broken")]):
+                with self.assertRaisesRegex(RuntimeError,"broken"):
+                    main()
+            sleep.assert_called_once()
+            self.assertEqual(json.loads(log.call_args.args[0])["void"],"no times")
+
     def test_first_open_race(self):
         for changed in (False,True):
             with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:

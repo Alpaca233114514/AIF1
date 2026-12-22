@@ -9,6 +9,10 @@ from direct import ALLOWANCE, ENERGY, DirectQ, VERSION as DIRECT
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
 
+class VoidWeekend(RuntimeError):
+    """A session ended without a scoreable result."""
+
+
 def apply_drops(order, penalties):
     grid = order[:]
     drops = Counter()
@@ -67,7 +71,8 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
             if not failed:
                 break
         else:
-            raise RuntimeError(f"{stage} 超时或全员无成绩，本场不计分，诊断回放 {path}")
+            reason = "超时" if result["match_wall_exceeded"] else "全员无成绩"
+            raise VoidWeekend(f"{stage} {reason}，本场不计分，诊断回放 {path}")
         order = [entrants[i] for i in q["order"]]
         cut = STAGES[stage][1] or len(order)
         prior = order[:cut]
