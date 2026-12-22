@@ -60,6 +60,15 @@ export async function s01Panels(){
   return panels
 }
 
+export async function communityPanels(){
+  const panels=await s01Panels()
+  const files=Object.fromEntries(Object.entries(panels).map(([key,data])=>[key+'.png',data]))
+  for(const key of ['bokuyaba','bloom-into-you','botan','saki']){
+    files[key+'.webp']=(await readFile('assets/community/'+key+'.webp')).toString('base64')
+  }
+  return files
+}
+
 async function optionalArt(key){
   for(const path of ['assets/'+key+'.png','tmp/meow-wraps/'+key+'.webp']){
     try{return await readFile(path)}
@@ -115,7 +124,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
     if(baked&&art.length)art.push(...await bake(keys,pictures))
   }
   if(!arena&&!autumn){
-    for(const [key,data] of Object.entries(await s01Panels()))art.push(block('art-'+key,Buffer.from(data,'base64')))
+    for(const [file,data] of Object.entries(await communityPanels()))art.push(block('art-'+file.split('.')[0],Buffer.from(data,'base64')))
   }
   if(art.length||arena){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)
