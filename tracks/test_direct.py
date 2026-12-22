@@ -4,12 +4,44 @@ from unittest.mock import patch
 
 from arena.recording import Recorder
 from direct import DirectQ, DirectRace, DirectSprint, VERSION
-from drivers.free import Driver
+from drivers.free import Driver, grip20_pedal
+from drivers.feedback import Feedback
 from workshop import PRESETS
 from verify import verify
 
 
 class DirectTests(unittest.TestCase):
+    def test_grip20_sample_unloads_locked_and_spinning_wheels(self):
+        car = dict(v=40.,ay=12.,slip_ratio=[0.]*4,yaw=0.)
+        braking,_ = grip20_pedal(car,-1.,0)
+        car["slip_ratio"][0] = -.2
+        self.assertGreater(grip20_pedal(car,-1.,0)[0],braking)
+        car["slip_ratio"][2] = .25
+        pedal,boost = grip20_pedal(car,1.,1)
+        self.assertLess(pedal,.4)
+        self.assertEqual(boost,0)
+
+    def test_grip20_samples_finish_dynamic_rain(self):
+        from grip20.weather import WeatherRace
+        from grip20 import native
+        try:
+            game = WeatherRace(2,0,[PRESETS[0]]*2,track="shanghai",physics="grip-20",
+                               mode="short",weather="rain",weather_seed=2)
+        except native.CompilerUnavailable as exc:
+            self.skipTest(str(exc))
+        game.sample_stride = 0
+        bots = [Feedback(game.observe(0)),Driver(game.observe(1))]
+        while not game.done:
+            commands = {}
+            for i,bot in enumerate(bots):
+                if game.driver_active(i):
+                    values = bot.drive(game.observe(i))
+                    commands[i] = game.decode(i,"D "+" ".join(map(str,values[:4])))
+            game.step(commands)
+        for car in game.cars:
+            self.assertIn("WET",car["used"])
+            self.assertEqual((car["flag"],car["completed"]),("CHEQUERED",12))
+
     def test_no_advice_on_wire(self):
         for cls,opts in [(DirectSprint,{}),(DirectQ,dict(stage="Q")),(DirectRace,dict(mode="short"))]:
             game = cls(2,0,PRESETS[:2],track="shanghai",**opts)

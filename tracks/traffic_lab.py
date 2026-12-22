@@ -6,6 +6,7 @@ from math import sqrt
 from pathlib import Path
 
 from direct_lab import run
+from drivers.free import grip20_pedal
 from short_lab import PLANS, simulate, WeekendPilot
 
 
@@ -64,25 +65,7 @@ class PackPilot(ExitPilot):
         c = obs["car"]
         if not self.grip20_control or obs.get("physics")!="grip-20" or c.get("lane")!="TRACK":
             return pedal,steer,boost,pit,q
-        v = c["v"]
-        ratio = c["slip_ratio"]
-        # 制动与转向共享抓地。 Reserve tyre force for cornering and release locked wheels.
-        if pedal<0:
-            limit = min(.52,.285+.000043*v*v)
-            limit *= max(.55,1.-abs(c["ay"])*.019)
-            if self.emergency:
-                limit = max(limit,min(.65,.36+.00006*v*v))
-            if min(ratio)<-.16:
-                limit *= .45
-            pedal = max(pedal,-limit)
-        else:
-            # 后轮空转时先收油。 Unload spinning rears before asking for boost.
-            spin = max(ratio[2:])
-            limit = min(1.,.69+.006*v)-min(.33,abs(c["ay"])*.017)
-            if spin>.14 or abs(c["yaw"])>.22:
-                limit *= .35
-            pedal = min(pedal,limit)
-            boost = int(boost and pedal>.78 and spin<.09)
+        pedal,boost = grip20_pedal(c,pedal,boost,self.emergency)
         return pedal,steer,boost,pit,q
 
     adaptive_traffic = True

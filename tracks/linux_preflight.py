@@ -27,7 +27,8 @@ def check(folder):
     practice = rank("test","tracks/drivers/free.py","--opp","ai:aif1:feedback",
                     "--track","shanghai","-o",folder/"practice.json")
     if (practice["status"]!="done" or practice["ranked"] or practice["session"]!="FP"
-            or not any(row["best_ms"] for row in practice["seats"])):
+            or len(practice["seats"])!=2
+            or any(not row["best_ms"] or row["reason"]!="session_complete" for row in practice["seats"])):
         raise RuntimeError("practice failed")
     print("Practice",practice["seats"],flush=True)
     for team in ("free","feedback"):
@@ -42,10 +43,11 @@ def check(folder):
             raise RuntimeError("single entrant started a race")
     result = ladder("run","--new-only")
     event, = result["events"]
-    if (len(event["qualifying"]["sessions"])!=1 or event["laps"]!=12
+    if ([s["stage"] for s in event["qualifying"]["sessions"]]!=["Q"] or event["laps"]!=12
             or {c["team"] for c in event["cars"]}!={"free","feedback"}
-            or any(c["faults"] or c["q_faults"] or c["retired"] for c in event["cars"])):
-        raise RuntimeError("ranked session failed")
+            or any(c["faults"] or c["q_faults"] or c["retired"] or not c["qualifying"]
+                   or c["status"]!="OK" or c["completed"]!=12 for c in event["cars"])):
+        raise RuntimeError(f"ranked session failed: {[(c['team'], c['status'], c['completed'], c['reason']) for c in event['cars']]}")
     print("Race",[(c["team"],c["grid"],c["status"],c["completed"]) for c in event["cars"]])
     audit = ladder("audit")
     if audit["events"]!=1 or audit["replays"]!=2 or ladder("run","--new-only")["completed"]:
