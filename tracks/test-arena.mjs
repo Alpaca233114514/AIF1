@@ -476,6 +476,13 @@ try {
       await range.fill('30')
       await visit('环绕')
       assert.ok(await tag.isHidden())
+      const styles=await pick('.arena-theater .rk-watch select').evaluateAll(selects=>selects.map(el=>{
+        const css=getComputedStyle(el)
+        return [el.offsetHeight,css.backgroundColor,css.border,css.borderRadius,css.font,css.padding]
+      }))
+      assert.equal(styles.length,2)
+      assert.ok(styles[0][0]>=32)
+      assert.deepEqual(styles[0],styles[1])
       await page.keyboard.press('Escape')
       await pick('.rk-theater[aria-label="剧场模式"]').waitFor()
       assert.equal(await range.inputValue(),'30')
