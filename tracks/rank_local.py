@@ -9,6 +9,7 @@ from arena import budget, core
 from constructor import normalize
 from game import IDS, GRIP19, RIGID, ROOT
 from direct import DirectQ
+from drivers.pack import TIERS
 from grand_prix import GrandPrix, LADDER_LAPS, LADDER_VERSION
 from ladder import Ladder, equipment
 from ladder_rules import LADDER_GRID
@@ -20,6 +21,7 @@ OPPONENTS = {"ai:aif1:"+Path(name).stem:DRIVERS/name for name in
 
 
 PRACTICE = {"ai:aif1:"+name:DRIVERS/(name+".py") for name in ("free","feedback","passer")}
+PRACTICE.update(dict.fromkeys(TIERS,DRIVERS/"pack.py"))
 
 
 def local_test(args, save):
@@ -47,9 +49,7 @@ def local_test(args, save):
                 raise ValueError("车队尚未报名，请指定已登记的 --team 或使用 --design")
             design = equipment(entry,track)
     slot = int(args.swap)
-    drivers = [opponents[key] for key in ids]
-    drivers.insert(slot,args.file)
-    names = ids[:]
+    names = [TIERS[key][0] if key in TIERS else key for key in ids]
     names.insert(slot,args.team or "player")
     if len(set(names))!=len(names):
         raise ValueError("车队名与对手重名")
@@ -59,7 +59,9 @@ def local_test(args, save):
     if args.f1:
         # 复用计时和删圈判定，不产生发车表。 Reuse lap validation without creating a grid.
         game = partial(DirectQ,track=track,designs=designs,physics=RIGID,stage="Q")
-    commands = [core.command_for(path, ROOT/"runs"/"rank-build") for path in drivers]
+    build = ROOT/"runs"/"rank-build"
+    commands = [core.command_for(opponents[key],build)+([key] if key in TIERS else []) for key in ids]
+    commands.insert(slot,core.command_for(args.file,build))
     result, doc = core.run_match(game, commands, names, seed, record="actions")
     rows = []
     for name,car,bot in zip(names,result["stats"]["cars"],result["bots"]):
@@ -73,7 +75,11 @@ def local_test(args, save):
         timing = result["stats"]["qualifying"]
         out.pop("score")
         out.update(session="FP",ranked=False,physics=RIGID)
+        seats = ids[:]
+        seats.insert(slot,None)
         for i,row in enumerate(rows):
+            if seats[i] in TIERS:
+                row["bot_id"] = seats[i]
             best = timing["best_ms"][i]
             row.update(best_ms=best,rank=timing["order"].index(i)+1 if best is not None else None,
                        valid_laps=sum(not lap["deleted"] for lap in timing["attempts"][i]))
@@ -142,8 +148,9 @@ def run(args, save, output_path):
                     tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
         pool = PRACTICE if args.f1 else OPPONENTS
-        return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in pool.items()
-                                         if args.q.casefold() in k.casefold()])
+        rows = [dict(bot_id=k,name=TIERS[k][0] if k in TIERS else p.stem) for k,p in pool.items()]
+        return dict(local=True,opponents=[r for r in rows if args.q.casefold() in
+                                         (r["bot_id"]+" "+r["name"]).casefold()])
     if args.cmd in ("logs","test-replay"):
         raise ValueError("本地试跑时用 -o 保存回放，本地账本不保留私密日志")
     db = args.db or DB

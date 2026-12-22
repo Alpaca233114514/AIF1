@@ -7,6 +7,7 @@ from game import IDS
 root = Path(__file__).resolve().parents[1]
 files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
+files += ["tracks/drivers/pack.py"]
 files += ["tracks/"+name for name in (
     "GRIP20.md","bench_grip20.py","arena_export.py","test_grip20.py","test_grip20_parts.py",
     "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py","test_grip20_contacts.py",

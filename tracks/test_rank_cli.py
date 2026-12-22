@@ -69,6 +69,15 @@ class RankClientTests(unittest.TestCase):
         self.cli("--local","--f1","test",self.src,"--opp","ai:aif1:vector",code=2)
         self.assertFalse(self.calls)
 
+    def test_f1_practice_tiers(self):
+        tiers = self.cli("--local","--f1","opponents","--q","陪练")["opponents"]
+        self.assertEqual([(r["bot_id"],r["name"]) for r in tiers],
+                         [("ai:aif1:weak","弱陪练"),("ai:aif1:medium","中陪练"),("ai:aif1:strong","强陪练")])
+        self.assertFalse(self.cli("--local","opponents","--q","陪练")["opponents"])
+        self.cli("--local","--f1","test",self.src,"--opp","ai:aif1:weak","--opp","ai:aif1:weak",code=2)
+        self.cli("--local","test",self.src,"--opp","ai:aif1:strong",code=2)
+        self.assertFalse(self.calls)
+
     def test_no_fallback_to_default_sport(self):
         self.cli("--game","absent","submit",self.src,code=2)
         self.cli("test",self.src,"--game","soccer_2v2",code=2)
