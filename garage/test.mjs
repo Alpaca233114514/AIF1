@@ -56,18 +56,23 @@ try{
   await page.keyboard.press('ArrowRight')
   assert.equal(await body.getAttribute('data-cam'),'left')
   await page.click('#catalog')
-  assert.equal(await page.locator('#grid button').count(),29)
+  const community=[
+    ['yakumo','08','Subitto'],['saigyouji','09','Subitto'],
+    ['bokuyaba','71','Alpaca233114514'],['bloom-into-you','72','Alpaca233114514'],
+    ['botan','73','Alpaca233114514'],['saki','74','Alpaca233114514']
+  ]
+  assert.equal(await page.locator('#grid button').count(),Object.keys(teams).length+community.length+2)
   await page.click('#grid [data-team="adachi-autumn"]')
   await selected('adachi-autumn')
   assert.equal(await page.isVisible('#art-tools'),true)
   assert.equal(await page.isVisible('#race'),false)
   assert.equal(await page.isVisible('#gallery'),false)
   if(!checkWraps){
-    for(const [key,no] of [['yakumo','08'],['saigyouji','09']]){
+    for(const [key,no,artist] of community){
       await selectCar(page,key)
-      assert.match(await page.textContent('#variant'),/社区车衣 · Subitto/)
+      assert.equal(await page.textContent('#variant'),'社区车衣 · '+artist)
       const meta=checkModel(await download(page,'#download',no+'-'+key+'.glb'),key)
-      assert.match(meta.credits,/Subitto/)
+      assert.ok(meta.credits.includes(artist))
       assert.equal(meta.numbered,false)
     }
   }
