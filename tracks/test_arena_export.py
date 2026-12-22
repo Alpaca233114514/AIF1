@@ -8,6 +8,9 @@ from pathlib import Path
 from arena_export import export, preview, project, website, race_records
 
 
+COMMUNITY = {"bokuyaba.webp", "bloom-into-you.webp", "botan.webp", "saki.webp"}
+
+
 class ArenaExportTests(unittest.TestCase):
     def test_tread_channels_and_legacy_life(self):
         car = dict(s=2, tyres=dict(life=[1., .5, .25, 0]), graining=[0, .25, .5, 1],
@@ -117,7 +120,7 @@ class ArenaExportTests(unittest.TestCase):
             website(dict(events=[]), root / "site", garage)
             assets = root / "site/aif1-3d"
             self.assertEqual((assets / "gpt-atlas.webp").read_bytes(), wrap)
-            self.assertEqual(len(list(assets.glob("*.webp"))), 1)
+            self.assertEqual({p.name for p in assets.glob("*.webp")}, COMMUNITY | {"gpt-atlas.webp"})
             self.assertIn('"gpt-atlas": "gpt-atlas.webp"', (assets / "art.js").read_text("utf8"))
 
     def test_meow_panels_and_driverless_web_bundle(self):
@@ -168,7 +171,13 @@ class ArenaExportTests(unittest.TestCase):
             self.assertTrue((site / "LICENSE.txt").is_file())
             self.assertTrue((site / "aif1-3d/fuhd.js").is_file())
             self.assertTrue((site / "aif1-3d/temporal.js").is_file())
-            self.assertFalse(list(site.rglob("*.webp")))
+            self.assertEqual({p.name for p in site.rglob("*.webp")}, COMMUNITY)
+            assets = site / "aif1-3d"
+            art = (assets / "art.js").read_text("utf8")
+            for name in COMMUNITY:
+                self.assertIn(f'"{Path(name).stem}": "{name}"', art)
+                self.assertEqual((assets / name).read_bytes(),
+                                 (Path(__file__).resolve().parents[1] / "assets/community" / name).read_bytes())
             manifest = json.loads((site / "season.json").read_text("utf8"))
         self.assertEqual(manifest["boardLabel"], "AIF1 · 赛季总榜")
         self.assertEqual(manifest["myId"], "AIF1")

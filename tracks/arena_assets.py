@@ -105,7 +105,7 @@ def credits():
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
         "Yakumo 08 and Saigyouji 09 by Subitto, adapted from S01 for LC26. See docs/s01.md.\n"
-        "Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
+        "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")
     ])
@@ -114,8 +114,8 @@ def credits():
 @functools.lru_cache(maxsize=1)
 def studio_template():
     # 只打包车库程序与车体，站点车衣单独传入。 Never collect local art implicitly.
-    script = """import {buildGarage,s01Panels} from './garage/pack.mjs'
-    process.stdout.write(JSON.stringify([await buildGarage({arena:true}),await s01Panels()]))"""
+    script = """import {buildGarage,communityPanels} from './garage/pack.mjs'
+    process.stdout.write(JSON.stringify([await buildGarage({arena:true}),await communityPanels()]))"""
     html, panels = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT.parent))
     return html.encode(), panels
 
@@ -127,7 +127,9 @@ def build(destination, art=None):
     else:
         panels = {key + ".webp": data for key, data in artwork(art).items()}
     template, builtin = studio_template()
-    panels = {**panels, **{key + ".png": base64.b64decode(data) for key, data in builtin.items()}}
+    for name, data in builtin.items():
+        if name.endswith(".png") or name not in panels:
+            panels[name] = base64.b64decode(data)
     for name, data in panels.items():
         if not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
             raise ValueError(f"无效的车衣文件名 {name}")
@@ -154,7 +156,10 @@ def offline(art=None):
     panels = {key: "data:image/webp;base64," + base64.b64encode(data).decode()
               for key, data in artwork(art).items()}
     html, builtin = studio_template()
-    panels.update({key: "data:image/png;base64," + data for key, data in builtin.items()})
+    for name, data in builtin.items():
+        key, fmt = name.split(".")
+        if fmt == "png" or key not in panels:
+            panels[key] = f"data:image/{fmt};base64," + data
     garage = {"art.js": "export const art=" + json.dumps(panels),
               **{name: path.read_text("utf8") for name, path in GARAGE.items()}}
     files = [block("modules", code), block("garage", json.dumps(garage).encode()),
