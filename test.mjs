@@ -31,7 +31,7 @@ try{
     const name=teams[key].no+'-'+key+'.glb'
     const bytes=await download(page,'#download',name)
     const meta=checkModel(bytes,key)
-    assert.equal(meta.numbered,!existsSync('assets/'+key+'.png'))
+    assert.equal(meta.numbered,!existsSync('assets/'+key+'.png')&&!existsSync('tmp/meow-wraps/'+key+'.webp'))
     const path='models/'+name
     if(writing&&!existsSync(path))await writeFile(path,bytes,{flag:'wx'})
     console.log(name,bytes.length,'bytes')

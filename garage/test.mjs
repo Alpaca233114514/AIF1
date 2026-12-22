@@ -7,7 +7,8 @@ import {teams} from '../liveries.js'
 import {selectCar,download,checkModel} from './checks.mjs'
 
 const args=process.argv.slice(2).filter(arg=>!arg.startsWith('--'))
-const url=pathToFileURL(args[0]||'AIF1-Garage.html').href
+const checkWraps=process.argv.includes('--check-wraps')
+const url=pathToFileURL(args[0]||'AIF1-Garage.html').href+(checkWraps?'?livery=bare':'')
 const browser=await chromium.launch({channel:args[1]||process.env.AIF1_BROWSER||'chrome',headless:true,chromiumSandbox:true})
 try{
   const errors=[]
@@ -26,6 +27,10 @@ try{
   assert.equal(await body.getAttribute('data-triangles'),'536563')
   assert.equal(await page.title(),'AIF1 · 车库')
   assert.equal(await page.locator('#rt,#compare').count(),0)
+  if(checkWraps){
+    assert.equal(await page.locator('[id^="wrap-"]').count(),25)
+    await page.evaluate(()=>document.querySelectorAll('[id^="art-"][type="application/octet-stream"]').forEach(el=>el.remove()))
+  }
   const initial=await snapshot()
   await page.mouse.move(650,350)
   await page.mouse.down()
@@ -68,7 +73,39 @@ try{
     const shot=await snapshot()
     assert.ok(frames.every(f=>!f.equals(shot)),key+' unchanged')
     frames.push(shot)
-    checkModel(await download(page,'#download',no+'-'+key+'.glb'),key)
+    const bytes=await download(page,'#download',no+'-'+key+'.glb')
+    let atlas
+    const meta=checkModel(bytes,key,data=>{atlas=data})
+    if(checkWraps){
+      assert.equal(meta.numbered,false,key)
+      const source=await readFile('assets/'+key+'.png').catch(error=>{
+        if(error.code!=='ENOENT')throw error
+        return readFile('tmp/meow-wraps/'+key+'.webp')
+      })
+      // 从 GLB 取实际侧箱，与原画中心比对。 Compare the exported sidepod to the source portrait.
+      const error=await page.evaluate(async ([wrap,portrait])=>{
+        const decode=data=>createImageBitmap(new Blob([Uint8Array.fromBase64?
+          Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0))]))
+        const [map,art]=await Promise.all([decode(wrap),decode(portrait)])
+        const canvas=document.createElement('canvas')
+        canvas.width=1420;canvas.height=710
+        const ctx=canvas.getContext('2d',{willReadFrequently:true})
+        ctx.drawImage(map,-1420,-376)
+        const actual=ctx.getImageData(410,205,600,300).data
+        ctx.clearRect(0,0,1420,710)
+        ctx.drawImage(art,0,0,1420,710)
+        const expected=ctx.getImageData(410,205,600,300).data
+        map.close();art.close()
+        let sum=0,count=0
+        for(let i=0;i<actual.length;i+=4)if(expected[i+3]===255){
+          for(let j=0;j<3;j++)sum+=Math.abs(actual[i+j]-expected[i+j])
+          count++
+        }
+        return count>1000?sum/(count*3):Infinity
+      },[atlas.toString('base64'),source.toString('base64')])
+      assert.ok(error<12,key+' portrait RGB error '+error)
+      console.log(key,'RGB error',error.toFixed(2))
+    }
     if(frames.length%5===0)console.log(frames.length,'liveries checked')
   }
   await selectCar(page,'bare')

@@ -6,16 +6,23 @@ const plain={name:'素车',base:'#adb3bf',dark:'#616674',flash:'#d9dee8',line:'#
 const catalog={claude:teams.claude,gpt:teams.gpt,...teams,[edition]:autumnTeam}
 const keys=Object.keys(catalog)
 const art=new Map()
+export const bakedWrap=key=>embedded('wrap-'+key)
 
 export async function artwork(key){
   if(key===edition){
-    if($('#art-cover')||art.has('cover'))key='cover'
+    if($('#art-cover')||art.has('art-cover'))key='cover'
     else if(document.body.hasAttribute('data-autumn'))key='quartermaster-race'
   }
-  if(!art.has(key)&&document.getElementById('art-'+key)){
-    art.set(key,unpack('art-'+key).then(bytes=>new Blob([bytes],{type:'image/png'})))
+  return embedded('art-'+key)
+}
+
+function embedded(id){
+  if(!art.has(id)&&document.getElementById(id)){
+    art.set(id,unpack(id).then(bytes=>new Blob([bytes],{
+      type:new Uint8Array(bytes)[0]===0x89?'image/png':'image/webp'
+    })))
   }
-  return art.get(key)??null
+  return art.get(id)??null
 }
 
 // Vector paint chips share the palette and numbers of the actual atlas.

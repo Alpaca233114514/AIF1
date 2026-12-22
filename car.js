@@ -2,7 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
-import {paintAtlas,racePaint,separateWrapUV,alignRaceWrap,unwrapRaceCar} from './paint.js'
+import {paintAtlas,wrapTexture,racePaint,separateWrapUV,alignRaceWrap,unwrapRaceCar} from './paint.js'
 import {autumn,drawWrap,edition} from './itasha/autumn.js'
 import {teams,personal} from './liveries.js'
 
@@ -18,7 +18,7 @@ async function localArt(key){
 
 // The studio owns the lighting. Only the car, its current UVs and its material
 // are exported. The race packer also reads the AIF1 node and its numbered flag.
-export async function createCar({glb,artwork=localArt}={}){
+export async function createCar({glb,artwork=localArt,bakedWrap}={}){
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   if(!glb)glb=await (await fetch('./assets/chassis-low.glb')).arrayBuffer()
   const {scene:car}=await loader.parseAsync(glb,'')
@@ -63,10 +63,16 @@ export async function createCar({glb,artwork=localArt}={}){
     if(key!==null&&!special&&!Object.hasOwn(teams,key))throw Error('Unknown livery')
     const team=special?autumnTeam:teams[key]
     const id=++revision
-    const blob=team?(custom?.blob??await artwork(key)):null
+    const baked=team&&!special&&!custom?.blob&&await bakedWrap?.(key)
+    let blob=null
+    if(team){
+      try{blob=custom?.blob??await artwork(key)}
+      catch(error){if(!baked)throw error}
+    }
     if(id!==revision)return false
     let img=null
-    if(blob){
+    if(baked)img=await createImageBitmap(baked)
+    else if(blob){
       try{img=await createImageBitmap(blob)}
       catch(error){
         // A damaged bundled illustration should not prevent opening the car.
@@ -85,6 +91,12 @@ export async function createCar({glb,artwork=localArt}={}){
         map.colorSpace=T.SRGBColorSpace
         map.flipY=false
         map.anisotropy=8
+      }else if(baked){
+        const canvas=document.createElement('canvas')
+        canvas.width=img.width
+        canvas.height=img.height
+        canvas.getContext('2d').drawImage(img,0,0)
+        map=wrapTexture(canvas)
       }else if(team)map=paintAtlas({...team,numbered},img)
       const previous=paint.map
       // Keep a stable material reference for the real-time reflection pass.
@@ -99,7 +111,7 @@ export async function createCar({glb,artwork=localArt}={}){
       paint.needsUpdate=true
       if(previous&&previous!==blank.map)previous.dispose()
       const artist=numbered?'AIF1 team colours and numbers.':(img&&custom?.credit)||team?.credit
-      originalArt=img?{blob,credit:artist}:null
+      originalArt=img&&blob?{blob,credit:artist}:null
       Object.assign(car.userData,{livery:key,numbered,credits:credits+(artist?' '+artist:'')})
       current=key
       exported=null

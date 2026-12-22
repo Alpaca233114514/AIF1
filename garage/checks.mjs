@@ -14,7 +14,7 @@ export async function download(page,button,expected){
   }finally{await file.delete()}
 }
 
-export function checkModel(data,key){
+export function checkModel(data,key,checkWrap){
   assert.equal(data.toString('ascii',0,4),'glTF')
   assert.equal(data.readUInt32LE(8),data.length)
   const gltf=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)))
@@ -25,7 +25,10 @@ export function checkModel(data,key){
   const paint=gltf.materials.find(m=>m.name==='AIF1_Wrap')
   const texture=gltf.textures[paint.pbrMetallicRoughness.baseColorTexture.index]
   const image=gltf.images[texture.source]
-  assert.ok(gltf.bufferViews[image.bufferView].byteLength>100000,key)
+  const view=gltf.bufferViews[image.bufferView]
+  assert.ok(view.byteLength>100000,key)
+  const offset=28+data.readUInt32LE(12)+(view.byteOffset??0)
+  checkWrap?.(data.subarray(offset,offset+view.byteLength))
   assert.ok([...gltf.buffers,...gltf.images].every(resource=>!resource.uri))
   let triangles=0
   for(const mesh of gltf.meshes)for(const p of mesh.primitives){

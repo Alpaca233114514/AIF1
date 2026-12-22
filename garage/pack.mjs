@@ -35,13 +35,42 @@ async function boot(){
 }
 
 async function optionalArt(key){
-  try{return block('art-'+key,await readFile('assets/'+key+'.png'))}
-  catch(error){if(error.code!=='ENOENT')throw error}
+  for(const path of ['assets/'+key+'.png','tmp/meow-wraps/'+key+'.webp']){
+    try{return await readFile(path)}
+    catch(error){if(error.code!=='ENOENT')throw error}
+  }
+}
+
+// 打包时复用实车画布，整车只采样一张贴图。 Bake the same atlas the live garage paints.
+async function bake(keys,pictures){
+  const {chromium}=await import('playwright-core')
+  const bundle=await build({entryPoints:['paint.js'],bundle:true,write:false,format:'iife',globalName:'paint'})
+  const browser=await chromium.launch({channel:process.env.AIF1_BROWSER||'chrome',headless:true,chromiumSandbox:true})
+  try{
+    const page=await browser.newPage({offline:true})
+    await page.addScriptTag({content:bundle.outputFiles[0].text})
+    const wraps=[]
+    for(const [i,key] of keys.entries()){
+      if(!pictures[i])continue
+      const data=await page.evaluate(async ([team,source])=>{
+        const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(source):Uint8Array.from(atob(source),c=>c.charCodeAt(0))
+        const bitmap=await createImageBitmap(new Blob([bytes]))
+        try{
+          const map=paint.paintAtlas(team,bitmap)
+          return map.image.toDataURL('image/webp',.98)
+        }finally{bitmap.close()}
+      },[teams[key],pictures[i].toString('base64')])
+      if(!data.startsWith('data:image/webp;base64,'))throw Error('Failed to bake '+key)
+      wraps.push(block('wrap-'+key,Buffer.from(data.split(',')[1],'base64')))
+    }
+    console.log('Baked',wraps.length,'/',keys.length,'illustrated wraps')
+    return wraps
+  }finally{await browser.close()}
 }
 
 // One document for the local server and the offline file. The autumn preset
 // only embeds its own optional image, even in a checkout full of private art.
-export async function buildGarage({autumn=false,cover,race=false}={}){
+export async function buildGarage({autumn=false,cover,race=false,baked=false}={}){
   const credits=await Promise.all(['three','three-mesh-bvh','three-gpu-pathtracer'].map(async name=>
     name+'\n'+await text('node_modules/'+name+'/LICENSE')))
   const decoder=await text('node_modules/three/examples/jsm/libs/meshopt_decoder.module.js')
@@ -53,7 +82,12 @@ export async function buildGarage({autumn=false,cover,race=false}={}){
   ])
   const keys=autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
   const pictures=await Promise.all(keys.map(optionalArt))
-  const art=pictures.filter(Boolean)
+  const art=pictures.flatMap((data,i)=>data?[block('art-'+keys[i],data)]:[])
+  if(!autumn){
+    const missing=keys.filter((key,i)=>!pictures[i])
+    if(missing.length)console.warn('Numbered only (no PNG or WebP):',missing.join(', '))
+    if(baked&&art.length)art.push(...await bake(keys,pictures))
+  }
   if(art.length){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)
     credits.push(meow,await text('docs/meow-LICENSE.txt'),...new Set(artists.filter(name=>name!==meow)))
@@ -79,7 +113,7 @@ export async function pack(args){
   const race=options.includes('--race')
   const [preset,cover,extra]=options.filter(arg=>arg!=='--race')
   if((preset&&preset!=='--autumn')||extra||(race&&!preset))throw Error('Expected [output.html] [--autumn [cover.png] [--race]]')
-  const page=await buildGarage({autumn:preset==='--autumn',cover,race})
+  const page=await buildGarage({baked:true,autumn:preset==='--autumn',cover,race})
   await writeFile(output,page,{flag:'wx'})
   console.log(output,Buffer.byteLength(page),'bytes')
 }

@@ -3,7 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {createCar} from '../car.js'
 import {panels,contact,background} from './lighting.js'
 import {$,all,pressed,unpack} from './ui.js'
-import {artwork,connectCollection} from './collection.js'
+import {artwork,bakedWrap,connectCollection} from './collection.js'
 import {connectCamera} from './photo.js'
 import {connectReflections} from './reflections.js'
 
@@ -29,7 +29,7 @@ async function studio(){
  web.shadowMap.enabled=true;web.shadowMap.type=T.PCFSoftShadowMap;web.shadowMap.autoUpdate=false
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(22,1,.014,88)
 
- const vehicle=await createCar({glb:await unpack('model'),artwork})
+ const vehicle=await createCar({glb:await unpack('model'),artwork,bakedWrap})
  const {car,paint:coat}=vehicle
  car.traverse(o=>{
     if(!o.isMesh)return
