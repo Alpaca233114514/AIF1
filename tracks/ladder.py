@@ -33,6 +33,9 @@ class StaleWeekend(ValueError):
     pass
 
 
+VOID_COOLDOWN = 15*60
+
+
 def dump(data):
     return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"))
 
@@ -173,7 +176,7 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=Fa
         if not result["match_wall_exceeded"]:
             break
     else:
-        raise RuntimeError("两次触发全场墙钟时限，本场不计分")
+        raise weekend.VoidWeekend("两次触发全场墙钟时限，本场不计分")
     path = save_replay(folder,replay)
     records = {}
     for i,(name,c,b) in enumerate(zip(names,result["stats"]["cars"],result["bots"])):
@@ -225,6 +228,8 @@ class Ladder:
           PRIMARY KEY(rules,team,track,ticket));
         CREATE TABLE IF NOT EXISTS races(id INTEGER PRIMARY KEY,rules TEXT,series TEXT,data TEXT);
         CREATE INDEX IF NOT EXISTS raceSeries ON races(rules,series,id);
+        CREATE TABLE IF NOT EXISTS deferred_weekends(rules TEXT,track TEXT,revisions TEXT,retry_at REAL,
+          PRIMARY KEY(rules,track,revisions));
         CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
         CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
         """)
@@ -499,14 +504,30 @@ class Ladder:
         return dict(rules=self.race_rules(six=six),circuits=CIRCUITS,races=len(events),updated=now(),
                     standings=board(events,roster,CIRCUITS,samples=samples),**extra_tables(events,roster))
 
+    def next_plan(self,events,roster,new_only):
+        rows = self.db.execute("SELECT track,revisions FROM deferred_weekends WHERE rules=? AND retry_at>?",
+                               (self.race_rules(),time.time()))
+        deferred = {(track,tuple(json.loads(revisions))) for track,revisions in rows}
+        return schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR,new_only=new_only,deferred=deferred)
+
     def run(self,count,*,new_only=False):
         races=[]
         for _ in range(count):
             events,roster = self.events(),self.roster()
-            plan = schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR,new_only=new_only)
+            plan = self.next_plan(events,roster,new_only)
             if not plan:
                 break
-            races.append(self.weekend(plan,roster,"",len(events)))
+            try:
+                races.append(self.weekend(plan,roster,"",len(events)))
+            except weekend.VoidWeekend:
+                # 作废只临时跳过原阵容，不占用正式场次。 Defer only this exact field without scoring it.
+                revisions = sorted(roster[t]["revision"] for t in plan["teams"])
+                now_s = time.time()
+                with self.db:
+                    self.db.execute("DELETE FROM deferred_weekends WHERE retry_at<=?",(now_s,))
+                    self.db.execute("INSERT OR REPLACE INTO deferred_weekends VALUES(?,?,?,?)",
+                                    (self.race_rules(),plan["track"],dump(revisions),now_s+VOID_COOLDOWN))
+                raise
         return dict(completed=len(races),exhausted=len(races)<count,events=races,board=self.standings())
 
     def cup_config(self,name):
@@ -932,7 +953,7 @@ def main():
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
-            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS,classic=a.classic,new_only=a.new_only))
+            return dict(plan=league.next_plan(league.events(),league.roster(),a.new_only))
         if a.action=="board":
             if a.samples!=0 and not 40<=a.samples<=1000:
                 raise ValueError("samples 取 0 或 40 到 1000")
@@ -951,6 +972,10 @@ def main():
             start = time.monotonic()
             try:
                 result = league.run(a.count,new_only=a.new_only)
+            except weekend.VoidWeekend as exc:
+                print(dump(dict(void=str(exc),cooldown_s=VOID_COOLDOWN)),flush=True)
+                time.sleep(max(0.,60+start-time.monotonic()))
+                continue
             except StaleWeekend as exc:
                 print(dump(dict(retry=str(exc))),flush=True)
                 time.sleep(1)

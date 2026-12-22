@@ -17,6 +17,23 @@ python rank_cli.py --local --f1 opponents
 python rank_cli.py --local --f1 test tracks/drivers/free.py --opp ai:aif1:feedback --track shanghai -o fp.json
 ```
 
+### 第二版三档陪练
+
+| 练习赛和回放中的名称 | `--opp` 参数 | PackPilot 目标配速 | 最早出场 |
+| --- | --- | --- | --- |
+| 弱陪练 | `ai:aif1:weak` | 78% | 40 秒 |
+| 中陪练 | `ai:aif1:medium` | 88% | 30 秒 |
+| 强陪练 | `ai:aif1:strong` | 100% | 18 秒 |
+
+三档在 Grip-20 练习赛中错峰出场。配速是控制器参数，实际圈速取决于赛道和交通。可以单选，也可以一次试打三档。省略 `--opp` 仍与 Free 练习。
+
+```sh
+python -X utf8 rank_cli.py --local --f1 opponents --q 陪练
+python -X utf8 rank_cli.py --local --f1 test tracks/drivers/free.py --opp ai:aif1:weak --opp ai:aif1:medium --opp ai:aif1:strong --track shanghai -o fp-tiers.json.gz
+```
+
+### 正式提交
+
 正式比赛使用[已造车的车队](LADDER.md)。在一个终端运行调度器，在另一个终端提交。以下示例假定 Nova 和 Lynx 已在同一账本完成造车。
 
 ```sh

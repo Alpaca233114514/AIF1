@@ -8,7 +8,32 @@ def clip(x, bound):
     return max(-bound,min(bound,x))
 
 
+def grip20_pedal(c, pedal, boost, emergency=False):
+    v = c["v"]
+    ratio = c["slip_ratio"]
+    # 制动与转向共享抓地。 Reserve tyre force for cornering and release locked wheels.
+    if pedal<0:
+        limit = min(.52,.285+.000043*v*v)
+        limit *= max(.55,1.-abs(c["ay"])*.019)
+        if emergency:
+            limit = max(limit,min(.65,.36+.00006*v*v))
+        if min(ratio)<-.16:
+            limit *= .45
+        pedal = max(pedal,-limit)
+    else:
+        # 后轮空转时先收油。 Unload spinning rears before asking for boost.
+        spin = max(ratio[2:])
+        limit = min(1.,.69+.006*v)-min(.33,abs(c["ay"])*.017)
+        if spin>.14 or abs(c["yaw"])>.22:
+            limit *= .35
+        pedal = min(pedal,limit)
+        boost = int(boost and pedal>.78 and spin<.09)
+    return pedal, boost
+
+
 class Driver:
+    sample_control = True
+
     def __init__(self, obs, pace=1., width=0., plan=None, adaptive=False):
         rows = obs["layout"]
         self.length = obs["length"]
@@ -18,7 +43,9 @@ class Driver:
         self.line = [width*min(3.,r[1]-2)*tanh(r[0]*250) for r in rows]
         self.geom = obs.get("car",{}).get("pit",{}).get("geometry",{})
         self.pace = pace
-        if obs.get("surface",{}).get("raining") and plan is None:
+        self.rigid = self.sample_control and obs.get("physics")=="grip-20"
+        self.weather = self.rigid and obs.get("surface",{}).get("version")=="surface-3" and plan is None
+        if not self.weather and obs.get("surface",{}).get("raining") and plan is None:
             plan = (6,(6,6))
             self.pace *= .91
         self.plan = plan or (2,(round(.41*obs.get("total_laps",12)),3))
@@ -63,9 +90,28 @@ class Driver:
                     aim = 3. if other["left"]<=0 else -3.
         return speed,aim
 
+    def weather_pit(self, obs, planned):
+        c, surface = obs["car"], obs["surface"]
+        # 用公开预报提前一圈换雨胎。 Anticipate widespread rain before pit entry.
+        rain = [sum(surface[k])/len(surface[k]) for k in ("rain","rain_60","rain_120")]
+        if not obs["turn"]:
+            return 6 if surface["water"]>.1 or rain[1]>24 else planned
+        stock = c["available_sets"]
+        if c["compound"]=="WET":
+            if surface["water"]<.24 and max(rain)<10:
+                return 3 if stock["HARD"] else 2
+            return 6 if c["wear"]>.45 and stock["WET"] else 0
+        if (max(rain)>24 or surface["water"]>.25) and stock["WET"]:
+            return 6
+        if c["stops"] and c["wear"]>.78 and c["lap"]<obs["total_laps"]:
+            return 3 if stock["HARD"] else 2
+        return planned
+
     def drive(self, obs):
         c = obs["car"]
         pit = self.strategy(obs) if "pit" in c else 0
+        if self.weather and c["lane"]=="TRACK":
+            pit = self.weather_pit(obs,pit)
         q = 1
         if c.get("lane","TRACK")!="TRACK":
             return 0.,0.,0,pit,q
@@ -77,6 +123,16 @@ class Driver:
         index = max(0.,min(2.99,(grip-.72)/.14))
         j = int(index)
         speed = self.pace*sqrt((1-index+j)*self.profile[j][i]+(index-j)*self.profile[j+1][i])
+        if self.rigid:
+            # 低抓地时提前制动。 Slow before turn-in, especially on standing water.
+            surface = obs.get("surface",{})
+            water = max(surface.get(k,0.) for k in ("local","ahead_100","ahead_300"))
+            wet = c.get("compound")=="WET"
+            speed *= .94*(.76 if wet else 1.-.36*water)
+            if wet:
+                speed = min(speed,(57.-32.*c["wear"])/sqrt(max(.1,water)))
+            elif water>.04:
+                speed = min(speed,21./sqrt(water))
         aim = self.line[int((s+v*.45)/self.ds)%self.n]
         speed,aim = self.traffic(obs,k,speed,aim)
         if c.get("race_flag") in ("YELLOW","DOUBLE_YELLOW"):
@@ -111,7 +167,13 @@ class Driver:
         wheel = (atan(3.4*rate/velocity)+.08*(rate-c["yaw_rate"])+
                  clip(.34+max(0.,abs(diff)-.035)*12,1.)*diff)
         pedal = clip((speed-v)*(.42 if speed>v else .28)+.00007*v*v,1.)
-        return pedal,clip(wheel,.55),int(pedal>.7 and v<82),pit,q
+        boost = int(pedal>.7 and v<82)
+        if self.rigid:
+            pedal,boost = grip20_pedal(c,pedal,boost)
+            if wet and pedal>0:
+                pedal *= .68
+                boost = 0
+        return pedal,clip(wheel,.55),boost,pit,q
 
 
 if __name__=="__main__":

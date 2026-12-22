@@ -152,7 +152,7 @@ def signature(track, teams, roster):
     return (track,tuple(sorted((t,roster[t]["version"]) for t in teams)))
 
 
-def schedule(events, roster, catalog, *, classic=False, new_only=False):
+def schedule(events, roster, catalog, *, classic=False, new_only=False, deferred=()):
     if len(roster)<2:
         return None
     table = board(events,roster,catalog,False)
@@ -188,6 +188,9 @@ def schedule(events, roster, catalog, *, classic=False, new_only=False):
         for rest in combinations(pool,size-1):
             group = [pivot,*rest]
             available = [k for k in catalog if signature(k,group,roster) not in seen]
+            if deferred:
+                revisions = tuple(sorted(roster[t]["revision"] for t in group))
+                available = [k for k in available if (k,revisions) not in deferred]
             if not available:
                 continue
             counts = {t:Counter() for t in group}

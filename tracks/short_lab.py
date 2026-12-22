@@ -123,6 +123,8 @@ def simulate(track, factor, roster, q=False, cap=80, *, driver=None, observer=No
 
 
 class WeekendPilot(Passer):
+    sample_control = False
+
     def __init__(self,obs,style,plan,pace):
         super().__init__(obs,pace=pace/100,plan=PLANS[plan])
         self.style = style

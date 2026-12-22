@@ -46,7 +46,7 @@ class Feedback(Driver):
                 for lag in range(4):
                     self.memory[(index-lag)%n] = max(self.memory[(index-lag)%n],risk*(1-.19*lag))
             risk = self.memory[int((s%self.length)*n/self.length)]
-            self.pace = 1.095 - .045*risk - .04*max(0.,c.get("wear",0.)-.6)
+            self.pace = (1.035 if self.rigid else 1.095) - .045*risk - .04*max(0.,c.get("wear",0.)-.6)
         pedal,wheel,boost,pit,intent = super().drive(obs)
         if c.get("lane")=="GARAGE":
             if self.release is None:
