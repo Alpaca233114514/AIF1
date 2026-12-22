@@ -55,6 +55,28 @@ class LocalJudgeTests(unittest.TestCase):
                 self.assertEqual((ui / "aif1-3d/gpt.webp").read_bytes(), source.name.encode())
                 self.assertNotEqual((ui / "aif1-arena.js").read_text("utf8"), "old")
             self.assertEqual((site / "aif1-arena.js").read_text("utf8"), "old")
+            (fallback / "claude.webp").write_bytes(b"fallback")
+            (root / "assets").mkdir()
+            for key in ("gemini", "gpt", "private"):
+                (root / "assets" / (key + ".png")).write_bytes(b"png")
+            mixed = root / "mixed"
+            mixed.mkdir()
+            self.assertEqual(current_frontend(site, mixed), 3)
+            assets = mixed / "aif1-3d"
+            manifest = (assets / "art.js").read_text("utf8")
+            self.assertIn('"gemini": "gemini.png"', manifest)
+            self.assertIn('"claude": "claude.webp"', manifest)
+            self.assertEqual((assets / "gpt.webp").read_bytes(), b"aif1-3d")
+            self.assertFalse((assets / "private.png").exists())
+            self.assertTrue(STATIC.fullmatch("/aif1-3d/gemini.png"))
+            (root / "AIF1-Garage.html").touch()
+            baked = root / "baked"
+            baked.mkdir()
+            with patch("arena_local.artwork", return_value={"claude-atlas": b"wrap", "gpt-atlas": b"skip"}):
+                self.assertEqual(current_frontend(site, baked), 3)
+            assets = baked / "aif1-3d"
+            self.assertEqual((assets / "claude-atlas.webp").read_bytes(), b"wrap")
+            self.assertEqual((assets / "gpt.webp").read_bytes(), b"aif1-3d")
 
     @patch("arena_local.Ladder")
     def test_untrusted_source_never_starts_without_review(self, ladder):

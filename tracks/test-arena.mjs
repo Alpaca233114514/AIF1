@@ -489,6 +489,11 @@ try {
     const me = await panel.evaluate(el=>el.data.myId)
     const seat = await panel.evaluate(el=>el.data.events.find(e=>String(e.id)===location.hash.split('/').at(-1)).playback.names.indexOf(el.data.myId))
     assert.equal((await wrapped.getAttribute('data-liveries')).split(',')[seat],'astra')
+    if(process.env.AIF1_CHECK_WRAPS==='1'){
+      const grid=await wrapped.getAttribute('data-liveries')
+      assert.ok(grid)
+      assert.equal(await wrapped.getAttribute('data-baked'),grid)
+    }
     assert.ok((await pick('.focus3d').innerText()).endsWith(me))
     await tab('me').click()
     await pick('.rk-nav [data-nav="me"][aria-current]').waitFor()

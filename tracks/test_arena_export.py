@@ -105,6 +105,21 @@ class ArenaExportTests(unittest.TestCase):
         race_records(replay, event, {})
         self.assertEqual([r["lap"] for r in event["records"]], [2])
 
+    def test_baked_garage_only_exports_the_wrap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            garage = root / "garage.html"
+            wrap = b"RIFF1234WEBPtest"
+            def block(name, data):
+                encoded = base64.b64encode(gzip.compress(data)).decode()
+                return f'<script type="application/octet-stream" id="{name}">{encoded}</script>'
+            garage.write_text(block("art-gpt", b"original") + "\n" + block("wrap-gpt", wrap), "utf8")
+            website(dict(events=[]), root / "site", garage)
+            assets = root / "site/aif1-3d"
+            self.assertEqual((assets / "gpt-atlas.webp").read_bytes(), wrap)
+            self.assertEqual(len(list(assets.glob("*.webp"))), 1)
+            self.assertIn('"gpt-atlas": "gpt-atlas.webp"', (assets / "art.js").read_text("utf8"))
+
     def test_meow_panels_and_driverless_web_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
