@@ -3,7 +3,7 @@ import {basename} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {gzipSync} from 'node:zlib'
 import {build} from 'esbuild-wasm'
-import {teams,meow} from '../liveries.js'
+import {teams,meow,personal} from '../liveries.js'
 
 const text=path=>readFile(path,'utf8')
 async function bundle(){
@@ -32,6 +32,27 @@ async function boot(){
     document.getElementById('status').textContent='请用支持 WebGL 2 和解压缩的新版 Chrome 或 Edge 打开车库。'
     console.error(error)
   }
+}
+
+// 仅提取作者的车漆图，不替换 LC26 底盘。 Extract the paint texture without loading the S01 mesh.
+export async function s01Panels(){
+  const panels={}
+  for(const [key,t] of Object.entries(personal)){
+    if(t.layout!=='s01')continue
+    const glb=await readFile('assets/'+t.no+'/s01.glb')
+    const end=20+glb.readUInt32LE(12)
+    const doc=JSON.parse(glb.toString('utf8',20,end))
+    const paint=doc.materials.find(m=>m.name==='AIF1_Wrap')
+    const texture=doc.textures[paint.pbrMetallicRoughness.baseColorTexture.index]
+    const image=doc.images[texture.source]
+    const view=doc.bufferViews[image.bufferView]
+    const start=end+8+(view.byteOffset||0)
+    const png=glb.subarray(start,start+view.byteLength)
+    if(image.mimeType!=='image/png'||png.readUInt32BE(16)!==4096||png.readUInt32BE(20)!==4096)
+      throw Error('Unexpected S01 atlas: '+key)
+    panels[key]=png.toString('base64')
+  }
+  return panels
 }
 
 async function optionalArt(key){
@@ -87,6 +108,9 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
     const missing=keys.filter((key,i)=>!pictures[i])
     if(missing.length)console.warn('Numbered only (no PNG or WebP):',missing.join(', '))
     if(baked&&art.length)art.push(...await bake(keys,pictures))
+  }
+  if(!arena&&!autumn){
+    for(const [key,data] of Object.entries(await s01Panels()))art.push(block('art-'+key,Buffer.from(data,'base64')))
   }
   if(art.length||arena){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)

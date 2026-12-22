@@ -5,7 +5,7 @@ import {$,pressed,save,unpack} from './ui.js'
 
 const plain={name:'素车',base:'#adb3bf',dark:'#616674',flash:'#d9dee8',line:'#9498a7'}
 const panels=JSON.parse(document.getElementById('arena-panels')?.textContent||'{}')
-const community=Object.fromEntries(Object.entries(personal).filter(([key])=>key!=='adachi'&&panels[key]))
+const community=Object.fromEntries(Object.entries(personal).filter(([key])=>key!=='adachi'&&(panels[key]||document.getElementById('art-'+key))))
 const catalog={claude:teams.claude,gpt:teams.gpt,...teams,...community,[edition]:autumnTeam}
 const keys=Object.keys(catalog)
 const art=new Map()
@@ -124,7 +124,7 @@ export async function connectCollection({vehicle,redraw}){
     $('#number').textContent=t.no||''
     $('#number').hidden=!t.no
     $('h1').textContent=autumn||key==='quartermaster-race'?t.name:key==='gpt'||key==='astra'?'Astra':t.label||t.name
-    $('#variant').textContent=autumn?'秋日限定':!key?'原厂车身':key==='gpt'?'白龙':key==='astra'?'绿白':car.userData.numbered?'车队涂装':'插画涂装'
+    $('#variant').textContent=community[key]||autumn&&panels.adachi?'社区车衣 · '+t.credit:autumn?'秋日限定':!key?'原厂车身':key==='gpt'?'白龙':key==='astra'?'绿白':car.userData.numbered?'车队涂装':'插画涂装'
     $('#colors').replaceChildren(...[t.base,t.dark,t.flash,t.line].map(color=>{
       const swatch=document.createElement('i')
       swatch.style.background=color
@@ -144,7 +144,7 @@ export async function connectCollection({vehicle,redraw}){
       thumb.removeAttribute('src')
       $('#original').removeAttribute('src')
     }
-    $('#art span').textContent=art?'查看原画':'选择原画'
+    $('#art span').textContent=t.layout==='s01'?'查看贴图':art?'查看原画':'选择原画'
     pressed($('#bare'),key===null)
     for(const [id,list] of cards)for(const el of list)pressed(el,id===key)
     reveal(key)

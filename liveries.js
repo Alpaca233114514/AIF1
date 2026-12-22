@@ -12,6 +12,8 @@ function wrap(no,label,name,palette,credit=fish){
 
 export const personal={
   adachi:{...wrap('00','adachi','安达与岛村','22243f 181932 ee4559 ffc56c fff5da','soyo174'),blend:true,layout:'autumn'},
+  yakumo:{...wrap('08','YAKUMO','Yakumo','6649ce 281957 c75ae2 8acbff ffffff','Subitto'),layout:'s01'},
+  saigyouji:{...wrap('09','SAIGYOUJI','Saigyouji','417cdb 15254a 60acff b5ddff e0efff','Subitto'),layout:'s01'},
   bokuyaba:{...wrap('71','BOKUYABA','我心里危险的东西','312c46 191828 aa98c7 e5d9e9','Alpaca233114514'),blend:true},
   'bloom-into-you':{...wrap('72','BLOOM','终将成为你','45665e 253936 a9c7b2 f1b4ae','Alpaca233114514'),blend:true},
   botan:{...wrap('73','BOTAN','上伊那牡丹','914e62 592e43 e998a6 f5d0a3','Alpaca233114514'),blend:true},

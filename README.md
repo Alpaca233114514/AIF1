@@ -147,7 +147,7 @@ python -X utf8 tracks/race.py --mode short --humans 1
 
 Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机、双人分屏或 12 圈日常赛。使用 [AIF1-Design.cmd](AIF1-Design.cmd) 打开造车工作台。服务仅在本机运行，按 Ctrl+C 停止。
 
-- `npm start` 启动[车库](http://127.0.0.1:5173/)，`npm run pack:garage` 生成可离线打开的 `AIF1-Garage.html`。在「全部涂装」中选择车队、00 号秋日限定或素车。摄影模式保存 PNG，「导出模型」下载当前车辆的 GLB。选图、车衣与回放用法见[车库说明](docs/garage.md)。
+- `npm start` 启动[车库](http://127.0.0.1:5173/)，`npm run pack:garage` 生成可离线打开的 `AIF1-Garage.html`。在「全部涂装」中选择车队、[08 和 09 社区车衣](docs/s01.md)、00 号秋日限定或素车。摄影模式保存 PNG，「导出模型」下载当前车辆的 GLB。选图、车衣与回放用法见[车库说明](docs/garage.md)。
 - `npm run build:race -- --hd` 生成高清版。复用先前打印的回放目录可追加 `--replays tmp/viewer-日期时间/short`，九站包需要目录内有八站的 `回放/*.json.gz`，巴库回放缺失时自动生成。只提供原四站回放时仍可构建五站包。同名 HTML 会拒绝覆盖，另存可用 `--output AIF1-Tracks-next.html`。
 - 源码不携带历史 ZIP、可执行文件、离线 HTML、车队账本或本地角色图。已有 GLB 会保留，打包前请确认其来源。
 
@@ -170,7 +170,7 @@ node tracks/test-live.mjs AIF1-UHD.html short
 
 ## 车模与尺寸
 
-车库的 25 款车队涂装、00 号秋日限定和素车共用 LC26 车体。车号为项目内的美术编号。导出的 GLB 内嵌材质和贴图。模型单位为米，原点在地平面，+Y 向上，+Z 指向车头，+X 指向车手左侧。含轮胎的包围盒长 5.398 m、宽 1.881 m、高 1.119 m，轴距约 3.400 m，共 536,563 个三角形。
+车库的 25 款车队涂装、08 和 09 社区车衣、00 号秋日限定和素车共用 LC26 车体。车号为项目内的美术编号。导出的 GLB 内嵌材质和贴图。模型单位为米，原点在地平面，+Y 向上，+Z 指向车头，+X 指向车手左侧。含轮胎的包围盒长 5.398 m、宽 1.881 m、高 1.119 m，轴距约 3.400 m，共 536,563 个三角形。
 
 - [car.js](car.js) 的 `createCar()` 返回独立的 `car` 和异步 `setLivery(key)`。传入 [liveries.js](liveries.js) 中的任一键即可换装，传入 `null` 卸下贴图，保留车辆位置和相机。底模在 [assets](assets)。可选角色版的[提示词](PROMPTS.md)仅作制作记录。
 - 车轮节点为 WHEEL_LF、WHEEL_RF、WHEEL_LR、WHEEL_RR。另保留 STEER_BASE、WING_REAR_1/2 和 FRONTWINGMOVING 系列节点。车模没有搭载动力学或自动驾驶系统。

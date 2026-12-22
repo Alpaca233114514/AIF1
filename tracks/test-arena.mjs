@@ -479,6 +479,12 @@ try {
     await tab('studio').click()
     assert.equal(await pick('.editor').inputValue(),'print(1)')
     await tab('me').click()
+    for(const key of ['yakumo','saigyouji']){
+      await paint.selectOption(key)
+      assert.equal(await garagePanel.locator('.garage-tools strong').innerText(),'社区车衣')
+      assert.match(await garagePanel.locator('.livery-picker small').innerText(),/Subitto/)
+      assert.ok((await garagePanel.getByRole('link',{name:'进入 3D 车库'}).getAttribute('href')).endsWith('#livery='+key))
+    }
     await paint.selectOption('astra')
     const opened=page.context().waitForEvent('page')
     await garagePanel.getByRole('link',{name:'进入 3D 车库'}).click()

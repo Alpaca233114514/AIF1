@@ -132,7 +132,11 @@ class ArenaExportTests(unittest.TestCase):
             self.assertEqual((assets / "gpt.webp").read_bytes(), b"side-panel")
             self.assertIn('"gpt": "gpt.webp"', (assets / "art.js").read_text("utf8"))
             studio = (assets / "garage.html").read_text("utf8")
-            self.assertIn('id="arena-panels" type="application/json">{"gpt": "gpt.webp"}', studio)
+            self.assertIn('id="arena-panels" type="application/json">', studio)
+            for key in ('yakumo', 'saigyouji'):
+                self.assertTrue(f'"{key}": "{key}.png"' in studio)
+                self.assertTrue((assets / f'{key}.png').read_bytes().startswith(b'\x89PNG'))
+            self.assertTrue('"gpt": "gpt.webp"' in studio)
             self.assertFalse('type="application/octet-stream" id="art-' in studio)
             self.assertFalse((assets / "arena-driver.mjs").exists())
             self.assertNotIn("arena-driver", (assets / "arena-3d.js").read_text("utf8"))

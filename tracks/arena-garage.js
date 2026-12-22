@@ -103,7 +103,8 @@ function car(t) {
         <path d="M511 193H841V321H511Z" fill="var(--base)"/>
         <path d="M507 315L815 185H845V318Z" fill="var(--dark)"/>
         <path d="M521 320L786 190L807 190L556 320Z" fill="var(--flash)"/>
-        ${t.baked?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="2048"/></svg>':
+        ${t.layout==='s01'?'<svg x="522" y="183" width="302" height="151" viewBox="0 0 4096 1280" preserveAspectRatio="none" overflow="hidden"><image width="4096" height="4096"/></svg>':
+          t.baked?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="2048"/></svg>':
           t.src?'<image x="522" y="183" width="302" height="151" preserveAspectRatio="xMidYMid slice"/>':
           `<text x="660" y="277" fill="var(--ink)" stroke="var(--base)" stroke-width="2" paint-order="stroke" font-size="82" font-style="italic" font-weight="900">${t.no}</text>`}
       </g>`}
