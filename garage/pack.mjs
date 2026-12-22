@@ -70,7 +70,7 @@ async function bake(keys,pictures){
 
 // One document for the local server and the offline file. The autumn preset
 // only embeds its own optional image, even in a checkout full of private art.
-export async function buildGarage({autumn=false,cover,race=false,baked=false}={}){
+export async function buildGarage({autumn=false,cover,race=false,baked=false,arena=false}={}){
   const credits=await Promise.all(['three','three-mesh-bvh','three-gpu-pathtracer'].map(async name=>
     name+'\n'+await text('node_modules/'+name+'/LICENSE')))
   const decoder=await text('node_modules/three/examples/jsm/libs/meshopt_decoder.module.js')
@@ -80,7 +80,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
   const [html,css,{garage,worker},model]=await Promise.all([
     text('garage/garage.html'),text('garage/garage.css'),bundle(),readFile('assets/chassis-low.glb')
   ])
-  const keys=autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
+  const keys=arena?[]:autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
   const pictures=await Promise.all(keys.map(optionalArt))
   const art=pictures.flatMap((data,i)=>data?[block('art-'+keys[i],data)]:[])
   if(!autumn){
@@ -88,7 +88,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
     if(missing.length)console.warn('Numbered only (no PNG or WebP):',missing.join(', '))
     if(baked&&art.length)art.push(...await bake(keys,pictures))
   }
-  if(art.length){
+  if(art.length||arena){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)
     credits.push(meow,await text('docs/meow-LICENSE.txt'),...new Set(artists.filter(name=>name!==meow)))
   }
@@ -99,6 +99,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
   }
   const parts=[
     '<!--\n'+credits.join('\n')+'\n-->',
+    ...(arena?['<!-- arena-panels -->']:[]),
     block('model',model),...art,block('worker',worker),block('app',garage),
     '<script>('+boot.toString()+')()</script>'
   ]

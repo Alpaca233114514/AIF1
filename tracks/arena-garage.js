@@ -34,7 +34,7 @@ function wheel(x) {
     ${ring(58,'#e6e3d5',2.2,'68 23.1')}${ring(53,'#777874',.7)}
     <path id="sidewall${x}" d="M-55 0a55 55 0 0 1 110 0" fill="none" stroke="none"/>
     <text fill="#f5f2e9" font-size="8" letter-spacing="2" font-weight="900" stroke="none">
-      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">FM</textPath></text>
+      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">AIF1</textPath></text>
     <circle r="46" fill="#161b1c" stroke="#090c0d" stroke-width="2"/>
     ${ring(45,'#a6a9a1',1.7)}${ring(41,'#585e5d',1)}${ring(36,'#717575',.8,'1 4')}
     ${Array.from({length:12},(_,i)=>`<g transform="rotate(${i*30})">
@@ -226,12 +226,24 @@ const style = `
 }
 `
 
+let studioURL
+function offlineStudio() {
+  if (!studioURL) {
+    const template = document.getElementById('aif1-studio').textContent
+    const bytes = Uint8Array.from(atob(template), c=>c.charCodeAt(0))
+    const config = '<script id="arena-panels" type="application/json">'+JSON.stringify(art).replaceAll('<','\\u003c')+'</script>'
+    const html = new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config)
+    studioURL = URL.createObjectURL(new Blob([html],{type:'text/html'}))
+  }
+  return studioURL
+}
+
 export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSetup}) {
   slot.className = ''
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
     <div class="blueprint">
-      <svg viewBox="0 0 1120 452" role="img" aria-label="FM 赛车左视图与部件参数">
+      <svg viewBox="0 0 1120 452" role="img" aria-label="AIF1 赛车左视图与部件参数">
         <defs><marker id="arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8" markerHeight="7" orient="auto">
           <path d="M0 0L12 5L0 10L3 5Z" fill="var(--accent)" stroke="var(--paper)" stroke-width=".6"/></marker></defs>
         <g class="car-body"></g>
@@ -243,9 +255,15 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
       <div class="livery-picker"><select aria-label="选择车衣"></select><small hidden></small></div>
       <div class="swatches" role="group" aria-label="车衣配色"></div></div>`
   const header = slot.querySelector('.garage-head')
-  header.querySelector('b').textContent = design?.car_name || (design ? 'FM' : '暂无设计数据')
+  header.querySelector('b').textContent = design?.car_name || (design ? 'AIF1' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
   if (link) header.append(link)
+  const studio = document.createElement('a')
+  studio.textContent = '进入 3D 车库'
+  studio.target = '_blank'
+  studio.rel = 'noopener'
+  header.append(studio)
+  const page = import.meta.url.startsWith('blob:') ? offlineStudio() : new URL('./garage.html',import.meta.url).href
   const select = slot.querySelector('select')
   const byline = slot.querySelector('.livery-picker small')
   const swatches = slot.querySelector('.swatches')
@@ -255,7 +273,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     slot.querySelector('.leaders').innerHTML=data.map(leader).join('')
     slot.querySelector('.part-list').innerHTML=data.map(([title,value,details],i)=>
       `<div><strong>${i+1}</strong>${title}<b>${value}</b><span>${details}</span></div>`).join('')
-    slot.querySelector('svg').setAttribute('aria-label','FM 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
+    slot.querySelector('svg').setAttribute('aria-label','AIF1 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
   }
   specs(design)
   function colors(el,t) {
@@ -264,6 +282,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   function choose(next) {
     const t = livery(id,next,false)
     select.value = t.key
+    studio.href = page+'#livery='+encodeURIComponent(t.key)
     const own = custom.includes(t.key)
     slot.querySelector('.garage-tools strong').textContent = own?'社区车衣':'官方车衣'
     byline.textContent = own?t.credit:''

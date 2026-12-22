@@ -188,6 +188,7 @@ try {
   assert.equal(await garagePanel.locator('optgroup[label="官方车衣"] option').count(),25)
   assert.equal(await garagePanel.locator('optgroup[label="社区车衣"] option').count(),3)
   await paint.selectOption('saki')
+  assert.equal(await garagePanel.getByRole('link',{name:'进入 3D 车库'}).getAttribute('href'),origin+'aif1-3d/garage.html#livery=saki')
   assert.equal(await paint.locator('option:checked').innerText(),'74 · 绫濑沙季')
   assert.equal(await garagePanel.locator('.garage-tools strong').innerText(),'社区车衣')
   const byline = garagePanel.locator('.livery-picker small')
@@ -386,12 +387,12 @@ try {
       assert.equal(await canvas.getAttribute('data-quality'),'uhd')
       if (!checks++) {
         const batches=Number(await canvas.getAttribute('data-batches'))
-        for(const level of ['fuhd','hd','standard','fuhd','uhd']){
+        assert.deepEqual(await quality.locator('option').allTextContents(),['UHD','HD','标准'])
+        for(const level of ['hd','standard','uhd']){
           await quality.selectOption(level)
           assert.equal(await canvas.getAttribute('data-quality'),level)
           const count=Number(await canvas.getAttribute('data-batches'))
-          if (level==='fuhd')assert.ok(count>batches)
-          else if (level!=='uhd')assert.ok(count<batches)
+          if (level!=='uhd')assert.ok(count<batches)
           assert.equal(await canvas.evaluate(el=>el.getContext('webgl2').getError()),0)
         }
         await pick('.rk-watch button').nth(2).click()
@@ -479,6 +480,11 @@ try {
     assert.equal(await pick('.editor').inputValue(),'print(1)')
     await tab('me').click()
     await paint.selectOption('astra')
+    const opened=page.context().waitForEvent('page')
+    await garagePanel.getByRole('link',{name:'进入 3D 车库'}).click()
+    const studio=await opened
+    await studio.waitForSelector('body[data-ready][data-team="astra"] #download:enabled')
+    await studio.close()
     for (const width of [320,390,780,940,1280]) {
       await page.setViewportSize({width,height:850})
       assert.ok(await garagePanel.evaluate(el=>el.scrollWidth<=el.clientWidth))

@@ -1,19 +1,29 @@
+import {personal} from '../liveries.js'
 import {teams,autumnTeam} from '../car.js'
 import {edition,credit,panelRect} from '../itasha/autumn.js'
 import {$,pressed,save,unpack} from './ui.js'
 
 const plain={name:'素车',base:'#adb3bf',dark:'#616674',flash:'#d9dee8',line:'#9498a7'}
-const catalog={claude:teams.claude,gpt:teams.gpt,...teams,[edition]:autumnTeam}
+const panels=JSON.parse(document.getElementById('arena-panels')?.textContent||'{}')
+const community=Object.fromEntries(Object.entries(personal).filter(([key])=>key!=='adachi'&&panels[key]))
+const catalog={claude:teams.claude,gpt:teams.gpt,...teams,...community,[edition]:autumnTeam}
 const keys=Object.keys(catalog)
 const art=new Map()
-export const bakedWrap=key=>embedded('wrap-'+key)
+async function panel(key){
+  if(!Object.hasOwn(panels,key))return null
+  const response=await fetch(panels[key])
+  if(!response.ok)throw Error('无法加载车衣')
+  return response.blob()
+}
+export const bakedWrap=key=>panels[key+'-atlas']?panel(key+'-atlas'):embedded('wrap-'+key)
 
 export async function artwork(key){
   if(key===edition){
+    if(panels.adachi)return panel('adachi')
     if($('#art-cover')||art.has('art-cover'))key='cover'
     else if(document.body.hasAttribute('data-autumn'))key='quartermaster-race'
   }
-  return embedded('art-'+key)
+  return embedded('art-'+key)??panel(key)
 }
 
 function embedded(id){
@@ -74,7 +84,7 @@ export async function connectCollection({vehicle,redraw}){
   const cards=new Map()
   let current=null,wanted=null,serial=0,locked=false,savedCover
   const isAutumn=body.hasAttribute('data-autumn')
-  const coverCredit=$('#art-cover')?credit:'FM · 军需官'
+  const coverCredit=$('#art-cover')?credit:'AIF1 · 军需官'
   function card(key){
     const team=catalog[key]||plain
     const button=document.createElement('button')
@@ -149,6 +159,7 @@ export async function connectCollection({vehicle,redraw}){
       let custom
       if(key===edition){
         custom=file?{blob:file,credit:'本地原画'}:savedCover
+        if(!custom&&panels.adachi)custom={panel:true,credit:personal.adachi.credit}
         if(!custom&&isAutumn)custom={credit:coverCredit}
       }
       if(!await setLivery(key,custom)||id!==serial)return
@@ -210,8 +221,8 @@ export async function connectCollection({vehicle,redraw}){
     }catch(error){console.error(error);notify('导出失败，请重试。')}
     finally{locked=false;disable(false);$('#download span').textContent='导出模型'}
   }
-  const request=new URLSearchParams(location.search).get('livery')
-  const initial=isAutumn?edition:request==='bare'?null:Object.hasOwn(catalog,request)?request:keys[0]
+  const request=new URLSearchParams(location.search).get('livery')??new URLSearchParams(location.hash.slice(1)).get('livery')
+  const initial=isAutumn||request==='adachi'?edition:request==='bare'?null:Object.hasOwn(catalog,request)?request:keys[0]
   await choose(initial)
   return {step,stem,label:()=>catalog[current]?.name||plain.name,reveal:()=>reveal(current)}
 }

@@ -1,5 +1,7 @@
 """Build the trusted 3D runtime for a hosted Arena page or a self-contained preview."""
 import argparse
+import functools
+import subprocess
 import base64
 import gzip
 import json
@@ -108,6 +110,13 @@ def credits():
     ])
 
 
+@functools.lru_cache(maxsize=1)
+def studio_template():
+    # 只打包车库程序与车体，站点车衣单独传入。 Never collect local art implicitly.
+    script = "import {buildGarage} from './garage/pack.mjs';process.stdout.write(await buildGarage({arena:true}))"
+    return subprocess.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT.parent)
+
+
 def build(destination, art=None):
     destination.mkdir(parents=True, exist_ok=False)
     if isinstance(art, dict):
@@ -118,8 +127,10 @@ def build(destination, art=None):
         if not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
             raise ValueError(f"无效的车衣文件名 {name}")
         (destination / name).write_bytes(data)
-    (destination / "art.js").write_text("export const art=" + json.dumps(
-        {Path(name).stem: name for name in panels}), "utf8")
+    manifest = json.dumps({Path(name).stem: name for name in panels})
+    (destination / "art.js").write_text("export const art=" + manifest, "utf8")
+    config = '<script id="arena-panels" type="application/json">' + manifest + '</script>'
+    (destination / "garage.html").write_bytes(studio_template().replace(b"<!-- arena-panels -->", config.encode()))
     for name, path in GARAGE.items():
         (destination / name).write_bytes(path.read_bytes())
     for name, source in sources():
@@ -141,6 +152,8 @@ def offline(art=None):
               **{name: path.read_text("utf8") for name, path in GARAGE.items()}}
     files = [block("modules", code), block("garage", json.dumps(garage).encode()),
              *(block(name, data) for name, data in assets())]
+    template = base64.b64encode(studio_template()).decode("ascii")
+    files.append(f'<script id="aif1-studio" type="application/octet-stream">{template}</script>')
     files.append("<!--\n" + credits() + "\n-->")
     files.append(r"""<script>
 {

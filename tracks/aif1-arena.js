@@ -2065,9 +2065,9 @@
     const save = (key,value) => {try {localStorage.setItem('rk_aif1_'+key,value)} catch {}}
     const quality=node('select')
     quality.setAttribute('aria-label','画质')
-    for (const [value,label] of [['fuhd','FUHD'],['uhd','UHD'],['hd','HD'],['standard','标准']]) quality.add(new Option(label,value))
+    for (const [value,label] of [['uhd','UHD'],['hd','HD'],['standard','标准']]) quality.add(new Option(label,value))
     const savedQuality=read('quality')
-    quality.value=['fuhd','hd','standard'].includes(savedQuality)?savedQuality:'uhd'
+    quality.value=['hd','standard'].includes(savedQuality)?savedQuality:'uhd'
     quality.onchange=()=>{save('quality',quality.value);hud.refresh()}
     const panel=node('div',null,'rk-telemetry')
     const incidents=node('div',null,'rk-stewards')

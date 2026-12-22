@@ -131,6 +131,9 @@ class ArenaExportTests(unittest.TestCase):
             assets = root / "site/aif1-3d"
             self.assertEqual((assets / "gpt.webp").read_bytes(), b"side-panel")
             self.assertIn('"gpt": "gpt.webp"', (assets / "art.js").read_text("utf8"))
+            studio = (assets / "garage.html").read_text("utf8")
+            self.assertIn('id="arena-panels" type="application/json">{"gpt": "gpt.webp"}', studio)
+            self.assertFalse('type="application/octet-stream" id="art-' in studio)
             self.assertFalse((assets / "arena-driver.mjs").exists())
             self.assertNotIn("arena-driver", (assets / "arena-3d.js").read_text("utf8"))
 
