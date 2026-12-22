@@ -7,7 +7,8 @@ import sqlite3
 
 from arena import budget, core
 from constructor import normalize
-from game import IDS, GRIP19, ROOT
+from game import IDS, GRIP19, RIGID, ROOT
+from direct import DirectQ
 from grand_prix import GrandPrix, LADDER_LAPS, LADDER_VERSION
 from ladder import Ladder, equipment
 from ladder_rules import LADDER_GRID
@@ -18,10 +19,14 @@ OPPONENTS = {"ai:aif1:"+Path(name).stem:DRIVERS/name for name in
              ("vector.py","attack.py","pace.py","reserve.py","cruise.py","starter.cpp","nova.cpp")}
 
 
+PRACTICE = {"ai:aif1:"+name:DRIVERS/(name+".py") for name in ("free","feedback","passer")}
+
+
 def local_test(args, save):
-    ids = args.opp or ["ai:aif1:vector"]
-    if len(ids)>len(OPPONENTS) or len(set(ids))!=len(ids) or any(k not in OPPONENTS for k in ids):
-        raise ValueError("请从 --local opponents 中选择最多七名不同对手")
+    opponents = PRACTICE if args.f1 else OPPONENTS
+    ids = args.opp or [next(iter(opponents))]
+    if len(set(ids))!=len(ids) or any(k not in opponents for k in ids):
+        raise ValueError("请从同一模式的 opponents 中选择不同对手")
     if args.file.suffix.lower() not in (".cpp",".cc",".cxx",".py"):
         raise ValueError("本地试跑需要可信的 C++17 或 Python 源文件")
     if args.out and args.out.exists():
@@ -36,13 +41,13 @@ def local_test(args, save):
     elif args.db:
         if not args.db.is_file():
             raise ValueError("找不到本地账本")
-        with closing(Ladder(args.db,shared=False)) as league:
+        with closing(Ladder(args.db,shared=args.f1)) as league:
             entry = league.roster().get(args.team or "AIF1")
             if not entry:
                 raise ValueError("车队尚未报名，请指定已登记的 --team 或使用 --design")
             design = equipment(entry,track)
     slot = int(args.swap)
-    drivers = [OPPONENTS[key] for key in ids]
+    drivers = [opponents[key] for key in ids]
     drivers.insert(slot,args.file)
     names = ids[:]
     names.insert(slot,args.team or "player")
@@ -51,6 +56,9 @@ def local_test(args, save):
     designs = [PRESETS[0]]*len(names)
     designs[slot] = design
     game = partial(GrandPrix, track=track, designs=designs, mode="short")
+    if args.f1:
+        # 复用计时和删圈判定，不产生发车表。 Reuse lap validation without creating a grid.
+        game = partial(DirectQ,track=track,designs=designs,physics=RIGID,stage="Q")
     commands = [core.command_for(path, ROOT/"runs"/"rank-build") for path in drivers]
     result, doc = core.run_match(game, commands, names, seed, record="actions")
     rows = []
@@ -61,6 +69,15 @@ def local_test(args, save):
     out = dict(game_id="aif1",local=True,track=track,seed=seed,seat=slot,rules=doc["header"]["rules"],
                status="error" if failed else "done",steps=result["turns"],seats=rows,score=result["score"],
                match_wall_exceeded=result["match_wall_exceeded"])
+    if args.f1:
+        timing = result["stats"]["qualifying"]
+        out.pop("score")
+        out.update(session="FP",ranked=False,physics=RIGID)
+        for i,row in enumerate(rows):
+            best = timing["best_ms"][i]
+            row.update(best_ms=best,rank=timing["order"].index(i)+1 if best is not None else None,
+                       valid_laps=sum(not lap["deleted"] for lap in timing["attempts"][i]))
+        out["diagnostics"] = result["bots"][slot]
     if args.out:
         out["replay"] = save(json.dumps(doc,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode(),args.out)
     return out
@@ -121,10 +138,11 @@ def run(args, save, output_path):
     if args.cmd=="games":
         return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=LADDER_GRID)])
     if args.cmd=="spec":
-        return dict(local=True,game_id="aif1",physics=GRIP19,rules=LADDER_VERSION,laps=LADDER_LAPS,
+        return dict(local=True,game_id="aif1",physics=RIGID if args.f1 else GRIP19,rules=LADDER_VERSION,laps=LADDER_LAPS,
                     tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
-        return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in OPPONENTS.items()
+        pool = PRACTICE if args.f1 else OPPONENTS
+        return dict(local=True,opponents=[dict(bot_id=k,name=p.stem) for k,p in pool.items()
                                          if args.q.casefold() in k.casefold()])
     if args.cmd in ("logs","test-replay"):
         raise ValueError("本地试跑时用 -o 保存回放，本地账本不保留私密日志")
@@ -134,7 +152,7 @@ def run(args, save, output_path):
             return local_test(args,save)
         if not db.is_file():
             raise ValueError("找不到本地账本，请先用 aif1 build 登记赛车")
-        with closing(Ladder(db,shared=False)) as league:
+        with closing(Ladder(db,shared=args.f1)) as league:
             return ledger(args,league,save,output_path)
     except sqlite3.Error as exc:
         raise ValueError("本地账本读取失败 "+str(exc)) from exc

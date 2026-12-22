@@ -152,7 +152,7 @@ def signature(track, teams, roster):
     return (track,tuple(sorted((t,roster[t]["version"]) for t in teams)))
 
 
-def schedule(events, roster, catalog, *, classic=False):
+def schedule(events, roster, catalog, *, classic=False, new_only=False):
     if len(roster)<2:
         return None
     table = board(events,roster,catalog,False)
@@ -172,6 +172,8 @@ def schedule(events, roster, catalog, *, classic=False):
         waiting.sort(key=lambda t:(not stats[t]["provisional"],stats[t]["races"]))
     size = min(GRID if classic else LADDER_GRID,len(order))
     for pivot in waiting:
+        if new_only and pivot in last:
+            continue
         pool = [t for t in order if t!=pivot]
         def weight(t):
             distance = abs(pos[t]-pos[pivot])

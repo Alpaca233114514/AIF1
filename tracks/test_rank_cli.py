@@ -61,6 +61,14 @@ class RankClientTests(unittest.TestCase):
         self.cli("--local","submit",self.src,"--db",self.root/"absent.db",code=2)
         self.assertEqual(self.calls,[])
 
+    def test_local_f1_never_uploads(self):
+        self.cli("--f1","submit",self.src,code=2)
+        self.assertEqual(self.cli("--local","spec","--f1")["physics"],"grip-20")
+        ids = {r["bot_id"] for r in self.cli("--local","--f1","opponents")["opponents"]}
+        self.assertIn("ai:aif1:free",ids)
+        self.cli("--local","--f1","test",self.src,"--opp","ai:aif1:vector",code=2)
+        self.assertFalse(self.calls)
+
     def test_no_fallback_to_default_sport(self):
         self.cli("--game","absent","submit",self.src,code=2)
         self.cli("test",self.src,"--game","soccer_2v2",code=2)

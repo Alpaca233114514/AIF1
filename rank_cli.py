@@ -223,6 +223,7 @@ def parser():
     common.add_argument("--game", help="Meow 游戏 ID，默认 MEOW_GAME 或 aif1")
     common.add_argument("--json", action="store_true", help="原始 JSON 输出")
     common.add_argument("--local", action="store_true", help="使用本机赛车裁判，无需令牌")
+    common.add_argument("--f1", action="store_true", help="配合 --local 使用 Grip-20 天梯，test 只跑练习赛")
     common.add_argument("--db", type=Path, help="本地天梯账本")
     common.add_argument("--team", help="本地车队，默认 AIF1")
     root = argparse.ArgumentParser(description="AIF1 · Meow 排位 CLI", parents=[common])
@@ -291,7 +292,7 @@ def display(args, result):
 def main(argv=None):
     # Keep common flags on either side of the command. A subparser default
     # must never silently turn a local test or registration into an upload.
-    defaults = argparse.Namespace(game=None,json=False,local=False,db=None,team=None)
+    defaults = argparse.Namespace(game=None,json=False,local=False,f1=False,db=None,team=None)
     args = parser().parse_args(argv,namespace=defaults)
     try:
         if args.local:
@@ -304,6 +305,8 @@ def main(argv=None):
             result = run(args, save_replay, output_path)
         else:
             args.game = args.game or os.getenv("MEOW_GAME") or GAME
+            if args.f1:
+                raise RankError("--f1 只用于 --local 模式")
             if args.db or args.team:
                 raise RankError("--db 和 --team 只用于 --local 模式")
             result = Arena().run(args)

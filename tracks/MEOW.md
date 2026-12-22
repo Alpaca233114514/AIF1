@@ -8,7 +8,31 @@ Bot 提交后，每次匹配都在同一赛道先跑一节排位赛，再跑一�
 
 类比 Meow 回旋镖 1v1 的两局对战，AIF1 用一节排位赛和一节正赛组成一组。AIF1 仍可多车同场，具体发车规则见[比赛周末](WEEKEND.md)。
 
-## 先在本地试跑
+## Grip-20 练习和正式提交
+
+在本地使用 `--local --f1`。只运行可信程序和账本。试打无需报名，可用 `opponents` 查看陪练。练习赛 FP 复用短排位的干地计时器和 Q 指令，限时 8 分钟，每车最多两次飞驰，按最快有效圈排名。未做出有效圈时排名为空。回放沿用 Q 格式。试打不生成正式发车表，也不写入天梯成绩。
+
+```sh
+python rank_cli.py --local --f1 opponents
+python rank_cli.py --local --f1 test tracks/drivers/free.py --opp ai:aif1:feedback --track shanghai -o fp.json
+```
+
+正式比赛使用[已造车的车队](LADDER.md)。在一个终端运行调度器，在另一个终端提交。以下示例假定 Nova 和 Lynx 已在同一账本完成造车。
+
+```sh
+python tracks/ladder.py watch --db demo.db --new-only
+```
+
+```sh
+python rank_cli.py --local --f1 submit tracks/drivers/free.py --team Nova --db demo.db
+python rank_cli.py --local --f1 submit tracks/drivers/feedback.py --team Lynx --db demo.db
+python rank_cli.py --local --f1 matches --db demo.db
+python tracks/ladder.py audit --db demo.db
+```
+
+体检通过后才激活新版本。仅一队时等待对手。调度器每分钟检查一次，有未参赛的现役版本时安排一场，允许已有成绩的对手再次出场。排位和正赛都结束后才记账。程序重启后从账本判断是否仍需开赛。可用 `run --new-only` 单次执行。调度器需保持运行，异常退出后需重启。
+
+## 旧版引导车手本地试跑
 
 `--local` 可放在子命令前后，调用本机裁判，不连接 Meow。只运行信任的车手和账本。试跑不会写入天梯成绩。回放文件使用新文件名，已有文件不会被覆盖。
 

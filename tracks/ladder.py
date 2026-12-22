@@ -22,11 +22,15 @@ from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, race_c
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
 from qualifying import COUNTBACK, FORMAT
-from direct import DirectSprint, DirectRace, VERSION as DIRECT
+from direct import DirectSprint, DirectRace, DirectQ, VERSION as DIRECT
 import weekend
 import surface
 from copy import deepcopy
 from direct import ENERGY, RECHARGE
+
+
+class StaleWeekend(ValueError):
+    pass
 
 
 def dump(data):
@@ -75,6 +79,39 @@ class Check(Game):
         return result
 
 
+class OpeningProbe:
+    # 只截取开场，沿用正式裁判的逐步预算。 Sample the opening under normal judge limits.
+    def step(self,orders):
+        frame = super().step(orders)
+        self.done = self.done or self.turn>=self.limit
+        return frame
+
+
+class QualifyingProbe(OpeningProbe,DirectQ):
+    limit = 160
+
+
+class RaceProbe(OpeningProbe,DirectRace):
+    limit = 240
+
+
+def session_checks(cmd,design):
+    rival = core.command_for(ROOT/"drivers"/"free.py", ROOT/"runs"/"rank-build")
+    reports = []
+    for label,cls,options in (("Q",QualifyingProbe,dict(stage="Q")),
+                              ("race",RaceProbe,dict(mode="short"))):
+        limit = cls.limit
+        probe = partial(cls,track=IDS[0],designs=[design,design],physics=RIGID,**options)
+        result,_ = core.run_match(probe,[cmd,rival],["candidate","free"],0,record=False)
+        for bot in result["bots"]:
+            if bot["dead"] or bot["faults"] or result["match_wall_exceeded"] or result["turns"]!=limit:
+                raise ValueError(f"{label} 体检失败 {bot['name']} {bot['dead']} {bot['faults'][:1]}")
+        b = result["bots"][0]
+        reports.append(dict(session=label,steps=limit,cpu_clock=b["cpu_clock"],
+                            total_cpu_ms=b["total_cpu_ms"],max_ms=b["max_ms"]))
+    return reports
+
+
 def preflight(cmd,design,classic=False,direct=False,physics=None):
     if not classic:
         physics = physics_for(direct,physics)
@@ -82,6 +119,8 @@ def preflight(cmd,design,classic=False,direct=False,physics=None):
         b = result["bots"][0]
         if b["dead"] or b["faults"] or result["match_wall_exceeded"] or result["stats"]["cars"][0]["finish"] is None:
             raise ValueError(f"单圈准入未通过 {IDS[0]} {b['dead']} {b['faults'][:1]}")
+        if direct and physics==RIGID:
+            return session_checks(cmd,design)
         return
     for seed in range(min(2,len(IDS))):
         result,_ = core.run_match(partial(Check,designs=[design]),[cmd],["check"],seed,record=False)
@@ -269,7 +308,7 @@ class Ladder:
             if old:
                 hint = next(r["rating"] for r in board(self.events(),roster,CIRCUITS,False) if r["team"]==team)
             with tempfile.TemporaryDirectory() as tmp:
-                preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR,self.direct,self.physics)
+                checks = preflight(command(files,Path(tmp)/"probe",self.folder/"build"),d,self.rules==CONSTRUCTOR,self.direct,self.physics)
         else:
             hint = old["hint"]
         entry = dict(version=v,design=old["design"] if track else d,files=files,
@@ -292,7 +331,10 @@ class Ladder:
             entry["created"] = now()
             rev = self.db.execute("INSERT INTO entries(rules,team,data) VALUES(?,?,?)",
                                   (self.rules,team,dump(entry))).lastrowid
-        return dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
+        response = dict(team=team,version=v,revision=rev,change="version" if changed else "setup",track=track)
+        if changed and checks:
+            response["preflight"] = checks
+        return response
 
     def ladder_model(self):
         if self.fixed_weather or self.legacy_vehicle:
@@ -447,7 +489,7 @@ class Ladder:
             active = self.roster()
             frozen = self.shared and series
             if count!=prior or (not frozen and any(active[t]["revision"]!=roster[t]["revision"] for t in teams)):
-                raise ValueError("报名或赛程在比赛期间发生变化，本场未计分")
+                raise StaleWeekend("报名或赛程在比赛期间发生变化，本场未计分")
             num = self.db.execute("INSERT INTO races(rules,series,data) VALUES(?,?,?)",
                                   (self.race_rules(series),series,dump(event))).lastrowid
         return dict(event,id=num)
@@ -457,11 +499,11 @@ class Ladder:
         return dict(rules=self.race_rules(six=six),circuits=CIRCUITS,races=len(events),updated=now(),
                     standings=board(events,roster,CIRCUITS,samples=samples),**extra_tables(events,roster))
 
-    def run(self,count):
+    def run(self,count,*,new_only=False):
         races=[]
         for _ in range(count):
             events,roster = self.events(),self.roster()
-            plan = schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR)
+            plan = schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR,new_only=new_only)
             if not plan:
                 break
             races.append(self.weekend(plan,roster,"",len(events)))
@@ -826,6 +868,8 @@ def main():
             sub.add_argument("--team",required=True)
             sub.add_argument("--driver",type=Path)
             sub.add_argument("--track",choices=IDS)
+        if name in ("run","watch","next"):
+            sub.add_argument("--new-only",action="store_true",help="只安排含未参赛现役版本的比赛")
         if name=="board":
             sub.add_argument("--samples",type=int,default=100)
         if name in ("cup","run","watch"):
@@ -888,7 +932,7 @@ def main():
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
-            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS,classic=a.classic))
+            return dict(plan=schedule(league.events(),league.roster(),CIRCUITS,classic=a.classic,new_only=a.new_only))
         if a.action=="board":
             if a.samples!=0 and not 40<=a.samples<=1000:
                 raise ValueError("samples 取 0 或 40 到 1000")
@@ -900,12 +944,17 @@ def main():
         if a.action=="cup":
             return league.cup(a.name,a.count,a.sealed,season_weather=a.season_weather)
         if a.action=="run":
-            return league.run(a.count)
+            return league.run(a.count,new_only=a.new_only)
         # 每分钟有变化才输出一行。 Emit JSONL only when the board changes.
         last = None
         while True:
             start = time.monotonic()
-            result = league.run(a.count)
+            try:
+                result = league.run(a.count,new_only=a.new_only)
+            except StaleWeekend as exc:
+                print(dump(dict(retry=str(exc))),flush=True)
+                time.sleep(1)
+                continue
             key = [(r["team"],r["version"],r["rating"],r["races"]) for r in result["board"]["standings"]]
             if key!=last or result["completed"]:
                 print(dump(result),flush=True)
