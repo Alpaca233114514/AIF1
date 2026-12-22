@@ -63,7 +63,9 @@ async function renderPhoto({model,position,projection,orientation,light,width,he
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(30,width/height,.005,80)
  camera.position.fromArray(position)
  camera.quaternion.fromArray(orientation)
- camera.projectionMatrix.fromArray(projection)
+ // Keep the studio framing and lens shift. Photo rays start at the near
+ // plane, so use the photo camera's own depth range to include the floor.
+ for(const i of [0,5,8,9])camera.projectionMatrix.elements[i]=projection[i]
  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
  camera.updateMatrixWorld(true)
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -137,7 +139,7 @@ async function renderPhoto({model,position,projection,orientation,light,width,he
     gl_FragColor.a *= opacity;`)
  const filtered=photoFilter(web,scene,camera,filmW,filmH,2*height)
  const crop=camera.clone()
- state('整理模型与反射路径')
+ state('布置场景')
  pt.setScene(scene,crop)
  pt.synchronizeRenderSize=false
  const path=pt._pathTracer

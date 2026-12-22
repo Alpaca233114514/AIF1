@@ -16,7 +16,7 @@ import {mountStrategy,drawTrackMap,mapDot,selectDot,drawMinimap,startingGrid,com
 import {bindTyres,arenaTyres} from './tyre-wear.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
-import {paintAtlas,alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrapRaceCar} from './paint.js'
+import {paintAtlas,wrapTexture,alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrapRaceCar} from './paint.js'
 import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
@@ -269,7 +269,13 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
           if(t.layout!=='autumn'){
             if(img)hasArt=true
             else numbered.add(t.key)
-            maps.set(t.key,paintAtlas({...t,numbered:!img},img,.5))
+            if(img&&t.baked){
+              const canvas=document.createElement('canvas')
+              canvas.width=1536
+              canvas.height=1024
+              canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+              maps.set(t.key,wrapTexture(canvas))
+            }else maps.set(t.key,paintAtlas({...t,numbered:!img},img,.5))
             continue
           }
           const map=new T.CanvasTexture(drawWrap(img,{panel:true,scale:.5}))
@@ -301,6 +307,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       return car
     })
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
+    canvas.dataset.baked=liveries.filter(t=>t.baked&&!numbered.has(t.key)).map(t=>t.key).join(',')
     scene.add(...cars)
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()

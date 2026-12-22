@@ -77,7 +77,7 @@ export function paintAtlas(t, image, scale=1) {
   return wrapTexture(canvas)
 }
 
-function wrapTexture(canvas){
+export function wrapTexture(canvas){
   const map=new T.CanvasTexture(canvas)
   map.userData.racePanels=true
   map.colorSpace=T.SRGBColorSpace

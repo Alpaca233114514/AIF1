@@ -12,6 +12,7 @@ import threading
 import webbrowser
 
 from arena_export import export, write_frontend
+from arena_assets import artwork
 from constructor import normalize
 from game import IDS, GRIP19, ROOT
 from grand_prix import LADDER_LAPS
@@ -25,8 +26,8 @@ TEAMS = {"astra-vector": "vector.py", "swift-attack": "attack.py", PLAYER: "rese
          "astra-cruise": "cruise.py", "swift-vector": "vector.py", "apex-attack": "attack.py"}
 TYPES = {".py": "python", ".cpp": "cpp"}
 PRESET = dict(zip(("astra", "swift", "apex"), PRESETS))
-STATIC = re.compile(r"/(?:index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb|webp))")
-MIME = {".webp": "image/webp", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html"}
+STATIC = re.compile(r"/(?:index\.html|season\.json|race-\d+\.gz|aif1-arena\.js|aif1-3d/[\w-]+(?:\.[\w-]+)*\.(?:m?js|json|glb|webp|png))")
+MIME = {".png": "image/png", ".webp": "image/webp", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html"}
 
 
 def normalized(text):
@@ -113,10 +114,32 @@ panel.services={local:true,async run(payload,{signal}){
 
 
 def current_frontend(folder, destination):
-    art = next((path for path in (folder / "aif1-3d", ROOT.parent / "tmp/meow-wraps")
-                if any(path.glob("*.webp"))), None)
-    write_frontend(destination, art)
-    return len(list((destination / "aif1-3d").glob("*.webp")))
+    # 逐车补图，保留赛季指定的车衣。 Resolve each team separately, keeping season overrides.
+    art = {}
+    def add_panels(directory):
+        for path in sorted(directory.glob("*.webp")):
+            key = path.stem.removesuffix("-atlas")
+            if (re.fullmatch("[a-z-]+", key) and key not in art
+                    and path.is_file() and not path.is_symlink()):
+                art[key] = (path.name, path.read_bytes())
+
+    add_panels(folder / "aif1-3d")
+    garage = ROOT.parent / "AIF1-Garage.html"
+    if garage.is_file() and not garage.is_symlink():
+        try:
+            for name, data in artwork(garage).items():
+                art.setdefault(name.removesuffix("-atlas"), (name + ".webp", data))
+        except (ValueError, OSError, EOFError) as exc:
+            print(f"跳过旧版或损坏的车库 {garage} ({exc})")
+    add_panels(ROOT.parent / "tmp/meow-wraps")
+    # 只允许车队原画，避免发布素材目录里的其他文件。 Only expose team portraits locally.
+    for key in ("gemini gpt claude astra sol fable opus sonnet gemini-s deepseek deepseek-s glm glm-s "
+                "grok grok-s kimi kimi-s mimo mimo-s qwen qwen-s ernie ernie-s doubao quartermaster-race").split():
+        path = ROOT.parent / "assets" / (key + ".png")
+        if key not in art and path.is_file() and not path.is_symlink():
+            art[key] = (path.name, path.read_bytes())
+    write_frontend(destination, dict(art.values()))
+    return len(art)
 
 
 def server(folder, port, trusted, review=False, frontend=None):

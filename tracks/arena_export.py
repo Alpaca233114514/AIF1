@@ -408,7 +408,7 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--site", type=Path, help="new directory for the website and per-race archives")
     parser.add_argument("--preview", type=Path)
-    parser.add_argument("--livery-art", type=Path, help="optional local directory of <livery>.webp side panels")
+    parser.add_argument("--livery-art", type=Path, help="local baked garage HTML or directory of <livery>.webp side panels")
     args = parser.parse_args()
     if not any((args.out, args.preview, args.site)):
         parser.error("请选择 --out、--preview 或 --site")

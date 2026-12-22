@@ -206,6 +206,8 @@ Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛
 
 车衣来自 [车库目录](../liveries.js)。本人选择按 Bot ID 保存在当前浏览器，回看历史比赛也使用当前选择。站方可按座位设置 `playback.liveries[]` 或提供榜单行的 `livery`，如 `astra` 或 `gpt`。未指定时按车队 ID 分配。3D 使用车库贴图，2D 标记与图例使用同款配色，序号仍表示座位。个人对局默认跟拍本人，显式 `playback.focus` 优先。
 
+本机可用 `npm run pack:garage` 生成车库，再给 `arena_export.py` 指定 `--livery-art AIF1-Garage.html`。导出器仅取烘焙车衣，保留车队图案及车号，不复制原画或执行车库脚本。使用旧侧箱文件或个人涂装时仍可指定 WebP 目录。
+
 站点需更新整个 `aif1-3d/` 目录和主脚本。默认使用条纹与车号。制作本地预览可在 `arena_export.py` 命令中加 `--livery-art 目录`，目录中只放要打包的 `<车衣键>.webp` 侧箱图。站点按需加载图片，单文件预览内嵌图片。角色图的来源及发布限制见[车库说明](garage.md)。
 
 有完整参数时，可切换到「气动模拟」调整前后翼、底板负荷与作用点、前轴配重、重心高度、离地间隙和增压释放。页面按 [Machine.forces](../tracks/constructor.py) 和 [physics.aero](../tracks/physics.py) 的平路工况计算，假定无损伤、未启用直道减阻。双车模式按同速和相对位置计算前后车的气流影响。差值以同速单车原设定为基准。
@@ -216,7 +218,7 @@ grip-13 回放的 `poses` 包含前后轴下压力、ERS 电量、放电和回�
 
 ### 导出与本地验证
 
-在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。本机车衣放在 `tmp/meow-wraps`，站点和单文件版一次生成。无图环境或公开打包时省略 `--livery-art tmp/meow-wraps`。只有默认本机源码预览会在站点缺图时尝试读取这个本地目录。
+在项目根目录使用同一账本、同一赛制的 [ladder board 与 ladder history](../tracks/LADDER.md) JSON。下例使用 PowerShell 7，输出文件选择新路径。本机车衣放在 `tmp/meow-wraps`，站点和单文件版一次生成。无图环境或公开打包时省略 `--livery-art tmp/meow-wraps`。默认本机源码预览逐车查找赛季站点图片、根目录 `AIF1-Garage.html`、`tmp/meow-wraps`、`assets` 中的车队 PNG。公开导出不自动读取本机图片。
 
 ```powershell
 ./aif1.exe ladder board --db demo.db | Out-File board.json -Encoding utf8 -NoClobber

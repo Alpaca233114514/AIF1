@@ -13,18 +13,19 @@ const mascot=!cover&&existsSync('assets/quartermaster-race.png')
 await mkdir('tmp/check',{recursive:true})
 const folder=await mkdtemp('tmp/check/autumn-')
 const show=folder+'/show.html'
-execFileSync(process.execPath,['pack-show.mjs',show,'--autumn',...(cover?[cover]:[])])
-const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+execFileSync(process.execPath,['garage/pack.mjs',show,'--autumn',...(cover?[cover]:[]),'--race'])
+const browser=await chromium.launch({channel:process.env.AIF1_BROWSER||'chrome',headless:true,chromiumSandbox:true})
 try{
   const page=await browser.newPage({offline:true,viewport:{width:1440,height:900}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('request',r=>{if(!/^(file|blob|data):/.test(r.url()))errors.push(r.url())})
   await page.goto(pathToFileURL(show).href)
-  await page.waitForSelector('#studio[data-view=hero]')
+  await page.waitForSelector('body[data-ready][data-cam=hero][data-team=adachi-autumn]',{state:'attached',timeout:60000})
+  assert.equal(await page.getAttribute('#race','href'),'./adachi-race.html?driver=adachi&view=orbit&angle=side')
   assert.equal(await page.locator('h1').innerText(),'安達としまむら')
   assert.equal(await page.locator('#thumb').isVisible(),Boolean(cover||mascot))
-  if(mascot)assert.match(await page.innerText('small'),/军需官/)
+  if(mascot)assert.match(await page.textContent('#portrait small'),/军需官/)
   if(cover||mascot){
     await page.click('#art')
     await page.waitForSelector('dialog[open]')
@@ -32,28 +33,35 @@ try{
   }else{
     // No copyrighted art is needed to exercise the local image import.
     await page.screenshot({path:folder+'/fallback.jpg',quality:96})
-    const bytes=await page.locator('canvas').screenshot()
+    const bytes=await page.locator('#stage').screenshot()
     await page.setInputFiles('#local',{name:'fixture.png',mimeType:'image/png',buffer:bytes})
     await page.waitForSelector('#thumb:visible')
   }
   assert.ok(await page.isVisible('#change'))
-  for(const view of ['hero','left','right','back','top','detail']){
-    await page.click('button[data-view='+view+']')
-    assert.equal(await page.getAttribute('#studio','data-view'),view)
+  await page.click('#bare')
+  await page.waitForSelector('body[data-team=bare]',{state:'attached'})
+  await page.click('#strip [data-team=adachi-autumn]')
+  await page.waitForSelector('#thumb:visible')
+  for(const view of ['hero','left','right','aft','top','crest']){
+    await page.selectOption('#poses',view)
+    assert.equal(await page.getAttribute('body','data-cam'),view)
     if(view==='left'||view==='right'){
       // A material with stale vertex colours renders a black shell, even
       // though a GLB with a fully valid colour texture can still be exported.
-      const ink=await page.locator('#studio canvas').evaluate(canvas=>{
+      const pixels=await page.locator('#stage').screenshot()
+      const ink=await page.evaluate(async png=>{
+        const canvas=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))]))
         const c=document.createElement('canvas')
         c.width=640;c.height=320
         const g=c.getContext('2d')
         g.drawImage(canvas,0,0,c.width,c.height)
+        canvas.close()
         const {data}=g.getImageData(183,100,274,130)
         let red=0
         for(let i=0;i<data.length;i+=4)
           if(data[i+3]>245&&data[i]>135&&data[i]>data[i+1]*1.65&&data[i]>data[i+2]*1.2)red++
         return red
-      })
+      },pixels.toString('base64'))
       assert.ok(ink>90,`${view} side lost the red sidepod graphics (${ink} px)`)
     }
     await page.mouse.move(1,1)
@@ -61,7 +69,7 @@ try{
   }
   for(const width of [320,390,780,1024]){
     await page.setViewportSize({width,height:820})
-    await page.click('button[data-view=hero]')
+    await page.click('#reset')
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.screenshot({path:folder+'/'+width+'.jpg',quality:92})
   }
@@ -74,6 +82,10 @@ try{
   }
   const webp=await readFile(await download('#panel','adachi.webp'))
   assert.equal(webp.toString('ascii',8,12),'WEBP')
+  assert.deepEqual(await page.evaluate(async data=>{
+    const image=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]))
+    return [image.width,image.height]
+  },webp.toString('base64')),[1420,710])
   const model=await download('#download','00-adachi-autumn.glb')
   const glb=await readFile(model)
   const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
@@ -98,7 +110,7 @@ try{
   await assert.rejects(packCars(()=>{},['--livery','adachi',show]),/Invalid garage GLB/)
   const prior=await page.getAttribute('#thumb','src')
   await page.setInputFiles('#local',{name:'bad.png',mimeType:'image/png',buffer:Buffer.from('invalid')})
-  await page.waitForSelector('#status:visible')
+  await page.waitForSelector('#message:visible')
   assert.equal(await page.getAttribute('#thumb','src'),prior)
   assert.ok(await page.locator('#download').isEnabled())
   assert.deepEqual(errors,[])

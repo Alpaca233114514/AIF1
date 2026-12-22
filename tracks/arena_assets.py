@@ -49,6 +49,21 @@ GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "
 def artwork(folder):
     if folder is None:
         return {}
+    if folder.is_file() and folder.suffix.lower() == ".html":
+        # 只取车衣数据，不执行页面或复制原画。 Read baked textures only, never executable HTML.
+        panels = {}
+        pattern = re.compile(rb'<script type="application/octet-stream" id="wrap-([a-z-]+)">([A-Za-z0-9+/=]+)</script>')
+        with folder.open("rb") as page:
+            for line in page:
+                match = pattern.fullmatch(line.rstrip())
+                if match:
+                    data = gzip.decompress(base64.b64decode(match[2], validate=True))
+                    if not data.startswith(b"RIFF") or data[8:12] != b"WEBP":
+                        raise ValueError("无效的车库车衣")
+                    panels[match[1].decode() + "-atlas"] = data
+        if not panels:
+            raise ValueError("车库没有烘焙车衣，请重新打包")
+        return panels
     if not folder.is_dir():
         raise ValueError("车衣目录不存在")
     panels = {p.stem: p.read_bytes() for p in folder.glob("*.webp") if re.fullmatch("[a-z-]+", p.stem)}
@@ -95,11 +110,16 @@ def credits():
 
 def build(destination, art=None):
     destination.mkdir(parents=True, exist_ok=False)
-    panels = artwork(art)
-    for key, data in panels.items():
-        (destination / (key + ".webp")).write_bytes(data)
+    if isinstance(art, dict):
+        panels = art
+    else:
+        panels = {key + ".webp": data for key, data in artwork(art).items()}
+    for name, data in panels.items():
+        if not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
+            raise ValueError(f"无效的车衣文件名 {name}")
+        (destination / name).write_bytes(data)
     (destination / "art.js").write_text("export const art=" + json.dumps(
-        {key: key + ".webp" for key in panels}), "utf8")
+        {Path(name).stem: name for name in panels}), "utf8")
     for name, path in GARAGE.items():
         (destination / name).write_bytes(path.read_bytes())
     for name, source in sources():
