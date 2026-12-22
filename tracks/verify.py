@@ -133,6 +133,8 @@ def _verify(doc, expand):
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
     if g.multi and "pit_accounting" not in h:
         g.live_pit_penalties = False
+    if g.refined and g.control.duels and h.get("stewarding")=="contact-3":
+        g.control.stewarding = "contact-3"
     if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):
         g.record_telemetry = False
     if not g.balanced and g.sporting and g.control and "stewarding" not in h:
