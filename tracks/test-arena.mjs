@@ -192,6 +192,20 @@ try {
   const paint = garagePanel.locator('select')
   await paint.waitFor()
   assert.equal(await garagePanel.locator('.callout').count(),8)
+  const gaps=await garagePanel.locator('textPath').evaluateAll(labels=>labels.map(label=>{
+    const stripe=label.closest('g').querySelector('.tyre-stripes')
+    const box=label.getBBox()
+    const point=stripe.ownerSVGElement.createSVGPoint()
+    point.x=41; point.y=-41
+    if(!stripe.isPointInStroke(point))return false
+    // 两端各保留 3 个单位的间距。 Check both ends of the lettering on each tyre.
+    for(point.x=box.x-3;point.x<=box.x+box.width+3;point.x+=.5){
+      point.y=-Math.sqrt(58**2-point.x**2)
+      if(stripe.isPointInStroke(point))return false
+    }
+    return true
+  }))
+  assert.deepEqual(gaps,[true,true])
   assert.equal(await garagePanel.locator('optgroup[label="官方车衣"] option').count(),25)
   assert.equal(await garagePanel.locator('optgroup[label="社区车衣"] option').count(),3)
   await paint.selectOption('saki')

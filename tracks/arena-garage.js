@@ -32,10 +32,13 @@ function wheel(x) {
   return `<g transform="translate(${x},263)">
     <circle r="70" fill="url(#tyre)" stroke="#151919" stroke-width="2"/>
     ${ring(68,'#828580',.8)}${ring(65,'#18191a',2)}${ring(63,'#777976',1,'1 5')}
-    ${ring(58,'#e6e3d5',2.2,'68 23.1')}${ring(53,'#777874',.7)}
+    <path class="tyre-stripes" stroke="#e6e3d5" stroke-width="2.2" fill="none"
+      d="M23 -53.25A58 58 0 0 1 54.8 -19M54.8 19A58 58 0 0 1 19 54.8
+         M-19 54.8A58 58 0 0 1 -54.8 19M-54.8 -19A58 58 0 0 1 -23 -53.25"/>
+    ${ring(53,'#777874',.7)}
     <path id="sidewall${x}" d="M-55 0a55 55 0 0 1 110 0" fill="none" stroke="none"/>
     <text fill="#f5f2e9" font-size="8" letter-spacing="2" font-weight="900" stroke="none">
-      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">AIF1</textPath></text>
+      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle" textLength="26" lengthAdjust="spacingAndGlyphs">AIF1</textPath></text>
     <circle r="46" fill="#161b1c" stroke="#090c0d" stroke-width="2"/>
     ${ring(45,'#a6a9a1',1.7)}${ring(41,'#585e5d',1)}${ring(36,'#717575',.8,'1 4')}
     ${Array.from({length:12},(_,i)=>`<g transform="rotate(${i*30})">
