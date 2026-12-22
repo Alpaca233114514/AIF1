@@ -1895,8 +1895,7 @@
         garage.replaceChildren(slot)
         ctx.garage().then(module=>{
           if (!slot.isConnected) return
-          const link = race && go('match',race.id,trackName(race.event.track)+'站回放 ↗','text-link')
-          module.drawGarage(slot,{id,design,version:selected,link,livery:replay?.liveries?.[seat] ?? e.livery,
+          module.drawGarage(slot,{id,design,version:selected,livery:replay?.liveries?.[seat] ?? e.livery,
             saved:readSetup(id,selected),saveSetup:car=>localStorage.setItem(setupKey(id,selected),JSON.stringify(car))})
         }).catch(()=>{slot.textContent='赛车设定加载失败，请检查车库资源。'})
       }

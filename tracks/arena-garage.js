@@ -185,7 +185,7 @@ function leader([title,value,details,x,y,bend],i) {
 const style = `
 .rk-garage{overflow:hidden;container:garage / inline-size}
 .rk-garage .garage-head,.rk-garage .garage-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 20px}
-.rk-garage .garage-head a,.rk-garage .garage-head button{margin-left:auto;color:var(--accent);font-size:14px}
+.rk-garage .garage-head a{margin-left:auto;white-space:nowrap}
 .rk-garage .garage-head b{font:700 15px var(--mono)}
 .rk-garage .garage-head h2{padding-left:10px;border-left:4px solid var(--accent)}
 .rk-garage .blueprint{color:var(--ink);background-color:color-mix(in srgb,var(--paper),var(--soft) 34%);
@@ -239,7 +239,7 @@ function offlineStudio() {
   return studioURL
 }
 
-export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSetup}) {
+export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup}) {
   slot.className = ''
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
@@ -258,8 +258,8 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   const header = slot.querySelector('.garage-head')
   header.querySelector('b').textContent = design?.car_name || (design ? 'AIF1' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
-  if (link) header.append(link)
   const studio = document.createElement('a')
+  studio.className = 'action btn'
   studio.textContent = '进入 3D 车库'
   studio.target = '_blank'
   studio.rel = 'noopener'
