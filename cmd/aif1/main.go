@@ -23,7 +23,7 @@ aif1 rank games | spec | me | test | submit | status | board | opponents | match
   运行 aif1 rank --help 查看 Meow 参数。加 --local 使用本机裁判。
 aif1 ladder register --team NAME [--driver PATH] [--track ID]
 aif1 ladder next | board | history | audit
-aif1 ladder run | watch [--count N]
+aif1 ladder run | watch [--count N] [--new-only]
 aif1 ladder cup --name NAME [--count N] [--sealed]
   天梯命令支持 --db FILE。history / audit 可用 --name 查赛季。watch 每分钟调度。
 aif1 edit | preview | test | search | build | tune | advance [options]

@@ -79,6 +79,19 @@ class RatingTests(unittest.TestCase):
         roster["0"]["version"]+=1
         self.assertIsNotNone(schedule(events,roster,CIRCUITS))
 
+    def test_first_weekend_per_active_version(self):
+        roster = entries(23)
+        self.assertIsNone(schedule([],entries(1),CIRCUITS,new_only=True))
+        first = schedule([],roster,CIRCUITS,new_only=True)
+        history = [event(first["teams"],first["track"],first["kind"])]
+        second = schedule(history,roster,CIRCUITS,new_only=True)
+        self.assertEqual(set(first["teams"])|set(second["teams"]),set(roster))
+        history.append(event(second["teams"],second["track"],second["kind"]))
+        self.assertIsNone(schedule(history,roster,CIRCUITS,new_only=True))
+        self.assertIsNotNone(schedule(history,roster,CIRCUITS))
+        roster["1"]["version"] += 1
+        self.assertIn("1",schedule(history,roster,CIRCUITS,new_only=True)["teams"])
+
     def test_close_cutoff(self):
         roster = entries(9)
         with self.assertRaises(ValueError):
