@@ -207,7 +207,7 @@ class Game:
                     **(dict(physics=self.physics) if self.recovery else {}),
                     **(dict(vehicle_model=self.vehicle_model) if self.refined else {}),
                     **(dict(aero_model=self.aero_model) if self.aero_model else {}),
-                    **(dict(stewarding="contact-3" if self.balanced and self.control.duels else "contact-2" if self.control.duels else "contact-1") if self.sporting and self.control
+                    **(dict(stewarding=self.control.stewarding) if self.sporting and self.control
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(flag_passes=3 if self.balanced else 2) if self.sporting and self.control and self.control.pass_at_crossing else {}),

@@ -1,9 +1,10 @@
-"""Grip-17 and grip-18 contact responsibility and time-limited position restitution."""
+"""Contact responsibility and time-limited position restitution."""
 from collections import deque
 from race_control import running
 
 WINDOW = 10
 RETURN = 50
+BRAKE_WINDOW = 4
 
 
 def on_track(c):
@@ -20,6 +21,7 @@ class DuelReview:
         self.repeats = {}
         self.inputs = deque(maxlen=5)
         self.braking = {}
+        self.recovery = {}
 
     def begin(self,previous):
         self.history.append(tuple(c["s"] for c in previous))
@@ -76,15 +78,26 @@ class DuelReview:
         return not any(j!=i and 0<r.gap(r.previous[j],c)<horizon
                        and abs(r.previous[j]["left"]-c["left"])<3. for j in r.active)
 
-    def commands(self,traces):
+    def rear_impact(self,i,j,free,speed):
+        # Pin the reference to the first hit. Continuing pressure cannot renew it.
         r = self.rc
+        if (min(i,j),max(i,j)) not in r.contacts and speed>max(free,r.previous[j]["v"]):
+            self.recovery[i,j] = r.turn,free
+
+    def commands(self,traces,moves=None):
+        r = self.rc
+        if self.recovery:
+            self.recovery = {(i,j):(turn,free) for (i,j),(turn,free) in self.recovery.items()
+                             if r.turn-turn<=BRAKE_WINDOW and (min(i,j),max(i,j)) in r.contacts
+                             and moves and j in moves and r.previous[j]["v"]>free and moves[j].speed>=free}
         self.inputs.append(tuple(t.get("throttle",0) if t.get("brake",0)<.1 else 0 for t in traces))
         for j in r.active:
             if traces[j].get("brake",0)<=.8:
                 continue
             returning = any(a==j and case["deadline"] is not None for (a,_),case in self.pending.items())
             if not returning and self.free_straight(j):
-                self.braking[j]=r.turn
+                # Remember which pursuer caused this correction, including on a later review.
+                self.braking[j] = r.turn,{i for i,lead in self.recovery if lead==j}
 
     def longitudinal(self,i,j,start,end,width):
         r = self.rc
@@ -93,7 +106,8 @@ class DuelReview:
         if (abs(start)>=width-.2 and abs(end)<width and abs(lead_move)>=.12
                 and start*lead_move>0 and abs(r.free_left[i]-a["left"])<abs(lead_move)*.25):
             return "late_chop"
-        if r.turn-self.braking.get(j,-100)<=4 and not r.vsc and not r.zone(b["s"]):
+        brake,recovered = self.braking.get(j,(-100,()))
+        if r.turn-brake<=BRAKE_WINDOW and i not in recovered and not r.vsc and not r.zone(b["s"]):
             return "brake_check"
         if ("contact" in r.free_reasons[j] or "wall" in r.free_reasons[j]
                 or r.previous[i]["v"]<5 or j in r.zones):

@@ -16,6 +16,8 @@ class SportingControl(RaceControl):
         self.zones={}
         self.contacts=set()
         self.duels=DuelReview(self) if (game.physics=="grip-17" or game.balanced) and penalties else None
+        self.stewarding = ("contact-1" if not self.duels else "contact-2" if not game.balanced
+                           else "contact-4" if game.refined else "contact-3")
         self.reviews=[]
         self.tick_reviews=[]
         self.last_rear_end={}

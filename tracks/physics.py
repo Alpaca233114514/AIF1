@@ -343,7 +343,7 @@ class PhysicsEngine:
             free_moves = self.grid.free_moves if self.grid and self.grid.free_moves else moves
             rc.free_left = {i:m.left for i,m in free_moves.items()}
             rc.free_reasons = [t["reasons"].copy() for t in traces]
-            rc.duels.commands(traces)
+            rc.duels.commands(traces,moves)
         if contacts:
             contacts.sides(moves,traces,states,bounds)
         if self.grid and self.grid.refined:

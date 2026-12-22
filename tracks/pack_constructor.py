@@ -9,7 +9,7 @@ files = ["CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/a
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
 files += ["tracks/"+name for name in (
     "GRIP20.md","bench_grip20.py","arena_export.py","test_grip20.py","test_grip20_parts.py",
-    "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py",
+    "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py","test_grip20_contacts.py",
     "test_grip20_gearbox.cpp","test_grip20_links.cpp","test_grip20_kerbs.py",
     "weaving.py","test_weaving.py","blocking_probe.py","BLOCKING.md",
     "nomination.py","nomination_probe.py","sport_probe.py","lock_probe.py","stint_probe.py","sport_report.py","test_sport_report.py","test_sport_format.py","SPORT-FORMAT.md",
