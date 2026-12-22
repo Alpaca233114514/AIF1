@@ -6,12 +6,13 @@ const keys = Object.keys(teams).sort((a,b)=>teams[a].no-teams[b].no)
 const custom = Object.keys(personal).filter(key=>art[key])
 const catalog = {...teams,...Object.fromEntries(custom.map(key=>[key,personal[key]]))}
 const choices = new Map()
+const writes = new Map()
 const storage = id => 'aif1.livery.'+id
 
 export function livery(id,key,mine) {
   if (mine) {
     let saved = choices.get(id)
-    try { saved = localStorage.getItem(storage(id)) ?? saved } catch {}
+    try { saved ??= localStorage.getItem(storage(id)) } catch {}
     key = saved ?? key
   }
   if (!Object.hasOwn(catalog,key)) {
@@ -31,10 +32,13 @@ function wheel(x) {
   return `<g transform="translate(${x},263)">
     <circle r="70" fill="url(#tyre)" stroke="#151919" stroke-width="2"/>
     ${ring(68,'#828580',.8)}${ring(65,'#18191a',2)}${ring(63,'#777976',1,'1 5')}
-    ${ring(58,'#e6e3d5',2.2,'68 23.1')}${ring(53,'#777874',.7)}
+    <path class="tyre-stripes" stroke="#e6e3d5" stroke-width="2.2" fill="none"
+      d="M23 -53.25A58 58 0 0 1 54.8 -19M54.8 19A58 58 0 0 1 19 54.8
+         M-19 54.8A58 58 0 0 1 -54.8 19M-54.8 -19A58 58 0 0 1 -23 -53.25"/>
+    ${ring(53,'#777874',.7)}
     <path id="sidewall${x}" d="M-55 0a55 55 0 0 1 110 0" fill="none" stroke="none"/>
     <text fill="#f5f2e9" font-size="8" letter-spacing="2" font-weight="900" stroke="none">
-      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle">FM</textPath></text>
+      <textPath href="#sidewall${x}" startOffset="50%" text-anchor="middle" textLength="26" lengthAdjust="spacingAndGlyphs">AIF1</textPath></text>
     <circle r="46" fill="#161b1c" stroke="#090c0d" stroke-width="2"/>
     ${ring(45,'#a6a9a1',1.7)}${ring(41,'#585e5d',1)}${ring(36,'#717575',.8,'1 4')}
     ${Array.from({length:12},(_,i)=>`<g transform="rotate(${i*30})">
@@ -103,7 +107,8 @@ function car(t) {
         <path d="M511 193H841V321H511Z" fill="var(--base)"/>
         <path d="M507 315L815 185H845V318Z" fill="var(--dark)"/>
         <path d="M521 320L786 190L807 190L556 320Z" fill="var(--flash)"/>
-        ${t.baked?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="2048"/></svg>':
+        ${t.layout==='s01'?'<svg x="522" y="183" width="302" height="151" viewBox="0 0 4096 1280" preserveAspectRatio="none" overflow="hidden"><image width="4096" height="4096"/></svg>':
+          t.baked?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="2048"/></svg>':
           t.src?'<image x="522" y="183" width="302" height="151" preserveAspectRatio="xMidYMid slice"/>':
           `<text x="660" y="277" fill="var(--ink)" stroke="var(--base)" stroke-width="2" paint-order="stroke" font-size="82" font-style="italic" font-weight="900">${t.no}</text>`}
       </g>`}
@@ -184,7 +189,10 @@ function leader([title,value,details,x,y,bend],i) {
 const style = `
 .rk-garage{overflow:hidden;container:garage / inline-size}
 .rk-garage .garage-head,.rk-garage .garage-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 20px}
-.rk-garage .garage-head a,.rk-garage .garage-head button{margin-left:auto;color:var(--accent);font-size:14px}
+.rk-garage .garage-head .open-studio{margin-left:auto;white-space:nowrap}
+.rk-garage .studio-dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#101114}
+.rk-garage .studio-dialog iframe{display:block;width:100%;height:100%;border:0}
+.rk-garage .studio-dialog button{position:absolute;left:12px;top:12px;z-index:2}
 .rk-garage .garage-head b{font:700 15px var(--mono)}
 .rk-garage .garage-head h2{padding-left:10px;border-left:4px solid var(--accent)}
 .rk-garage .blueprint{color:var(--ink);background-color:color-mix(in srgb,var(--paper),var(--soft) 34%);
@@ -226,12 +234,23 @@ const style = `
 }
 `
 
-export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSetup}) {
+async function studioPage(){
+  const offline=import.meta.url.startsWith('blob:')
+  const template=offline
+    ? document.getElementById('aif1-studio').textContent
+    : (await import('./garage.js')).default
+  const bytes=Uint8Array.from(atob(template),c=>c.charCodeAt(0))
+  const panels=offline?art:Object.fromEntries(Object.entries(art).map(([k,v])=>[k,new URL(v,import.meta.url).href]))
+  const config='<script id="arena-panels" type="application/json">'+JSON.stringify(panels).replaceAll('<','\\u003c')+'</script>'
+  return new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config)
+}
+
+export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup,saveLivery,signal}) {
   slot.className = ''
   slot.innerHTML = `<style>${style}</style>
     <div class="garage-head"><h2>赛车设定</h2><b></b><small></small></div>
     <div class="blueprint">
-      <svg viewBox="0 0 1120 452" role="img" aria-label="FM 赛车左视图与部件参数">
+      <svg viewBox="0 0 1120 452" role="img" aria-label="AIF1 赛车左视图与部件参数">
         <defs><marker id="arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8" markerHeight="7" orient="auto">
           <path d="M0 0L12 5L0 10L3 5Z" fill="var(--accent)" stroke="var(--paper)" stroke-width=".6"/></marker></defs>
         <g class="car-body"></g>
@@ -243,9 +262,13 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
       <div class="livery-picker"><select aria-label="选择车衣"></select><small hidden></small></div>
       <div class="swatches" role="group" aria-label="车衣配色"></div></div>`
   const header = slot.querySelector('.garage-head')
-  header.querySelector('b').textContent = design?.car_name || (design ? 'FM' : '暂无设计数据')
+  header.querySelector('b').textContent = design?.car_name || (design ? 'AIF1' : '暂无设计数据')
   header.querySelector('small').textContent = [version!=null?'v'+version:'','左视图'].filter(Boolean).join(' · ')
-  if (link) header.append(link)
+  const studio = document.createElement('button')
+  studio.className = 'open-studio btn'
+  studio.textContent = '进入 3D 车库'
+  studio.type = 'button'
+  header.append(studio)
   const select = slot.querySelector('select')
   const byline = slot.querySelector('.livery-picker small')
   const swatches = slot.querySelector('.swatches')
@@ -255,7 +278,7 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     slot.querySelector('.leaders').innerHTML=data.map(leader).join('')
     slot.querySelector('.part-list').innerHTML=data.map(([title,value,details],i)=>
       `<div><strong>${i+1}</strong>${title}<b>${value}</b><span>${details}</span></div>`).join('')
-    slot.querySelector('svg').setAttribute('aria-label','FM 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
+    slot.querySelector('svg').setAttribute('aria-label','AIF1 赛车左视图。'+data.map(row=>row.slice(0,3).join(' ')).join('。'))
   }
   specs(design)
   function colors(el,t) {
@@ -273,10 +296,70 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
     if (t.src) body.querySelector('image').setAttribute('href',t.src)
     for (const swatch of swatches.children) swatch.setAttribute('aria-pressed',swatch.dataset.key===t.key)
   }
+  const status=document.createElement('span')
+  status.setAttribute('role','status')
+  status.hidden=true
+  byline.after(status)
   function save(next) {
-    choices.set(id,next)
-    try {localStorage.setItem(storage(id),next)} catch {}
-    choose(next)
+    const commit=async()=>{
+      try {
+        if(saveLivery){
+          const result=await saveLivery({botId:id,livery:next})
+          if(result===false||result?.ok===false)throw Error('车衣保存失败')
+        }
+        choices.set(id,next)
+        let persisted=true
+        try {localStorage.setItem(storage(id),next);choices.delete(id)} catch {persisted=false}
+        choose(next)
+        status.hidden=true
+        return saveLivery?'已设为出战车衣':persisted?'已设为本机出战车衣':'仅本次会话生效'
+      } catch {
+        choose(livery(id,key,true).key)
+        status.hidden=false
+        return status.textContent='车衣保存失败，请重试'
+      }
+    }
+    // 快速切换时按选择顺序提交。 Serialize writes so the last selection wins.
+    const pending=(writes.get(id)??Promise.resolve()).then(commit)
+    writes.set(id,pending)
+    pending.finally(()=>{if(writes.get(id)===pending)writes.delete(id)})
+    return pending
+  }
+  studio.onclick=async()=>{
+    studio.disabled=true
+    try{
+      const html=await studioPage()
+      await writes.get(id)
+      if(!slot.isConnected)return
+      const dialog=document.createElement('dialog')
+      dialog.className='studio-dialog'
+      const frame=document.createElement('iframe')
+      frame.title='AIF1 3D 车库'
+      const close=document.createElement('button')
+      close.textContent='‹ 我的 Bot'
+      close.onclick=()=>dialog.close()
+      const url=URL.createObjectURL(new Blob([html],{type:'text/html'}))
+      frame.src=url+'#livery='+encodeURIComponent(select.value)
+      const channel=new MessageChannel()
+      channel.port1.onmessage=async({data})=>{
+        if(!slot.isConnected||typeof data!=='string'||!Object.hasOwn(catalog,data))return
+        const message=await save(data)
+        channel.port1.postMessage({key:data,message})
+      }
+      frame.onload=()=>frame.contentWindow.postMessage('aif1-garage','*',[channel.port2])
+      const dispose=()=>{
+        signal?.removeEventListener('abort',dispose)
+        channel.port1.close()
+        URL.revokeObjectURL(url)
+        dialog.remove()
+      }
+      dialog.onclose=dispose
+      signal?.addEventListener('abort',dispose,{once:true})
+      dialog.append(close,frame)
+      slot.append(dialog)
+      dialog.showModal()
+    }catch{status.hidden=false;status.textContent='车库加载失败，请重试'}
+    finally{studio.disabled=false}
   }
   const official = document.createElement('optgroup')
   official.label = '官方车衣'
@@ -299,5 +382,6 @@ export function drawGarage(slot,{id,version,design,link,livery:key,saved,saveSet
   }
   select.onchange = ()=>save(select.value)
   choose(livery(id,key,true).key)
+  writes.get(id)?.then(()=>{if(slot.isConnected)choose(livery(id,key,true).key)})
   addAero(slot,design,{saved,saveSetup,specs})
 }

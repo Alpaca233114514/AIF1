@@ -179,12 +179,33 @@ try {
   await pick('.stage').waitFor()
   await page.goBack()
   await pick('#rank .toolbar').waitFor()
+  await panel.evaluate(el=>{
+    el.writes=[]
+    el.services={saveLivery:async payload=>{
+      el.writes.push(payload)
+      if(payload.livery==='botan')return {ok:false}
+    }}
+  })
   await visit('我的 Bot')
   assert.match(await pick('#rank .rk-kv').innerText(),/75.0%/)
   const garagePanel = pick('.rk-garage')
   const paint = garagePanel.locator('select')
   await paint.waitFor()
   assert.equal(await garagePanel.locator('.callout').count(),8)
+  const gaps=await garagePanel.locator('textPath').evaluateAll(labels=>labels.map(label=>{
+    const stripe=label.closest('g').querySelector('.tyre-stripes')
+    const box=label.getBBox()
+    const point=stripe.ownerSVGElement.createSVGPoint()
+    point.x=41; point.y=-41
+    if(!stripe.isPointInStroke(point))return false
+    // 两端各保留 3 个单位的间距。 Check both ends of the lettering on each tyre.
+    for(point.x=box.x-3;point.x<=box.x+box.width+3;point.x+=.5){
+      point.y=-Math.sqrt(58**2-point.x**2)
+      if(stripe.isPointInStroke(point))return false
+    }
+    return true
+  }))
+  assert.deepEqual(gaps,[true,true])
   assert.equal(await garagePanel.locator('optgroup[label="官方车衣"] option').count(),25)
   assert.equal(await garagePanel.locator('optgroup[label="社区车衣"] option').count(),3)
   await paint.selectOption('saki')
@@ -192,6 +213,10 @@ try {
   assert.equal(await garagePanel.locator('.garage-tools strong').innerText(),'社区车衣')
   const byline = garagePanel.locator('.livery-picker small')
   assert.equal(await byline.innerText(),'Alpaca233114514')
+  assert.deepEqual(await panel.evaluate(el=>el.writes),[{botId:'B',livery:'saki'}])
+  await paint.selectOption('botan')
+  await garagePanel.getByText('车衣保存失败，请重试').waitFor()
+  assert.equal(await paint.inputValue(),'saki')
   await paint.selectOption('adachi')
   assert.equal(await paint.locator('option:checked').innerText(),'00 · 安达与岛村')
   assert.equal(await byline.innerText(),'soyo174')
@@ -237,7 +262,8 @@ try {
   await visit('部件参数')
   await garagePanel.locator('[data-key="gpt"]').click()
   assert.equal(await paint.inputValue(),'gpt')
-  await garagePanel.getByText(/站回放/).click()
+  assert.deepEqual(await garagePanel.locator('.garage-head > :is(a,button)').allTextContents(),['进入 3D 车库'])
+  await pick('.rk-sheet .rk-cell').first().click()
   await pick('.rk-tower [data-livery="gpt"]').filter({hasText:'B'}).waitFor()
   await page.goBack()
   await paint.waitFor()
@@ -386,12 +412,12 @@ try {
       assert.equal(await canvas.getAttribute('data-quality'),'uhd')
       if (!checks++) {
         const batches=Number(await canvas.getAttribute('data-batches'))
-        for(const level of ['fuhd','hd','standard','fuhd','uhd']){
+        assert.deepEqual(await quality.locator('option').allTextContents(),['UHD','HD','标准'])
+        for(const level of ['hd','standard','uhd']){
           await quality.selectOption(level)
           assert.equal(await canvas.getAttribute('data-quality'),level)
           const count=Number(await canvas.getAttribute('data-batches'))
-          if (level==='fuhd')assert.ok(count>batches)
-          else if (level!=='uhd')assert.ok(count<batches)
+          if (level!=='uhd')assert.ok(count<batches)
           assert.equal(await canvas.evaluate(el=>el.getContext('webgl2').getError()),0)
         }
         await pick('.rk-watch button').nth(2).click()
@@ -450,6 +476,13 @@ try {
       await range.fill('30')
       await visit('环绕')
       assert.ok(await tag.isHidden())
+      const styles=await pick('.arena-theater .rk-watch select').evaluateAll(selects=>selects.map(el=>{
+        const css=getComputedStyle(el)
+        return [el.offsetHeight,css.backgroundColor,css.border,css.borderRadius,css.font,css.padding]
+      }))
+      assert.equal(styles.length,2)
+      assert.ok(styles[0][0]>=32)
+      assert.deepEqual(styles[0],styles[1])
       await page.keyboard.press('Escape')
       await pick('.rk-theater[aria-label="剧场模式"]').waitFor()
       assert.equal(await range.inputValue(),'30')
@@ -478,12 +511,29 @@ try {
     await tab('studio').click()
     assert.equal(await pick('.editor').inputValue(),'print(1)')
     await tab('me').click()
+    for(const key of ['yakumo','saigyouji']){
+      await paint.selectOption(key)
+      assert.equal(await garagePanel.locator('.garage-tools strong').innerText(),'社区车衣')
+      assert.match(await garagePanel.locator('.livery-picker small').innerText(),/Subitto/)
+    }
     await paint.selectOption('astra')
+    await garagePanel.getByRole('button',{name:'进入 3D 车库'}).click()
+    const studio=garagePanel.frameLocator('iframe')
+    await studio.locator('body[data-ready][data-team="astra"] #download:enabled').waitFor()
+    await studio.locator('#strip [data-team="yakumo"]').click()
+    await paint.locator('option[value=yakumo]:checked').waitFor({state:'attached'})
+    await studio.locator('#bare').click()
+    await studio.locator('body[data-team="bare"]').waitFor()
+    assert.equal(await paint.inputValue(),'yakumo')
+    await studio.locator('#strip [data-team="astra"]').click()
+    await paint.locator('option[value=astra]:checked').waitFor({state:'attached'})
+    await garagePanel.getByRole('button',{name:'‹ 我的 Bot'}).click()
     for (const width of [320,390,780,940,1280]) {
       await page.setViewportSize({width,height:850})
       assert.ok(await garagePanel.evaluate(el=>el.scrollWidth<=el.clientWidth))
     }
-    await garagePanel.getByText(/站回放/).click()
+    assert.deepEqual(await garagePanel.locator('.garage-head > :is(a,button)').allTextContents(),['进入 3D 车库'])
+    await pick('.rk-sheet .rk-cell').first().click()
     const wrapped = pick('.rk-stage[data-mode="3d"] .rk-webgl>canvas:first-child')
     await wrapped.waitFor()
     const me = await panel.evaluate(el=>el.data.myId)

@@ -448,7 +448,7 @@
       .rk-runner:hover{background:var(--soft)}
       .rk-runner[aria-pressed=true]{color:var(--accent);background:var(--you);box-shadow:inset 3px 0 var(--accent)}
       @media(pointer:coarse){.rk-tower .rk-runner{min-height:44px}}
-      .rk-pick{max-width:180px}
+      .rk-pick{min-width:0;max-width:min(180px,100%);text-overflow:ellipsis}
       .rk-pick.theater-only{display:none}
       .arena-theater .rk-pick.theater-only{display:inline-block}
       .match-results{margin-top:18px}
@@ -582,9 +582,9 @@
       .rk-flag[data-state=green]{color:#85e5ac}.rk-flag[data-state=penalty]{color:#ffad93}.rk-flag[data-state=blue]{color:#85ceff}
       .rk-watch,.rk-quality{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
       .rk-watch{padding:9px 2px 0;font-size:13px}
-      .rk-watch button,.rk-quality select{color:var(--ink);background:var(--paper);border:1px solid var(--line);
+      .rk-watch button,.rk-watch select{color:var(--ink);background:var(--paper);border:1px solid var(--line);
         min-height:32px;border-radius:8px;font:600 13px var(--mw-font,system-ui,sans-serif);padding:4px 10px;cursor:pointer}
-      .rk-quality{margin-left:auto;color:var(--muted)}
+      .rk-selects{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;margin-left:auto;color:var(--muted)}
       .rk-watch button[aria-pressed=true]{color:var(--accent);background:var(--you);border-color:var(--accent)}
       .rk-tl i[data-kind=control]{background:#cf9c36}.rk-tl i[data-kind=penalty]{height:10px;background:#e65743}
       .rk-telemetry,.rk-stewards{margin:4px 0 8px;border:1px solid var(--line);background:var(--paper);
@@ -611,7 +611,7 @@
         .rk-wheels{grid-column:1/-1;grid-template-columns:1fr 1fr;column-gap:20px!important}
       }
       @container(max-width:580px){
-        .rk-watch button,.rk-quality select{font-size:12px;padding:4px 6px}
+        .rk-watch button,.rk-watch select{font-size:12px;padding:4px 6px}
         .rk-quality span,.rk-stage[data-mode="3d"]>svg{display:none}
         .rk-dash{bottom:38px;left:7px;font-size:10px;padding:4px 6px;gap:4px}
         .rk-kmh{font-size:17px}
@@ -1895,8 +1895,7 @@
         garage.replaceChildren(slot)
         ctx.garage().then(module=>{
           if (!slot.isConnected) return
-          const link = race && go('match',race.id,trackName(race.event.track)+'站回放 ↗','text-link')
-          module.drawGarage(slot,{id,design,version:selected,link,livery:replay?.liveries?.[seat] ?? e.livery,
+          module.drawGarage(slot,{id,design,version:selected,signal:ctx.signal,saveLivery:ctx.saveLivery,livery:replay?.liveries?.[seat] ?? e.livery,
             saved:readSetup(id,selected),saveSetup:car=>localStorage.setItem(setupKey(id,selected),JSON.stringify(car))})
         }).catch(()=>{slot.textContent='赛车设定加载失败，请检查车库资源。'})
       }
@@ -2065,9 +2064,9 @@
     const save = (key,value) => {try {localStorage.setItem('rk_aif1_'+key,value)} catch {}}
     const quality=node('select')
     quality.setAttribute('aria-label','画质')
-    for (const [value,label] of [['fuhd','FUHD'],['uhd','UHD'],['hd','HD'],['standard','标准']]) quality.add(new Option(label,value))
+    for (const [value,label] of [['uhd','UHD'],['hd','HD'],['standard','标准']]) quality.add(new Option(label,value))
     const savedQuality=read('quality')
-    quality.value=['fuhd','hd','standard'].includes(savedQuality)?savedQuality:'uhd'
+    quality.value=['hd','standard'].includes(savedQuality)?savedQuality:'uhd'
     quality.onchange=()=>{save('quality',quality.value);hud.refresh()}
     const panel=node('div',null,'rk-telemetry')
     const incidents=node('div',null,'rk-stewards')
@@ -2484,7 +2483,7 @@
     const tools=node('div',null,'rk-watch')
     box.append(surface,tools,controls)
     const hud=replayHUD(replay,layout,surface,tools,box,jump)
-    tools.append(picker)
+    tools.append(wrap('div','rk-selects',hud.quality.parentNode,picker))
     hud.tower=tower?.mount(replay,follow,colors)
     const view = sceneSwitch({surface,controls,viewer,replay,trackId:replay.track || layout.id || trackId,
       signal,colors,hud,guide:layout.guide,fleet})
@@ -2990,6 +2989,8 @@
         }
         const ctx = model(data)
         ctx.garage = garage
+        ctx.signal = this.#screen.signal
+        ctx.saveLivery = this.services?.saveLivery?.bind(this.services)
         ctx.fleet = fleet
         ctx.viewer = this.viewer3D || hostedViewer
         if (this.services?.restore) {

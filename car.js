@@ -60,8 +60,8 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
 
   async function setLivery(key,custom){
     const special=key===edition
-    if(key!==null&&!special&&!Object.hasOwn(teams,key))throw Error('Unknown livery')
-    const team=special?autumnTeam:teams[key]
+    if(key!==null&&!special&&!Object.hasOwn(teams,key)&&!Object.hasOwn(personal,key))throw Error('Unknown livery')
+    const team=special?autumnTeam:teams[key]??personal[key]
     const id=++revision
     const baked=team&&!special&&!custom?.blob&&await bakedWrap?.(key)
     let blob=null
@@ -87,7 +87,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
       const next=geometry(mode)
       let map=null
       if(special){
-        map=new T.CanvasTexture(drawWrap(img))
+        map=new T.CanvasTexture(drawWrap(img,{panel:!!custom?.panel}))
         map.colorSpace=T.SRGBColorSpace
         map.flipY=false
         map.anisotropy=8

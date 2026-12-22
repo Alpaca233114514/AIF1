@@ -3,7 +3,7 @@ import {basename} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {gzipSync} from 'node:zlib'
 import {build} from 'esbuild-wasm'
-import {teams,meow} from '../liveries.js'
+import {teams,meow,personal} from '../liveries.js'
 
 const text=path=>readFile(path,'utf8')
 async function bundle(){
@@ -21,6 +21,11 @@ function block(id,bytes){
 
 async function boot(){
   try{
+    if(document.body.hasAttribute('data-arena'))window.addEventListener('message',event=>{
+      if(event.source!==window.parent||event.data!=='aif1-garage'||!event.ports[0])return
+      window.entryPort=event.ports[0]
+      window.entryPort.onmessage=({data})=>window.dispatchEvent(new CustomEvent('aif1-entry',{detail:data}))
+    })
     const node=document.getElementById('app')
     const bytes=Uint8Array.from(atob(node.textContent),c=>c.charCodeAt(0))
     node.remove()
@@ -32,6 +37,27 @@ async function boot(){
     document.getElementById('status').textContent='请用支持 WebGL 2 和解压缩的新版 Chrome 或 Edge 打开车库。'
     console.error(error)
   }
+}
+
+// 仅提取作者的车漆图，不替换 LC26 底盘。 Extract the paint texture without loading the S01 mesh.
+export async function s01Panels(){
+  const panels={}
+  for(const [key,t] of Object.entries(personal)){
+    if(t.layout!=='s01')continue
+    const glb=await readFile('assets/'+t.no+'/s01.glb')
+    const end=20+glb.readUInt32LE(12)
+    const doc=JSON.parse(glb.toString('utf8',20,end))
+    const paint=doc.materials.find(m=>m.name==='AIF1_Wrap')
+    const texture=doc.textures[paint.pbrMetallicRoughness.baseColorTexture.index]
+    const image=doc.images[texture.source]
+    const view=doc.bufferViews[image.bufferView]
+    const start=end+8+(view.byteOffset||0)
+    const png=glb.subarray(start,start+view.byteLength)
+    if(image.mimeType!=='image/png'||png.readUInt32BE(16)!==4096||png.readUInt32BE(20)!==4096)
+      throw Error('Unexpected S01 atlas: '+key)
+    panels[key]=png.toString('base64')
+  }
+  return panels
 }
 
 async function optionalArt(key){
@@ -70,7 +96,7 @@ async function bake(keys,pictures){
 
 // One document for the local server and the offline file. The autumn preset
 // only embeds its own optional image, even in a checkout full of private art.
-export async function buildGarage({autumn=false,cover,race=false,baked=false}={}){
+export async function buildGarage({autumn=false,cover,race=false,baked=false,arena=false}={}){
   const credits=await Promise.all(['three','three-mesh-bvh','three-gpu-pathtracer'].map(async name=>
     name+'\n'+await text('node_modules/'+name+'/LICENSE')))
   const decoder=await text('node_modules/three/examples/jsm/libs/meshopt_decoder.module.js')
@@ -80,7 +106,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
   const [html,css,{garage,worker},model]=await Promise.all([
     text('garage/garage.html'),text('garage/garage.css'),bundle(),readFile('assets/chassis-low.glb')
   ])
-  const keys=autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
+  const keys=arena?[]:autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
   const pictures=await Promise.all(keys.map(optionalArt))
   const art=pictures.flatMap((data,i)=>data?[block('art-'+keys[i],data)]:[])
   if(!autumn){
@@ -88,7 +114,10 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
     if(missing.length)console.warn('Numbered only (no PNG or WebP):',missing.join(', '))
     if(baked&&art.length)art.push(...await bake(keys,pictures))
   }
-  if(art.length){
+  if(!arena&&!autumn){
+    for(const [key,data] of Object.entries(await s01Panels()))art.push(block('art-'+key,Buffer.from(data,'base64')))
+  }
+  if(art.length||arena){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)
     credits.push(meow,await text('docs/meow-LICENSE.txt'),...new Set(artists.filter(name=>name!==meow)))
   }
@@ -99,10 +128,11 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false}={}
   }
   const parts=[
     '<!--\n'+credits.join('\n')+'\n-->',
+    ...(arena?['<!-- arena-panels -->']:[]),
     block('model',model),...art,block('worker',worker),block('app',garage),
     '<script>('+boot.toString()+')()</script>'
   ]
-  return html.replace('<body ',()=>'<body '+(autumn?'data-autumn ':'')+(race?'data-race ':''))
+  return html.replace('<body ',()=>'<body '+(arena?'data-arena ':'')+(autumn?'data-autumn ':'')+(race?'data-race ':''))
     .replace('<link rel="stylesheet" href="garage.css">',()=>'<style>'+css+'</style>')
     .replace('<!-- bundle -->',()=>parts.join('\n'))
 }

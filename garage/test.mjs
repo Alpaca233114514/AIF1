@@ -56,12 +56,21 @@ try{
   await page.keyboard.press('ArrowRight')
   assert.equal(await body.getAttribute('data-cam'),'left')
   await page.click('#catalog')
-  assert.equal(await page.locator('#grid button').count(),27)
+  assert.equal(await page.locator('#grid button').count(),29)
   await page.click('#grid [data-team="adachi-autumn"]')
   await selected('adachi-autumn')
   assert.equal(await page.isVisible('#art-tools'),true)
   assert.equal(await page.isVisible('#race'),false)
   assert.equal(await page.isVisible('#gallery'),false)
+  if(!checkWraps){
+    for(const [key,no] of [['yakumo','08'],['saigyouji','09']]){
+      await selectCar(page,key)
+      assert.match(await page.textContent('#variant'),/社区车衣 · Subitto/)
+      const meta=checkModel(await download(page,'#download',no+'-'+key+'.glb'),key)
+      assert.match(meta.credits,/Subitto/)
+      assert.equal(meta.numbered,false)
+    }
+  }
   const entries=Object.entries(teams)
   assert.equal(entries.length,25)
   assert.equal(new Set(entries.map(([,t])=>t.no)).size,25)

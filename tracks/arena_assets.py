@@ -1,5 +1,7 @@
 """Build the trusted 3D runtime for a hosted Arena page or a self-contained preview."""
 import argparse
+import functools
+import subprocess
 import base64
 import gzip
 import json
@@ -102,10 +104,20 @@ def credits():
         "by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ "
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
+        "Yakumo 08 and Saigyouji 09 by Subitto, adapted from S01 for LC26. See docs/s01.md.\n"
         "Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")
     ])
+
+
+@functools.lru_cache(maxsize=1)
+def studio_template():
+    # 只打包车库程序与车体，站点车衣单独传入。 Never collect local art implicitly.
+    script = """import {buildGarage,s01Panels} from './garage/pack.mjs'
+    process.stdout.write(JSON.stringify([await buildGarage({arena:true}),await s01Panels()]))"""
+    html, panels = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT.parent))
+    return html.encode(), panels
 
 
 def build(destination, art=None):
@@ -114,12 +126,16 @@ def build(destination, art=None):
         panels = art
     else:
         panels = {key + ".webp": data for key, data in artwork(art).items()}
+    template, builtin = studio_template()
+    panels = {**panels, **{key + ".png": base64.b64decode(data) for key, data in builtin.items()}}
     for name, data in panels.items():
         if not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
             raise ValueError(f"无效的车衣文件名 {name}")
         (destination / name).write_bytes(data)
-    (destination / "art.js").write_text("export const art=" + json.dumps(
-        {Path(name).stem: name for name in panels}), "utf8")
+    manifest = json.dumps({Path(name).stem: name for name in panels})
+    (destination / "art.js").write_text("export const art=" + manifest, "utf8")
+    encoded = base64.b64encode(template).decode("ascii")
+    (destination / "garage.js").write_text(f'export default "{encoded}"', "utf8")
     for name, path in GARAGE.items():
         (destination / name).write_bytes(path.read_bytes())
     for name, source in sources():
@@ -137,10 +153,14 @@ def offline(art=None):
     code = json.dumps(dict(sources()), separators=(",", ":")).encode()
     panels = {key: "data:image/webp;base64," + base64.b64encode(data).decode()
               for key, data in artwork(art).items()}
+    html, builtin = studio_template()
+    panels.update({key: "data:image/png;base64," + data for key, data in builtin.items()})
     garage = {"art.js": "export const art=" + json.dumps(panels),
               **{name: path.read_text("utf8") for name, path in GARAGE.items()}}
     files = [block("modules", code), block("garage", json.dumps(garage).encode()),
              *(block(name, data) for name, data in assets())]
+    template = base64.b64encode(html).decode("ascii")
+    files.append(f'<script id="aif1-studio" type="application/octet-stream">{template}</script>')
     files.append("<!--\n" + credits() + "\n-->")
     files.append(r"""<script>
 {
