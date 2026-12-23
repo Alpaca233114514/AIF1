@@ -32,6 +32,9 @@ try {
     layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]],guide:[[0,2,25],[0,0,25],[0,1,25],[0,2,25]]}},
     myId:'B',links:{submit:'javascript:alert(1)'}
   }
+  fixture.board.standings[1].discipline={suspended:true,window:10,races:4,violations:3,violation_limit:5,
+    collisions:3,collision_limit:3,triggers:['多次有责碰撞'],notice:'修正后请重新提交',
+    incidents:[{race:'race/1',track:'shanghai',seconds:1.5,turn:15,reason:'rear_end',collision:true}]}
   let requests = 0
   await page.route('**/*',async r=>{
     const path = r.request().url().slice(origin.length)
@@ -188,6 +191,11 @@ try {
   })
   await visit('我的 Bot')
   assert.match(await pick('#rank .rk-kv').innerText(),/75.0%/)
+  assert.match(await pick('#rank').innerText(),/已暂停天梯匹配/)
+  await pick('#rank').getByText(/1[.]5 秒 · 追尾（有责碰撞）/).click()
+  await pick('.stage').waitFor()
+  assert.equal(await slider.inputValue(),'1.5')
+  await page.goBack()
   const garagePanel = pick('.rk-garage')
   const paint = garagePanel.locator('select')
   await paint.waitFor()

@@ -24,6 +24,7 @@ from ladder_rules import GRID, board, championship, extra_tables, points, schedu
 from workshop import DB, quote, request
 from qualifying import COUNTBACK, FORMAT
 from direct import DirectSprint, DirectRace, DirectQ, VERSION as DIRECT
+import discipline
 import weekend
 import surface
 from copy import deepcopy
@@ -186,6 +187,8 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=Fa
             slides=c["slides"],carry=carry_over(c),faults=len(b["faults"]),retired=b["dead"],
             flag=c.get("flag"),strikes=c.get("strikes",0),reason=c.get("reason"),
             peak_kmh=peak_kmh(replay,i,mode))
+        if mode=="short" and physics==RIGID and not legacy_conduct:
+            records[name]["incidents"] = discipline.incidents(result["stats"],i)
         if "penalty_s" in c:
             if "finish_adjustment_s" in c:
                 records[name]["finish_adjustment_s"] = c["finish_adjustment_s"]
@@ -232,6 +235,9 @@ class Ladder:
         CREATE INDEX IF NOT EXISTS raceSeries ON races(rules,series,id);
         CREATE TABLE IF NOT EXISTS deferred_weekends(rules TEXT,track TEXT,revisions TEXT,retry_at REAL,
           PRIMARY KEY(rules,track,revisions));
+        CREATE TABLE IF NOT EXISTS ladder_revocations(
+          rules TEXT,race INTEGER,team TEXT,turn INTEGER,note TEXT,created TEXT,
+          PRIMARY KEY(rules,race,team,turn));
         CREATE TABLE IF NOT EXISTS championships(rules TEXT,name TEXT,data TEXT,PRIMARY KEY(rules,name));
         CREATE TABLE IF NOT EXISTS circuits(rules TEXT,track TEXT,kind TEXT,geometry TEXT,PRIMARY KEY(rules,track));
         """)
@@ -416,6 +422,10 @@ class Ladder:
 
     def weekend(self,plan,roster,series,prior):
         mode = "sprint" if self.rules==CONSTRUCTOR else ("gp" if series else "short")
+        if not series and plan.get("mode")!="trial" and self.ladder_conduct():
+            states = self.eligibility()
+            if any(states[t]["suspended"] for t in plan["teams"]):
+                raise StaleWeekend("参赛车手已暂停天梯匹配")
         energy = self.energy and self.direct and mode=="short"
         allowance = None
         weather_ticket = None
@@ -515,15 +525,42 @@ class Ladder:
                                   (self.race_rules(series),series,dump(event))).lastrowid
         return dict(event,id=num)
 
+    def eligibility(self,events=None,roster=None):
+        if not self.ladder_conduct():
+            return {}
+        return discipline.statuses(self,self.events() if events is None else events,
+                                   self.roster() if roster is None else roster)
+
+    def revoke(self,race,team,turn,note):
+        if not note.strip():
+            raise ValueError("需要复核说明")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            event = next((e for e in self.events() if e["id"]==race),None)
+            car = next((c for c in event["cars"] if c["team"]==team),None) if event else None
+            if not self.ladder_conduct() or not car or not car.get("grid") or not any(
+                    r["turn"]==turn for r in discipline.evidence(car,event,self.folder)):
+                raise ValueError("未找到对应的天梯判罚")
+            self.db.execute("INSERT OR IGNORE INTO ladder_revocations VALUES(?,?,?,?,?,?)",
+                            (self.race_rules(),race,team,turn,note.strip(),now()))
+            return self.eligibility()[team]
+
     def standings(self,samples=0,*,six=False):
         events,roster = self.events(six=six),self.roster(six=six)
+        table = board(events,roster,CIRCUITS,samples=samples)
+        states = {} if six else self.eligibility(events,roster)
+        for row in table:
+            if row["team"] in states:
+                row["discipline"] = states[row["team"]]
         return dict(rules=self.race_rules(six=six),circuits=CIRCUITS,races=len(events),updated=now(),
-                    standings=board(events,roster,CIRCUITS,samples=samples),**extra_tables(events,roster))
+                    standings=table,**extra_tables(events,roster))
 
     def next_plan(self,events,roster,new_only):
         rows = self.db.execute("SELECT track,revisions FROM deferred_weekends WHERE rules=? AND retry_at>?",
                                (self.race_rules(),time.time()))
         deferred = {(track,tuple(json.loads(revisions))) for track,revisions in rows}
+        states = self.eligibility(events,roster) if events else {}
+        roster = {t:e for t,e in roster.items() if not states.get(t,{}).get("suspended")}
         return schedule(events,roster,CIRCUITS,classic=self.rules==CONSTRUCTOR,new_only=new_only,deferred=deferred)
 
     def run(self,count,*,new_only=False):
@@ -861,6 +898,8 @@ def audit(events,*,weather_key=None,weather_policy=None):
         for c in grid:
             i = c["grid"]-1
             final = race["result"]["stats"]["cars"][i]
+            if "incidents" in c and c["incidents"] != discipline.incidents(race["result"]["stats"],i):
+                raise ValueError("天梯判罚记录与回放不符")
             bot = race["result"]["bots"][i]
             if (bot["name"] != c["team"] or c["retired"] != bot["dead"]
                     or c["status"] != status_of(final, bot["dead"])
@@ -892,7 +931,7 @@ class Parser(argparse.ArgumentParser):
 def main():
     p = Parser(prog="aif1 ladder",description="AIF1 本地天梯，仅运行可信车手和账本。",allow_abbrev=False)
     actions = p.add_subparsers(dest="action",required=True)
-    for name in ["register","next","run","board","history","cup","audit","watch"]:
+    for name in ["register","next","run","board","history","cup","audit","watch","revoke"]:
         sub = actions.add_parser(name,allow_abbrev=False)
         sub.add_argument("--db",type=Path,default=DB)
         sub.add_argument("--physics",choices=(RIGID,GRIP19),
@@ -918,6 +957,11 @@ def main():
             versions.add_argument("--legacy-timing",action="store_true",help="只读旧版同毫秒按过线时刻排序的直接驾驶天梯")
             versions.add_argument("--legacy-shared",action="store_true",help="只读旧版同场排位记录")
             versions.add_argument("--six",action="store_true",help="查看旧六圈天梯")
+        if name=="revoke":
+            sub.add_argument("--race",type=int,required=True)
+            sub.add_argument("--team",required=True)
+            sub.add_argument("--turn",type=int,required=True)
+            sub.add_argument("--note",required=True)
         if name=="register":
             sub.add_argument("--team",required=True)
             sub.add_argument("--driver",type=Path)
@@ -987,6 +1031,8 @@ def main():
             p.error("--legacy-surface requires the original direct weather ladder")
         if (league.energy or league.recharge or league.legacy_surface) and getattr(a,"name",""):
             p.error("weather options only support short races")
+        if a.action=="revoke":
+            return league.revoke(a.race,a.team,a.turn,a.note)
         if a.action=="register":
             return league.register(a.team,a.driver,a.track)
         if a.action=="next":
@@ -1017,7 +1063,8 @@ def main():
                 print(dump(dict(retry=str(exc))),flush=True)
                 time.sleep(1)
                 continue
-            key = [(r["team"],r["version"],r["rating"],r["races"]) for r in result["board"]["standings"]]
+            key = [(r["team"],r["version"],r["rating"],r["races"],r.get("discipline"))
+                   for r in result["board"]["standings"]]
             if key!=last or result["completed"]:
                 print(dump(result),flush=True)
                 last=key

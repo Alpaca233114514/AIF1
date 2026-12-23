@@ -81,6 +81,12 @@ python -X utf8 tracks/verify.py nova.json.gz
 
 比赛编号以 `matches` 返回的 `match_id` 为准。`--team` 默认 AIF1。本地 `status` 只查当前版本。使用同一账本时，`rank --local submit` 与 `ladder register` 共用车队和体检。试跑不消耗造车测试次数，本地账本不保存私密调试日志。
 
+## 天梯参赛状态
+
+本地使用 `python -X utf8 rank_cli.py --local --f1 status --db demo.db --team Alpha`。提交、状态和个人信息返回 `state` 及 `discipline`。最近 10 场结算正赛达到 5 次违规或 3 次有责碰撞时，状态为 `suspended`。试跑和提交仍开放。详见[计数及复核规则](LADDER.md#暂停天梯匹配)。
+
+托管服务需在排赛端按不可变的选手标识和程序内容关联历次报名，不能以可修改的显示名为标识。本地账本中车队键是身份。结算时从裁判最终结果提取 `discipline.incidents(stats, seat)`，按正式场次去重，复核后重算。排赛前排除暂停程序。服务端可在榜单条目或 `my_entry.discipline` 返回与本地相同的结构，供「我的 Bot」展示。撤销仅由可信复核人员操作。静态页面和选手 CLI 无法单独改变远端排赛。
+
 ## Meow 服务端
 
 先执行 `python -X utf8 rank_cli.py games` 查看服务端项目。2026-12-15 核对 [Meow 项目目录](https://arena.meowllm.top/api/rank/games) 时只有足球和回旋镖。赛车需要服务端注册并接入裁判后才能线上试跑和排位。客户端预设 ID 是 `aif1`，实际 ID 以项目目录为准。未注册会在上传前停止，不回退到默认游戏。

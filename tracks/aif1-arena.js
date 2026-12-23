@@ -1823,11 +1823,35 @@
     const meta = wrap('div','flex',badge(e.is_official?'官方 AI':'玩家'))
     if (mine) meta.append(badge('我的 Bot',true))
     if (e.author_nick) meta.append(node('small','作者 '+e.author_nick))
-    if (active != null) meta.append(node('small','出战中 v'+active))
+    const discipline=e.discipline ?? (mine?ctx.board.my_entry?.discipline:null)
+    if (active != null) meta.append(node('small',(discipline?.suspended?'暂停匹配 v':'出战中 v')+active))
     if (e.provisional) meta.append(badge('定位中'))
     const score = wrap('div','rk-bot-score',node('b',e.rating.toFixed(2)),
       node('small',['实力分',e.bootstrap_95?.join(' – ') || (Number.isFinite(e.se) && '± '+(1.96*e.se).toFixed(1))].filter(Boolean).join(' · ')))
     section.append(wrap('section','rk-bot-head',avatar(name),wrap('div','',node('h1',name),meta),score))
+    if (discipline && (mine || discipline.suspended)) {
+      const d=discipline
+      const report=card(d.suspended?'已暂停天梯匹配':'天梯参赛状态')
+      const body=node('div',null,'rk-card-b')
+      body.append(node('p',`最近 ${d.window} 场内已结算 ${d.races} 场 · 违规 ${d.violations}/${d.violation_limit} 次 · 有责碰撞 ${d.collisions}/${d.collision_limit} 次`))
+      if(d.suspended)body.append(node('strong',d.triggers.join('、')),node('p',d.notice))
+      const reasons={rear_end:'追尾',unsafe_merge:'危险切线碰撞',collision_loss:'碰撞致损',repeat_contact:'重复碰撞',
+        late_chop:'突然封线',brake_check:'危险制动',second_block:'二次防守',weaving:'反复封堵',no_space:'未留空间',
+        braking_move:'制动后封线',unsafe_block:'危险阻挡',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',
+        yellow_speed:'黄旗下未减速',vsc_delta:'VSC 超速',blue_flag:'蓝旗阻挡',no_return:'未归还位置',squeeze:'挤压对手',
+        slow_driving:'危险慢驶',pit_speed:'维修区超速',unsafe_pit_crossing:'危险跨线',abandoned_entry:'违规放弃进站',
+        pit_line:'维修区压线',track_limits:'超出赛道限制'}
+      for(const item of d.incidents){
+        const label=`#${item.race} · ${trackName(item.track)} · ${item.seconds.toFixed(1)} 秒 · ${reasons[item.reason]??item.reason}${item.collision?'（有责碰撞）':''}`
+        const race=ctx.races.get(String(item.race))
+        const seat=race?.cars.find(c=>carId(c)===id)?.grid-1
+        const at=seat>=0&&Number.isInteger(item.turn)?`incident-${item.turn}-${seat}`:null
+        const link=race?go('match',String(item.race),label,'text-link',at):node('span',label)
+        body.append(wrap('div','',link))
+      }
+      report.append(body)
+      section.append(report)
+    }
     if (team.records?.length) {
       const records=card('世界纪录')
       const body=node('div',null,'rk-card-b')
@@ -2744,6 +2768,8 @@
     side.append(summary)
     const player = replay && stage(left,layout,replay,signal,trackName(event.track),moments,ctx.viewer,event.track,ctx.fleet(event),
       timingTower(summary,event,cars,ctx))
+    const incident=/^incident-(\d+)-(\d+)$/.exec(recordIndex)
+    if (player && incident && +incident[2]<replay.names.length) player.jump(+incident[1]/10,+incident[2])
     if (player && event.records?.length) {
       const selected=event.records[recordIndex]
       if (selected) player.jump(wrSeek(selected),selected.seat)
@@ -2888,7 +2914,7 @@
         const [,target,key,wr] = hash.split('/')
         if (['rank','episode','bot','match','races','featured','studio','guide'].includes(target)) return [target,decodeURIComponent(key || ''),wr]
       }
-      const parts=view==='match' ? hash.split(/\/wr-(?=\d+$)/) : [hash]
+      const parts=view==='match' ? hash.split(/\/(?:wr-(?=\d+$)|(?=incident-\d+-\d+$))/) : [hash]
       const item = this.getAttribute('item') ?? (!router && ['bot','match'].includes(view) ? decodeURIComponent(parts[0]) : '')
       return [view,item,parts[1]]
     }
@@ -2902,7 +2928,8 @@
       if (!url && router) url = '#'+router+'/'+view+(id ? '/'+encodeURIComponent(id) : '')
       if (url) {
         const a = node('a',text,cls)
-        a.href = wr==null ? url : url+(router && url.startsWith('#'+router+'/')?'/':'/wr-')+wr
+        const direct=String(wr).startsWith('incident-') || (router && url.startsWith('#'+router+'/'))
+        a.href = wr==null ? url : url+(direct?'/':'/wr-')+wr
         return a
       }
       return button(text,() => {

@@ -94,6 +94,13 @@ def page(items,args):
     return items[start:start+args.page_size]
 
 
+def participation(league,team):
+    record = league.eligibility().get(team)
+    if not record:
+        return dict(state="active")
+    return dict(state="suspended" if record["suspended"] else "active",discipline=record)
+
+
 def ledger(args, league, save, output_path):
     team = args.team or "AIF1"
     if args.cmd=="submit":
@@ -103,15 +110,15 @@ def ledger(args, league, save, output_path):
             raise ValueError("本地 --bot-name 与 --team 必须一致")
         team = args.bot_name or team
         entry = league.register(team,args.file)
-        return dict(local=True,state="active",bot_id=team,version_id=str(entry["version"]),**entry)
+        return dict(local=True,**participation(league,team),bot_id=team,version_id=str(entry["version"]),**entry)
     if args.cmd in ("me","status"):
         entry = league.roster().get(team)
         vid = str(entry["version"]) if entry else None
         if args.cmd=="me":
-            return dict(local=True,team=team,latest_version_id=vid,car=entry["design"]["car_name"] if entry else None)
+            return dict(local=True,team=team,latest_version_id=vid,**(participation(league,team) if entry else {}),car=entry["design"]["car_name"] if entry else None)
         if not entry or args.version_id and args.version_id!=vid:
             raise ValueError("该车队没有匹配的现役版本")
-        return dict(local=True,state="active",version_id=vid,revision=entry["revision"],bot_id=team)
+        return dict(local=True,**participation(league,team),version_id=vid,revision=entry["revision"],bot_id=team)
     if args.cmd=="board":
         rows = league.standings()["standings"] if args.only!="official" else []
         entries = [dict(r,name=r["team"],bot_id=r["team"],games_played=r["races"]) for r in rows]
