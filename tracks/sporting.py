@@ -1,5 +1,5 @@
 """Local F1 race direction. Flags report hazards, never drive the cars."""
-from math import cos, floor, sin
+from math import cos, floor, hypot, sin
 
 from duels import DuelReview
 from slow_driving import SlowDriving
@@ -35,6 +35,8 @@ class SportingControl(RaceControl):
         self.yellow_entries={}
         self.limit_ticks={}
         self.slow_debt=[0]*len(game.cars)
+        self.wall_tick = [-100]*len(game.cars)
+        self.recovery_until = [0]*len(game.cars)
         self.ties=set()
         self.entry_at={}
         self.vsc_charged={}
@@ -473,10 +475,25 @@ class SportingControl(RaceControl):
             if g.balanced:
                 if solo:
                     continue
+                if "wall" in traces[i]["reasons"]:
+                    self.wall_tick[i] = self.turn
                 if c["v"]<3 and not queued:
-                    self.slow_debt[i]+=1
+                    # 持续移动才可短暂暂停累计，反复换挡不续时。 One bounded moving recovery per slow spell.
+                    if (not self.recovery_until[i] and c.get("gear")==-1
+                            and self.turn-self.wall_tick[i]<=30):
+                        self.recovery_until[i] = self.turn+250
+                    recovering = (self.turn < self.recovery_until[i] and c["v"]>=.2
+                                  and (c.get("gear")==-1 or abs(c["left"])<abs(old["left"])
+                                       or abs(c["left"])+.5*c["width"]>=g.half_width(c["s"]))
+                                  and hypot(c["s"]-old["s"],c["left"]-old["left"])>=.02)
+                    if not recovering:
+                        self.slow_debt[i]+=1
                 else:
                     self.slow_debt[i]=max(0,self.slow_debt[i]-1)
+                    if not self.slow_debt[i]:
+                        self.recovery_until[i] = 0
+                    elif c["v"]>=3 and c.get("gear")!=-1 and self.recovery_until[i]:
+                        self.recovery_until[i] = -1
                 if self.slow_debt[i]>=100:
                     self.stationary[i]=100
             if self.stationary[i]>=100:

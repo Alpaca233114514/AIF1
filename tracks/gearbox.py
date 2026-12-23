@@ -17,6 +17,9 @@ def shaft_rpm(car, speed, remaining):
 
 
 def publish(car):
+    if car.get("gear")==-1:
+        car.update(rpm=round(max(IDLE,SHIFT_RPM*min(car["v"]/4.,1.))),shift_ms=0,hold_ms=0,shift_from_rpm=0)
+        return
     if car["v"] < 2:
         car.update(gear=1, shift_ms=0, hold_ms=0)
     if "shift_from_rpm" in car:

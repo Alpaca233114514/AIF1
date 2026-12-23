@@ -41,6 +41,8 @@ class Direct:
     def _observe(self,i,*,include_preview):
         obs = super()._observe(i,include_preview=include_preview)
         obs["driving"] = VERSION
+        if self.rigid and self.vehicle_model==VEHICLE_MODEL:
+            obs["reverse"] = True
         c = obs["car"]
         if self.refined:
             c.update(self.engine.grid.sensors(i))
@@ -61,13 +63,18 @@ class Direct:
     def decode(self,i,line):
         parts = line.split()
         count = 6 if hasattr(self,"stage") else 5
-        if len(parts)!=count or parts[0]!="D":
+        reverse = len(parts)==count and parts[0]=="R" and self.rigid and self.vehicle_model==VEHICLE_MODEL
+        if len(parts)!=count or (parts[0]!="D" and not reverse):
             raise ValueError("expected D pedal steer boost pit [intent]")
         pedal,steer = map(float,parts[1:3])
         if not (-1<=pedal<=1 and -.55<=steer<=.55 and parts[3] in ("0","1")
                 and parts[4] in self.pit_codes):
             raise ValueError("invalid pedal, front wheel angle, boost or tyre code")
         action = dict(pedal=pedal,steer=steer,boost=int(parts[3]),pit=int(parts[4]))
+        if reverse:
+            if action["boost"] or action["pit"]:
+                raise ValueError("reverse requires boost and pit off")
+            action["reverse"] = 1
         if count==6:
             if parts[5] not in ("0","1","2"):
                 raise ValueError("invalid qualifying intent")
@@ -76,6 +83,9 @@ class Direct:
 
     def step(self,orders):
         for cmd in orders.values():
+            if cmd and cmd.get("reverse") and (not self.rigid or self.vehicle_model!=VEHICLE_MODEL
+                                              or cmd.get("boost") or cmd.get("pit")):
+                raise ValueError("invalid reverse command")
             if cmd and ("pedal" not in cmd or "steer" not in cmd or "v" in cmd or "left" in cmd):
                 raise ValueError("direct control required")
         return super().step(orders)

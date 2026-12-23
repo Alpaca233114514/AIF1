@@ -51,6 +51,8 @@ class Log:
 
 
 def inputs(game,i,pilot,obs):
+    if isinstance(pilot,Driver) and obs.get("reverse"):
+        return game.decode(i,pilot.command(obs))
     act = pilot.drive(obs)
     return game.decode(i,"D "+" ".join(map(str,act if "qualifying" in obs else act[:4])))
 

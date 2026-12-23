@@ -56,11 +56,11 @@ inline void limit_cut(Body& b, const Machine& m, const Circuit& track, Road& end
 }
 
 inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road& r,
-                    Motion next, bool holding, Output& out, bool refined, int step, bool geometric) {
-    // The sporting rules permit no reverse travel and cap road speed at 96 m/s.
-    // Neither limit steers the car or prescribes its yaw, roll or pitch.
+                    Motion next, bool holding, Output& out, bool refined, int step, bool geometric, const Input& a) {
+    const bool reverse = a.gear==-1.;
     double forward = next.velocity.dot(r.f);
-    if (forward<0.) next.velocity = next.velocity-r.f*forward;
+    double minimum = reverse ? -4. : 0.;
+    if (forward<minimum) next.velocity = next.velocity-r.f*(forward-minimum);
     double v = planar_speed(next.velocity,r);
     if (v>96.) {
         Vec vertical = r.n*next.velocity.dot(r.n);
@@ -94,7 +94,11 @@ inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road&
         double length = min(H*96.,sqrt(displacement.dot(displacement)));
         maximum = length/(abs(b.left)>r.bound ? 1. : .8);
     }
-    double distance = clamp(ds,0.,maximum);
+    // 不倒越已计时的门线。 Never reverse across a credited timing gate.
+    double lower = reverse ? max(-H*5.,min(0.,a.reverse_floor-b.s)) : 0.;
+    double distance = clamp(ds,lower,maximum);
+    if (reverse && ds<lower && lower==a.reverse_floor-b.s)
+        b.v = b.v-r.f*min(0.,b.v.dot(r.f));
     b.s += distance;
     Road end = track.at(b.s);
     b.left = end.offset(b.p);
@@ -128,8 +132,8 @@ inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road&
 inline bool begin(const Circuit& track,const Machine& m,Input& a,Body& b,Output& out) {
     out = {};
     out.impact = -1.;
-    if (!(a.gear>=1. && a.gear<=8.) ||
-        !std::isfinite(a.s+a.left+a.speed+a.side+a.yaw+a.rate+a.steer+a.heave+a.pitch+a.roll+a.pedal+a.request))
+    if (!(a.gear>=1. && a.gear<=8.) && a.gear!=-1.) return false;
+    if (!std::isfinite(a.s+a.left+a.speed+a.side+a.yaw+a.rate+a.steer+a.heave+a.pitch+a.roll+a.pedal+a.request))
         return false;
     reconcile(b,track,m,a);
     if (a.refined) out.path3d[0]=b.knot();
@@ -198,8 +202,8 @@ inline bool substep(const Rules& rules, const Circuit& track, const Machine& m,
     double regen = rules.coupled
         ? tyres<true>(m,a,b,e,p,load,power,next,out,road.bump,braking)
         : tyres<false>(m,a,b,e,p,load,power,next,out,road.bump,braking);
-    if (power.torque>0.)
-        out.throttle += pedal*clamp((out.drive-drive)*Steps*m.mass*Radius/power.torque,0.,1.)/Steps;
+    if (power.torque!=0.)
+        out.throttle += pedal*clamp((out.drive-drive)*Steps*m.mass*Radius/abs(power.torque),0.,1.)/Steps;
     if (power.brake>0.) {
         double tyre = min(1.04,.33*(a.grip[0]+a.grip[1])+.17*(a.grip[2]+a.grip[3]));
         double capacity = max(.1,min(46.,(m.mu-m.rough*road.bump)*(G+(air.front+air.rear)/m.mass))*tyre);
@@ -208,7 +212,7 @@ inline bool substep(const Rules& rules, const Circuit& track, const Machine& m,
     double stored=out.regen;
     meter(m,rules,a,out,power,pedal,regen);
     if (a.refined) discs(b,a,p,speed,braking,out.regen-stored,out,rules.coupled);
-    if (advance(b,m,track,road,next,pedal<0. && normal>.5*m.mass*G,out,a.refined,step,rules.geometric_progress))
+    if (advance(b,m,track,road,next,pedal<0. && normal>.5*m.mass*G,out,a.refined,step,rules.geometric_progress,a))
         out.rollover = double(step+1)/Steps;
     if (a.refined) out.path3d[step+1]=b.knot();
     out.path[step][0] = b.s;

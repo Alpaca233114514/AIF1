@@ -188,9 +188,10 @@ def _verify(doc, expand):
                 raise ValueError(f"action after retirement at {turn}")
             if direct and a:
                 fields = ["pedal","steer","boost","pit"] + (["q"] if "qualifying" in h else [])
-                if not isinstance(a,dict) or set(a)!=set(fields) or any(type(v) not in (int,float) for v in a.values()):
+                reverse = isinstance(a,dict) and type(a.get("reverse")) is int and a["reverse"]==1
+                if not isinstance(a,dict) or set(a)!=set(fields+["reverse"] if reverse else fields) or any(type(v) not in (int,float) for v in a.values()):
                     raise ValueError(f"invalid direct action at {turn}")
-                orders[i] = g.decode(i,"D "+" ".join(str(a[key]) for key in fields))
+                orders[i] = g.decode(i,("R " if reverse else "D ")+" ".join(str(a[key]) for key in fields))
                 continue
             if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal","q"}:
                 raise ValueError(f"invalid action at {turn}")

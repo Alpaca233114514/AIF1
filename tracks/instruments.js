@@ -1,6 +1,7 @@
 // 旧回放按车速估算。 Estimate only for legacy recordings.
 const shiftAt=[105,142,177,211,242,274,310,375]
 function sample(kmh,car){
+  if(car?.gear===-1)return {gear:"R",level:Math.max(0,Math.min(10,9.2*(car.rpm-3800)/8200))}
   if(Number.isInteger(car?.gear)&&car.gear>=1&&car.gear<=8&&Number.isFinite(car.rpm))
     return {gear:car.gear,level:Math.max(0,Math.min(10,9.2*(car.rpm-3800)/8200))}
   const gear=shiftAt.findIndex(limit=>kmh<limit)
