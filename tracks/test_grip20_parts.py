@@ -201,9 +201,11 @@ class VehicleParts(TestCase):
         self.assertEqual(g.frame()["cars"][0],h.frame()["cars"][0])
 
     def test_wake_crosses_the_start_line_and_reacts_to_wing_damage(self):
-        def tow(laps,loss):
-            game = DirectRace(2,0,mode="short",track="monza",physics=RIGID)
-            game.cars[0].update(s=7.,v=58.,left=0.)
+        def tow(laps,loss,*,lapping=False,legacy=False):
+            game = DirectRace(2,0,mode="short",track="monza",physics=RIGID,review_version=1 if legacy else None)
+            # An ordinary timing-line crossing keeps the cumulative gap at 18 m.
+            front = 7. if lapping else game.length*laps+7.
+            game.cars[0].update(s=front,v=58.,left=0.)
             game.cars[1].update(s=game.length*laps-11.,v=58.,left=0.)
             grid = game.engine.grid
             grid.bodies[0].damage[1] = loss
@@ -212,6 +214,10 @@ class VehicleParts(TestCase):
         self.assertAlmostEqual(tow(0,0.),tow(1,0.))
         self.assertGreater(tow(1,0.),.5)
         self.assertAlmostEqual(tow(1,1.),tow(1,0.)*.65)
+        # A whole lap of relative progress changes only the protected pair.
+        for loss in (0.,1.):
+            self.assertAlmostEqual(tow(1,loss,lapping=True,legacy=True),tow(1,loss))
+            self.assertEqual(tow(1,loss,lapping=True),0.)
 
     def test_steering_wheel_contact_does_not_require_a_remote_crash(self):
         contacts = []

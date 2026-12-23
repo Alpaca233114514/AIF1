@@ -113,7 +113,8 @@ class Exchange:
 def run(track, traffic, negotiate):
     start = 1300. if track == "silverstone" else 150.
     n = 2+len(traffic)
-    g = DirectRace(n,0,[PRESETS[0]]*n,track=track,mode="gp",physics=RIGID)
+    # This historical negotiation probe requires the original solid cars.
+    g = DirectRace(n,0,[PRESETS[0]]*n,track=track,mode="gp",physics=RIGID,review_version=1)
     a,b = g.cars[:2]
     a.update(s=start,v=PACE,left=0.)
     b.update(s=start-26.+g.length,v=FREE,left=0.,completed=1,lap=2)

@@ -56,6 +56,7 @@ inline void wakes(Input* cars,Body* bodies,int n) {
         a.relief=0.;
         for (int j=0;j<n;++j) {
             if (j==i || !cars[j].active) continue;
+            if (a.paired(j)) continue;
             const Input& other=cars[j];
             double gap=other.s-a.s;
             if (a.lap && abs(gap)>.5*a.lap) gap-=std::nearbyint(gap/a.lap)*a.lap;

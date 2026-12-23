@@ -145,6 +145,7 @@ class WeatherTests(TestCase):
                 self.assertNotIn(first,json.dumps(summary))
                 self.assertEqual(plan["weather_draw"],summary["weather_draw"])
                 self.assertEqual(plan["vehicle_model"],VEHICLE_MODEL)
+                self.assertEqual(plan["stewarding"],"contact-6")
                 self.assertEqual(first,league.weather_key("season"))
                 self.assertEqual(summary["weather_draw"]["policy"],season.CUP)
                 self.assertEqual(league.cup("season",0,False,season_weather=True),summary)

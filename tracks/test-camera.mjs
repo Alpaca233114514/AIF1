@@ -118,6 +118,38 @@ console.log('Camera and racing line OK')
 }
 
 {
+  const car={race_flag:'GREEN',strikes:0,penalty_s:0,blue_for:null}
+  const control={incidents:[],reviews:[],blue_pairs:[[0,1,1]],blue_guards:[[0,2,1]]}
+  const frame={cars:[{...car},{...car},{...car}],control},signal={style:{}},penalty={}
+  const draw=focus=>sportingFlags(frame,frame,focus,i=>['slow','fast','third'][i],signal,penalty)
+  draw(0)
+  assert.match(signal.textContent,/套圈通行 · fast/)
+  draw(1)
+  assert.equal(signal.textContent,'套圈通行 · slow')
+  draw(2)
+  assert.equal(signal.hidden,true)
+  frame.cars[0].race_flag='YELLOW'
+  draw(1)
+  assert.ok(signal.hidden)
+  draw(0)
+  assert.match(signal.textContent,/黄旗.*禁止超车/)
+  frame.cars[0].race_flag='GREEN'
+  control.vsc=true
+  draw(1)
+  assert.match(signal.textContent,/VSC.*禁止超车/)
+  control.vsc=false
+  delete control.blue_pairs
+  delete control.blue_guards
+  frame.cars[0].blue_for=1
+  draw(0)
+  assert.match(signal.textContent,/蓝旗.*尽快让行 · fast/)
+  const prior={cars:frame.cars.slice(),control}
+  frame.cars[1]={...car,reason:'unsafe_merge',penalty_s:10,strikes:1}
+  sportingFlags(frame,prior,1,String,signal,penalty)
+  assert.match(penalty.textContent,/并排切线碰撞 \+10 s/)
+}
+
+{
   const yas=JSON.parse(await (await import('node:fs/promises')).readFile('tracks/abudhabi.json','utf8'))
   for(const s of [310,330,350]){
     const main=trackPose(yas,s),pit=trackPose(yas,s+yas.length,0,true)

@@ -10,8 +10,8 @@ from verify import verify
 from workshop import PRESETS
 
 
-def race():
-    return DirectRace(2,0,[PRESETS[0]]*2,track="monza",mode="short",physics=RIGID)
+def race(**options):
+    return DirectRace(2,0,[PRESETS[0]]*2,track="monza",mode="short",physics=RIGID,**options)
 
 
 def command(car,target,steer=0.):
@@ -30,7 +30,8 @@ class ContactReviewTests(TestCase):
     def test_recovering_speed_after_a_rear_impact(self):
         for lead,laps in ((0,0),(0,1),(1,1)):
             with self.subTest(lead=lead,laps=laps):
-                g = race()
+                # Lapped cars can only produce this impact in archived races.
+                g = race(review_version=1) if laps else race()
                 a,b = g.cars[lead],g.cars[1-lead]
                 a.update(s=370.,v=40.,left=0.)
                 b.update(s=320.+laps*g.length,v=47.,left=0.,completed=laps,lap=1+laps)
@@ -108,10 +109,10 @@ class ContactReviewTests(TestCase):
                         r.duels.rear_impact(1,0,39.,44.)
 
     def test_contact_replay_uses_its_own_ruling(self):
-        for previous in (True,False):
-            g = race()
-            if previous:
-                g.control.stewarding = "contact-3"
+        for ruling in ("contact-3","contact-4","contact-5","contact-6"):
+            g = race(review_version={"contact-5":2,"contact-6":3}.get(ruling,1))
+            if ruling=="contact-3":
+                g.control.stewarding = ruling
             log = recording.Recorder(g,["a","b"],actions_only=True)
             g.sample_stride = log.stride
             # Start from the normal grid so verification reconstructs the collision.
@@ -131,10 +132,10 @@ class ContactReviewTests(TestCase):
                 log.append(f,g.turn,g.done)
             self.assertTrue(g.done)
             log.doc["result"] = g.result()
-            self.assertEqual([p["reason"] for p in g.control.penalties],["brake_check"] if previous else [])
-            self.assertEqual(log.doc["header"]["stewarding"],"contact-3" if previous else "contact-4")
+            self.assertEqual([p["reason"] for p in g.control.penalties],["brake_check"] if ruling=="contact-3" else [])
+            self.assertEqual(log.doc["header"]["stewarding"],ruling)
             self.assertEqual(verify(log.doc),g.turn)
-            log.doc["header"]["stewarding"] = "contact-4" if previous else "contact-3"
+            log.doc["header"]["stewarding"] = "contact-4" if ruling=="contact-3" else "contact-3"
             with self.assertRaises(ValueError):
                 verify(log.doc)
         self.assertEqual(DirectRace(2,0,physics=GRIP19).header()["stewarding"],"contact-3")

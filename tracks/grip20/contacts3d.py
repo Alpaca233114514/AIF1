@@ -48,7 +48,7 @@ class RigidContacts(Contacts):
             if self.gap(b,a)>=.5*(a["length"]+b["length"])-1.e-6:
                 if self.control.duels:
                     reason = self.control.duels.longitudinal(i,j,start,end,width)
-                    if self.control.stewarding=="contact-4" and abs(start)<width and a["v"]>b["v"]:
+                    if self.control.stewarding in ("contact-4","contact-5","contact-6") and abs(start)<width and a["v"]>b["v"]:
                         self.control.duels.rear_impact(i,j,moves[j].speed,actual[j].speed)
                     if j in touched and reason=="rear_end":
                         reason = "contact"

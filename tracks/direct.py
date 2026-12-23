@@ -1,12 +1,14 @@
 """Direct control for local autonomous races. No target-speed or path commands."""
-from grand_prix import GrandPrix
+from grand_prix import GrandPrix, REVIEW_VERSION
 from game import Game, DIRECT_VERSIONS, PHYSICS, PREVIOUS_VEHICLE, VEHICLE_MODEL
 from qualifying import Qualifying
+from blue_pairs import BluePairs
 
 VERSION = "direct-1"
 ENERGY = "weekend-energy-1"
 ALLOWANCE = 12800.
 RECHARGE = 1000.
+_DEFAULT_BLUE = object()
 
 
 class Direct:
@@ -84,14 +86,34 @@ class DirectSprint(Direct,Game):
 
 
 class DirectRace(Direct,GrandPrix):
-    def __init__(self,*args,recharge=False,**kwargs):
+    def __init__(self,*args,recharge=False,blue_collision=_DEFAULT_BLUE,**kwargs):
         super().__init__(*args,**kwargs)
+        eligible = self.rigid and self.vehicle_model == VEHICLE_MODEL and self.control.blue is not None
+        combined = eligible and getattr(self.control.weaving,"version",1) == REVIEW_VERSION
+        if blue_collision is _DEFAULT_BLUE:
+            blue_collision = BluePairs.version if combined else None
+        if (combined or blue_collision is not None) and (not eligible or blue_collision != BluePairs.version):
+            raise ValueError("unsupported blue collision rule")
+        self.blue_pairs = BluePairs(self) if blue_collision else None
         self.recharge = recharge
         if recharge:
             if self.mode!="short" or self.laps!=12 or self.allowance is not None or self.carry is not None:
                 raise ValueError("lap recharge requires a fresh short race without a weekend cap")
             for c in self.cars:
                 c["recharge_left_kj"] = RECHARGE
+
+    def step(self,orders):
+        if self.turn == 0 and self.blue_pairs:
+            self.blue_pairs.update(self.control)
+        return super().step(orders)
+
+    def _observe(self,i,*,include_preview):
+        obs = super()._observe(i,include_preview=include_preview)
+        if self.blue_pairs:
+            # Neither the shared public frame nor other drivers' state is modified.
+            obs["non_contact_mask"] = self.blue_pairs.mask[i]
+            obs["blue_pass_mask"] = self.blue_pairs.passable[i]
+        return obs
 
     def advance(self,i,ds):
         c = self.cars[i]
@@ -102,6 +124,10 @@ class DirectRace(Direct,GrandPrix):
 
     def header(self):
         h = super().header()
+        if self.blue_pairs:
+            h["blue_collision"] = self.blue_pairs.version
+            if self.control.space and self.control.space.pair_aware:
+                h["pair_review"] = 1
         if self.recharge:
             h["lap_recharge_kj"] = RECHARGE
         return h

@@ -295,6 +295,7 @@ const causes={
 const rulings={collision_loss:'碰撞致损',repeat_contact:'重复撞击',no_return:'未按时还位',rear_end:'追尾',yellow_pass:'黄旗超车',vsc_pass:'VSC 超车',vsc_delta:'VSC 用时不足',
   pit_line:'越过分隔线',unsafe_pit_crossing:'危险横切',unserved_penalty:'未执行强制处罚',yellow_speed:'黄旗未减速',pit_speed:'进站超速',track_limits:'赛道界限',tyre_rule:'未使用两种配方',
   stopped:'停车退赛',rollover:'翻覆退赛',wheel_loss:'车轮脱落退赛',wall:'撞护栏',contact:'车辆接触',squeeze:'持续挤压',
+  second_block:'二次防守封线',braking_move:'减速后封线',unsafe_block:'危险横切',unsafe_merge:'并排切线碰撞',no_space:'未留一车宽',
   weaving:'反复变线封堵',blue_flag:'蓝旗未让行',slow_driving:'持续慢驶',race_time_limit:'比赛时间到 · 未完赛',driver_retired:'车手程序终止'}
 
 function pitSpeedLabel(prior,recent,i,lane){
@@ -319,6 +320,8 @@ function pitSpeedLabel(prior,recent,i,lane){
 export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[frame],lane){
   const {cars,control}=frame,c=cars[focus],before=prior.cars[focus]
   const local=c.race_flag==='DOUBLE_YELLOW'?'双黄旗 · 大幅减速':c.race_flag==='YELLOW'?'黄旗 · 减速':''
+  const passing=control.blue_pairs?.find(([slow,fast])=>
+    (focus===slow||focus===fast)&&cars[slow].race_flag==='GREEN'&&cars[fast].race_flag==='GREEN')
   let message=''
   if(control.vsc){
     const delta=c.vsc_delta
@@ -327,6 +330,9 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
     if(local)message+='　'+local
   }else if(local){
     message=local+' · 禁止超车'
+  }else if(passing){
+    const [slow,fast]=passing
+    message=(focus===slow?'蓝旗　套圈通行 · ':'套圈通行 · ')+name(focus===slow?fast:slow)
   }else if(c.blue_for!=null){
     message='蓝旗　尽快让行 · '+name(c.blue_for)
   }else if(before.race_flag!=='GREEN'||prior.control?.vsc){
@@ -337,7 +343,7 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
   }
   signal.textContent=message
   signal.className=message.startsWith('绿旗')?'':'yellow'
-  signal.style.backgroundColor=message.startsWith('蓝旗')?'#68c1ff':''
+  signal.style.backgroundColor=message.startsWith('蓝旗')||message.startsWith('套圈通行')?'#68c1ff':''
   signal.hidden=!message
   const alerts=[]
   cars.forEach((car,i)=>{

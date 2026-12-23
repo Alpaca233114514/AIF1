@@ -151,7 +151,12 @@ class DuelReview:
         return [dict(seat=i,other=j,deadline=d["deadline"],ticks_left=d["deadline"]-self.rc.turn)
                 for (i,j),d in self.pending.items() if d["deadline"] is not None]
 
-    def sanction(self,i,j,reason,level):
+    def collision(self,i,j,reason,**evidence):
+        count = self.offences.get(i,0)+1
+        self.offences[i] = count
+        self.sanction(i,j,reason,(10,"DRIVE_THROUGH","STOP_AND_GO","BLACK")[min(3,count-1)],**evidence)
+
+    def sanction(self,i,j,reason,level,**evidence):
         r = self.rc
         g,c = r.game,r.game.cars[i]
         if level=="BLACK":
@@ -165,7 +170,8 @@ class DuelReview:
             c.update(strikes=c["strikes"]+1,reason=reason,penalty_s=c["penalty_s"]+seconds)
             r.penalties.append(dict(turn=r.turn,seat=i,reason=reason,seconds=seconds))
         r.record(i,c["s"],reason,"disqualified" if level=="BLACK" else "penalty",
-                 other=j,level=level,intent="suspected" if level in ("STOP_AND_GO","BLACK") else "unproven")
+                 other=j,level=level,intent="suspected" if level in ("STOP_AND_GO","BLACK") else "unproven",
+                 **evidence)
 
     def review(self,traces):
         r = self.rc
@@ -190,12 +196,11 @@ class DuelReview:
             gained = d["behind"] and ahead and (on_track(b) or b["finish"] is not None)
             if d["deadline"] is None and (harm or gained):
                 count = self.offences.get(i,0)+1
-                self.offences[i]=count
                 if count>=2 or harm:
-                    level = (10,"DRIVE_THROUGH","STOP_AND_GO","BLACK")[min(3,count-1)]
-                    self.sanction(i,j,"collision_loss" if harm else "repeat_contact",level)
+                    self.collision(i,j,"collision_loss" if harm else "repeat_contact")
                     del self.pending[i,j]
                     continue
+                self.offences[i]=count
                 d["deadline"]=r.turn+RETURN
                 r.record(i,a["s"],"limits_gain" if d.get("limits") else "contact_gain","give_back",other=j,deadline=d["deadline"])
             if d["deadline"] is None:

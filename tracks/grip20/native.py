@@ -55,7 +55,7 @@ class Input(C.Structure):
                       "pedal request draft relief damage straight attack boost vsc "
                       "derate energy allowance recharge gear shift hold from_rpm") + [
         ("grip", Four)] + scalars("entry depth inner pit_side pit_speed refined rolling_cleanup front_conduction kind optimum") + [
-        ("skin", Four), ("core", Four), ("life", Four)] + scalars("dirty_l dirty_r dirty_rear lap front_loss rear_loss until")
+        ("skin", Four), ("core", Four), ("life", Four)] + scalars("dirty_l dirty_r dirty_rear lap front_loss rear_loss until blue_mask")
 
 
 class Output(C.Structure):

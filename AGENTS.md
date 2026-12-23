@@ -1,5 +1,7 @@
 # AIF1 项目约定
 
+编写或修改车手程序前，先阅读[选手驾驶守则](tracks/DRIVING-CODE.md)，按其中的自检场景验证攻防与避碰。
+
 ## 评测规则来源
 
 - 官方入口为 [Arena 排位赛](https://arena.meowllm.top/rank/)。
