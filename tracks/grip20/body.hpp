@@ -101,6 +101,7 @@ struct Input {
     double dirty_l, dirty_r, dirty_rear;
     double lap, front_loss, rear_loss;
     double until;
+    double reverse_floor;
     double blue_mask;  // Exact 22-bit seat set shared by collision and wake queries.
     bool paired(int seat) const {
         return seat<22 && (static_cast<unsigned>(blue_mask) & (1u<<seat));

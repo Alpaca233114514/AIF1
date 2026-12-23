@@ -145,7 +145,7 @@ export function motion(a,b,seconds,t,track){
   const wheels=key=>a[key]?.map((x,j)=>lerp(x,b[key]?.[j]??x,t))
   const side=(b.left-a.left)/seconds
   const speed=k('v')
-  const s=arc(a.s,b.s,a.v,b.v,seconds,t)
+  const s=arc(a.s,b.s,a.gear===-1?-a.v:a.v,b.gear===-1?-b.v:b.v,seconds,t)
   const left=arc(a.left,b.left,a.lateral_v??side,b.lateral_v??side,seconds,t)
   const travel=arc(a.travel??a.s,b.travel??b.s,a.v,b.v,seconds,t)
   return {s,left,travel,speed,side:k('lateral_v',side),ax:k('ax'),ay:k('ay'),
@@ -402,7 +402,7 @@ export function showTelemetry(frame,seat){
   const set=(id,value)=>{document.getElementById(id).textContent=value}
   const target=Number.isFinite(action?.v)?Math.round(action.v*3.6):'—'
   set('target',Number.isFinite(trace?.pit_target)?'通道目标 '+Math.round(trace.pit_target*3.6)+' km/h':Number.isFinite(action?.pedal)?
-    (action.pedal<0?'制动请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
+    (action.pedal<0?'制动请求 ':action.reverse?'倒车请求 ':action.pedal>0?'油门请求 ':'滑行 ')+Math.round(Math.abs(action.pedal)*100)+'%':
     '目标 '+target+' km/h')
   for(const key of ['throttle','brake']){
     const meter=document.getElementById(key),value=trace?.[key]

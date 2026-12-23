@@ -145,9 +145,11 @@ inline double tyres(const Machine& m, const Input& a, Body& b, const Axes& e,
         (j<2 ? out.mean_fy_front : out.mean_fy_rear) += lateral;
         (j<2 ? out.fy_front : out.fy_rear) += lateral*Steps;
         if (power.brake>0.) {
-            out.brake += max(0.,-t.fx)/(m.mass*Steps);
+            out.brake += max(0.,a.gear==-1. ? t.fx : -t.fx)/(m.mass*Steps);
             // Only negative work at rolling driven wheels can be recovered.
             if (j>=2 && omega>0.) regen += .00085*max(0.,-t.fx)*min(max(0.,ux),omega*Radius);
+        } else if (j>=2 && power.torque<0.) {
+            out.drive += max(0.,-t.fx)/(m.mass*Steps);
         } else if (j>=2 && power.torque>0.) {
             out.drive += max(0.,t.fx)/(m.mass*Steps);
         }

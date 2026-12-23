@@ -43,6 +43,9 @@ class Driver:
         self.line = [width*min(3.,r[1]-2)*tanh(r[0]*250) for r in rows]
         self.geom = obs.get("car",{}).get("pit",{}).get("geometry",{})
         self.pace = pace
+        self.stuck = 0
+        self.backing = None
+        self.rejoining = False
         self.rigid = self.sample_control and obs.get("physics")=="grip-20"
         self.weather = self.rigid and obs.get("surface",{}).get("version")=="surface-3" and plan is None
         if not self.weather and obs.get("surface",{}).get("raining") and plan is None:
@@ -106,6 +109,46 @@ class Driver:
         if c["stops"] and c["wear"]>.78 and c["lap"]<obs["total_laps"]:
             return 3 if stock["HARD"] else 2
         return planned
+
+    def command(self, obs):
+        c = obs["car"]
+        if self.rigid and obs.get("reverse") and c.get("lane","TRACK")=="TRACK":
+            left,yaw = c["left"],c["yaw"]
+            jammed = abs(left)>obs["halfWidth"]-2.8 and left*yaw>0. and abs(yaw)>.28 and c["v"]<.65
+            self.stuck = self.stuck+1 if jammed else 0
+            if self.backing is None and abs(left)>obs["halfWidth"]+1. and left*yaw<=0 and c["v"]<2.:
+                self.rejoining = True
+            if self.stuck>=5 or self.backing is not None or self.rejoining:
+                # 倒车前逐车检查后方与两侧。 Recheck crossing traffic throughout recovery.
+                clear = True
+                for j,other in enumerate(obs["cars"]):
+                    if j==obs["seat"] or other.get("ghost") or other.get("lane","TRACK")!="TRACK":
+                        continue
+                    gap = (c["s"]-other["s"]+self.length/2)%self.length-self.length/2
+                    if -6.<gap<8.+other["v"] and abs(other["left"]-left)<5.:
+                        clear = False
+                        break
+                suffix = " 0 0"+(" 1" if "qualifying" in obs else "")
+                if not clear:
+                    return "D -.4 0"+suffix
+                if not self.rejoining:
+                    if self.backing is None:
+                        self.backing = c["travel"]
+                    if abs(yaw)>.25 and c["travel"]-self.backing<6.:
+                        return "R 1 "+str(clip(1.1*yaw,.55))+suffix
+                    self.backing = None
+                    self.stuck = 0
+                    self.rejoining = True
+                if abs(left)>obs["halfWidth"] and c["v"]<4.:
+                    steer = clip(-1.5*(yaw+(.95 if left>0 else -.95)),.55)
+                    return "D .78 "+str(steer)+suffix
+                self.rejoining = False
+        else:
+            self.stuck = 0
+            self.backing = None
+            self.rejoining = False
+        values = self.drive(obs)
+        return "D "+" ".join(map(str,values[:5 if "qualifying" in obs else 4]))
 
     def drive(self, obs):
         c = obs["car"]
@@ -181,5 +224,4 @@ if __name__=="__main__":
         obs = json.loads(raw)
         if not obs["turn"]:
             driver = Driver(obs)
-        values = driver.drive(obs)
-        print("D",*values[:5 if "qualifying" in obs else 4],flush=True)
+        print(driver.command(obs),flush=True)

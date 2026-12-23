@@ -322,8 +322,14 @@ class Game:
             raise ValueError("target speed [0,96], lateral offset [-9,9], boost 0/1")
         return {"v": v, "left": left, "boost": int(boost)}
 
+    def reverse_floor(self,c):
+        floor = self.checkpoints[c["passed"]-1]["s"] if c["passed"] else 0.
+        return max(floor,self.gates[len(c["splits"])-1]) if c["splits"] else floor
+
     def _crossings(self, c, distance, requested_left):
         start, count = c["s"], c["passed"]
+        if self.rigid and c.get("gear")==-1 and -.500001 <= distance < 0:
+            return count if start+distance>=self.reverse_floor(c)-1e-8 else None
         if not 0 <= distance <= 96*DT/.8+1e-9:
             return None
         if count and start < self.checkpoints[count-1]["s"]:

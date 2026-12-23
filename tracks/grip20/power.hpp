@@ -26,6 +26,14 @@ inline bool coupled_axle(const Body& b, const double (&load)[4], double speed) {
 
 inline Power powertrain(const Machine& m, const Rules& r, Input& a, Output& out,
                         const Body& b, const double (&load)[4], double speed, double down, double pedal) {
+    if (a.gear==-1.) {
+        // 倒挡通过后轮传递负扭矩，低速限扭。 Limit reverse torque at the driven axle.
+        a.shift = a.hold = a.from_rpm = 0.;
+        double rim = -.5*Radius*(b.wheel[2].omega+b.wheel[3].omega);
+        double force = m.mass*6.2*(1.-a.derate)*clamp((4.-max(speed,rim))/.7,0.,1.);
+        return {force*max(1.,speed)/1000.,0.,1.,-force*max(0.,pedal)*Radius,
+                46.*m.mass*Radius*max(0.,-pedal)};
+    }
     int gear = static_cast<int>(a.gear)-1;
     double rim = .5*Radius*abs(b.wheel[2].omega+b.wheel[3].omega);
     auto rpm = [&](int g) { return max(r.idle,r.shift_rpm*speed/r.shift_speed[g]); };

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 
 assert.deepEqual(displayDrive(0),{gear:1,level:0})
 assert.equal(displayDrive(351).gear,8)
+assert.equal(displayDrive(9,{gear:-1,rpm:7200}).gear,'R')
 assert.ok(displayDrive(105).level<displayDrive(104).level)
 assert.equal(displayDrive(500).level,10)
 const high={gear:1,rpm:12000},low={gear:2,rpm:7900}

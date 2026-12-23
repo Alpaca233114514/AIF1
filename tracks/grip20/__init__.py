@@ -98,6 +98,22 @@ class Grid:
         a.allowance = c.get("allowance_kj", CAPACITY)
         a.recharge = c.get("recharge_left_kj", CAPACITY)
         a.gear = c["gear"]
+        if a.gear==-1 or cmd.get("reverse"):
+            allowed = (g.geometric_progress and c.get("lane","TRACK")=="TRACK"
+                       and (not g.multi or g.pits[i]["phase"] in ("RACING","REQUESTED")))
+            requested = allowed and bool(cmd.get("reverse"))
+            # 先刹停再换向。 Brake before changing direction.
+            if requested != (a.gear==-1):
+                if a.speed > .35:
+                    a.pedal = -.45
+                else:
+                    a.gear = -1 if requested else 1
+            a.boost = 0.
+            if a.gear==-1:
+                base = c.get("completed",0)*g.length
+                a.reverse_floor = min(c["s"],base+g.reverse_floor(c))
+            elif cmd.get("reverse") and not allowed:
+                a.pedal = min(0.,a.pedal)
         if not g.turn and a.gear==1 and a.speed>=gearbox.SPEEDS[0]:
             a.gear += sum(a.speed>=v for v in gearbox.SPEEDS[:-1])
         a.shift, a.hold, a.from_rpm = c["shift_ms"], c["hold_ms"], c["shift_from_rpm"]
