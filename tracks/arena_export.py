@@ -315,6 +315,13 @@ def project(replay, track, names, layouts):
 def export(board, history, result=None, replays=None, featured=None, packed=False):
     public = select(board, ["races", "rules", "updated", "poles", "peak_kmh"])
     public["standings"] = [select(row, ENTRY) for row in board["standings"]]
+    for entry,source in zip(public["standings"],board["standings"]):
+        if "discipline" in source:
+            state = source["discipline"]
+            entry["discipline"] = select(state, ("suspended triggers window races violations collisions "
+                                                  "violation_limit collision_limit notice").split())
+            entry["discipline"]["incidents"] = [
+                select(item, "race track version turn seconds reason collision".split()) for item in state["incidents"]]
     if "reliability" in board:
         public["reliability"] = [select(row, ["team", "rate"]) for row in board["reliability"]]
     data = dict(board=public, events=[])
