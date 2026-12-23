@@ -1,4 +1,4 @@
-// Zenith Hybrid | Grip-20, direct-1
+// Zenith Hybrid S1 | Grip-20, direct-1
 // Adapted from https://arena.meowllm.top/api/rank/games/aif1/spec (ed8bc9c0)
 // and https://github.com/Alpaca233114514/AIF1 tracks/drivers/{free.py,nova19.cpp}
 // Alpaca233114514, Apache-2.0. Modified line, speed envelope, traffic and stint strategy.
@@ -151,6 +151,8 @@ struct Driver {
     struct Nearby { double gap, left, speed; bool lapping; };
     double lastAim = 0;
     bool planning = false;
+    int recoveryTicks = 0;
+    double previousYawRate = 0;
 
     // 只搜索短时车流冲突。 Roll out lateral targets and lift levels over the next 1.6 seconds.
     void choose(const vector<Nearby>& cars, double x, double vx, double v, double half,
@@ -240,7 +242,11 @@ struct Driver {
         } else {
             pace -= .12*max(0.,c["wear"].num()-.46);
         }
-        if (!on_track) return answer(0, 0, 0, tyre, q);
+        if (!on_track) {
+            recoveryTicks = 0;
+            previousYawRate = 0;
+            return answer(0, 0, 0, tyre, q);
+        }
 
         const double v = c["v"].num(), x = c["left"].num(), s = c["s"].num(), side_v = c["lateral_v"].num(), yaw = c["yaw"].num();
         const double wear = c["wear"].num(), half = o["halfWidth"].num();
@@ -405,7 +411,7 @@ struct Driver {
                                : (bend + follow*correction)*v +
                             lim(7.*(aim-x) + 4.8*(follow*tangent*v-side_v), 15.)/vel;
         const double diff = side_v / vel - yaw - (1.77 * rate / vel - rate * v / (15 * (19. + .003 * v * v) * grip));
-        const double wheel = atan(3.4 * rate / vel) + .08 * (rate - c["yaw_rate"].num()) + lim(.34 + max(0., fabs(diff) - .035) * 12, 1.) * diff;
+        double wheel = atan(3.4 * rate / vel) + .08 * (rate - c["yaw_rate"].num()) + lim(.34 + max(0., fabs(diff) - .035) * 12, 1.) * diff;
 
         // 踏板：刹车给转向留抓地，后轮打滑先收油
         double pedal = lim((speed - v) * (speed > v ? .42 : .28) + .00007 * v * v, 1.);
@@ -424,6 +430,23 @@ struct Driver {
             if (spin > .14 || fabs(yaw) > .22) most *= .35;
             pedal = min(pedal, most);
             boost = boost && pedal > .78 && spin < .09;
+        }
+        // 侧滑超限时提前回正，避免反打过头。 Unwind early as yaw rate reverses during a slide.
+        const double yawRate = c["yaw_rate"].num();
+        const double error = yawRate - rate, change = yawRate - previousYawRate;
+        previousYawRate = yawRate;
+        // 横摆对应的加速度超出抓地能力才接管。 Ignore normal steering in tight corners.
+        const bool unstable = fabs(yawRate) > 1.35 &&
+                              fabs(yawRate)*v > 1.6*(19. + .003*v*v)*grip;
+        if (!q && v > 23 && unstable && (fabs(diff) > .15 || (fabs(error) > 1.35 && fabs(diff) > .095)))
+            recoveryTicks = 7;
+        if (v <= 8) recoveryTicks = 0;
+        if (recoveryTicks > 0) {
+            --recoveryTicks;
+            const double target = atan(3.4*rate/vel) + diff;
+            wheel = lim(target - .04*error - (v < 46 ? .28 : .16)*lim(change, 1.), .55);
+            pedal = clamp(pedal, -.1, .16);
+            boost = 0;
         }
         if (search && yield) boost=0;
         if (wet && pedal > 0) { pedal *= cautiousRain ? .68 : .76; boost = 0; }
