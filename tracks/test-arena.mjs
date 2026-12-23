@@ -396,6 +396,25 @@ try {
     page.setDefaultTimeout(20000)
     await page.goto(pathToFileURL(process.argv[2]).href)
     const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
+    await panel.evaluate(async arena=>{
+      const garage=await arena.loadGarage()
+      const names=['yakumo','saigyouji','mimo','qwen','yakumo']
+      const host=document.createElement('div')
+      host.style.cssText='position:fixed;inset:0'
+      document.body.append(host)
+      const controller=new AbortController()
+      try{
+        const viewer=await arena.viewer3D({host,trackId:'shanghai',signal:controller.signal,
+          replay:{names,physics:'grip-20',frames:[[0,100,90,80,70,60],[1,130,120,110,100,90]]},
+          colors:names.map(()=>'#ffffff'),liveries:names.map(k=>garage.livery(k,k,false)),
+          onError:()=>{throw Error('S01 WebGL context lost')}})
+        for(const [i,level] of ['standard','hd','uhd'].entries()){
+          viewer.render({lo:0,hi:1,f:.5,rate:1},i,'chase',level,false)
+        }
+        const canvas=host.querySelector('canvas[data-liveries]')
+        if(canvas.dataset.liveries!==names.join(',')||canvas.getContext('webgl2').getError())throw Error('S01 replay')
+      }finally{controller.abort();host.remove()}
+    })
     let checks=0
     const checkStage = async () => {
       const canvas = pick('.rk-stage[data-mode="3d"] .rk-webgl>canvas:first-child')
@@ -520,8 +539,12 @@ try {
     await garagePanel.getByRole('button',{name:'进入 3D 车库'}).click()
     const studio=garagePanel.frameLocator('iframe')
     await studio.locator('body[data-ready][data-team="astra"] #download:enabled').waitFor()
-    await studio.locator('#strip [data-team="yakumo"]').click()
-    await paint.locator('option[value=yakumo]:checked').waitFor({state:'attached'})
+    for(const key of ['mimo','qwen','saigyouji','yakumo']){
+      await studio.locator('#strip [data-team="'+key+'"]').click()
+      await paint.locator('option[value="'+key+'"]:checked').waitFor({state:'attached'})
+      assert.equal(await studio.locator('body').getAttribute('data-triangles'),
+        ['mimo','qwen'].includes(key)?'536563':'554927')
+    }
     await studio.locator('#bare').click()
     await studio.locator('body[data-team="bare"]').waitFor()
     assert.equal(await paint.inputValue(),'yakumo')

@@ -91,6 +91,8 @@ def sources():
 
 def assets():
     yield "chassis.glb", (ROOT.parent / "assets/chassis-low.glb").read_bytes()
+    for key, number in (("yakumo", "08"), ("saigyouji", "09")):
+        yield key + ".glb", (ROOT.parent / "assets" / number / "s01.glb").read_bytes()
     for track in json.loads((ROOT / "circuits.json").read_text("utf8")):
         yield track + ".json", (ROOT / (track + ".json")).read_bytes()
 
@@ -104,7 +106,7 @@ def credits():
         "by DeX https://skfb.ly/pKNCK, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ "
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
-        "Yakumo 08 and Saigyouji 09 by Subitto, adapted from S01 for LC26. See docs/s01.md.\n"
+        "Yakumo 08 and Saigyouji 09 by Subitto, original S01 models. See docs/s01.md.\n"
         "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")

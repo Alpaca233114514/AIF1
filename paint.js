@@ -113,11 +113,7 @@ function paintArtwork(t,image,ctx,fill,stripe,text){
   stripe(t.flash,0,1130,1500,890,1420,912,0,1180)
   // Keep the ends of these stripes out of transparent regions of the side art.
   fill(t.base,1420,260,1420,1000)
-  if(image && t.layout==='s01'){
-    // 原图上方 1280 行是侧箱剪影。 Map the S01 silhouette to the LC26 side panel.
-    ctx.drawImage(image,0,0,4096,1280,1420,376,1420,710)
-  }
-  else if(image && t.blend) {
+  if(image && t.blend) {
     // Feather into body paint, keeping the faces clear. 人物中心保留原图，边缘融入车漆。
     ctx.drawImage(image,1420,376,1420,710)
     ctx.save()

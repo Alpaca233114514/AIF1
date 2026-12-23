@@ -81,16 +81,16 @@ async function sidePanel(src,signal) {
   return null
 }
 
-function makeCar(base,color,design,atlas,map,contact) {
+function makeCar(base,color,design,atlas,map,contact,original) {
   const car=base.clone()
-  const paint=racePaint(base.getObjectByName('BODY_1').material,map,color)
+  const paint=original?null:racePaint(base.getObjectByName('BODY_1').material,map,color)
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
-    if(o.material.name==='AIF1_Wrap')o.material=paint
+    if(paint&&o.material.name==='AIF1_Wrap')o.material=paint
     atlas.receive(o.material)
   })
-  finishSill(paint)
+  if(paint)finishSill(paint)
   bindDetail(car)
   rig(car,design)
   bindRearLights(car)
@@ -120,7 +120,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
   if(track.id!==trackId)throw Error('赛道不匹配')
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const base=(await loader.parseAsync(glb,'')).scene
-  const scene=new T.Scene()
+  const scene=new T.Scene(),originals=new Map()
   let web,envMap,orbit,observer,sun,atlas,film,stream,disposed=false,cars=[]
   const dial=document.createElement('div')
   const speedometer=mountDial(dial)
@@ -161,6 +161,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     stream?.dispose()
     film?.dispose()
     disposeScene(scene)
+    for(const model of originals.values())disposeScene(model)
     disposeScene(base)
     sun?.shadow.dispose()
     envMap?.dispose()
@@ -254,6 +255,18 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     let hasArt=false,numbersCar,autumnCar
     if(liveries.length) {
       const unique=new Map(liveries.map(t=>[t.key,t]))
+      for(const [key,t] of unique){
+        if(t.layout!=='s01')continue
+        const bytes=await read(key+'.glb',signal)
+        signal.throwIfAborted()
+        const model=(await loader.parseAsync(bytes,'')).scene
+        if(signal.aborted){
+          disposeScene(model)
+          signal.throwIfAborted()
+        }
+        originals.set(key,model)
+        unique.delete(key)
+      }
       const images=await Promise.all([...unique.values()].map(t=>sidePanel(t.src,signal)))
       try {
         signal.throwIfAborted()
@@ -300,8 +313,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     const contact=lighting.contact(base)
     cars=replay.names.map((name,i)=>{
       const t=liveries[i]
-      const chassis=t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base
-      const car=makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact)
+      const original=originals.get(t?.key)
+      const chassis=original??(t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base)
+      const car=makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact,!!original)
       const compounds=replay.poseKeys?.includes('compound')
       if(compounds||replay.physics==='grip-20')bindTyres(car,i,compounds&&compoundColor,k=>stateAt(k,i,0))
       return car
@@ -309,6 +323,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     canvas.dataset.liveries=liveries.map(t=>t.key).join(',')
     canvas.dataset.baked=liveries.filter(t=>t.baked&&!numbered.has(t.key)).map(t=>t.key).join(',')
     scene.add(...cars)
+    originals.clear()
     const cam=new T.PerspectiveCamera(55,1,.08,8000)
     const pivot=cam.clone()
     pivot.position.set(0,3,-10)

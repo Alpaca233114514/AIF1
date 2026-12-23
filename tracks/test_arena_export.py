@@ -138,7 +138,9 @@ class ArenaExportTests(unittest.TestCase):
             studio = base64.b64decode(json.loads(module.removeprefix("export default "))).decode()
             self.assertTrue("<!-- arena-panels -->" in studio)
             manifest = (assets / "art.js").read_text("utf8")
-            for key in ('yakumo', 'saigyouji'):
+            for key, number in (('yakumo', '08'), ('saigyouji', '09')):
+                original = Path(__file__).resolve().parents[1] / 'assets' / number / 's01.glb'
+                self.assertTrue((assets / f'{key}.glb').read_bytes() == original.read_bytes())
                 self.assertTrue(f'"{key}": "{key}.png"' in manifest)
                 self.assertTrue((assets / f'{key}.png').read_bytes().startswith(b'\x89PNG'))
             self.assertTrue('"gpt": "gpt.webp"' in manifest)
