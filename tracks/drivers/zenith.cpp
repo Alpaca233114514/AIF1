@@ -1,4 +1,4 @@
-// Zenith R3 | Grip-20, direct-1
+// Zenith R4 | Grip-20, direct-1
 // Adapted from https://arena.meowllm.top/api/rank/games/aif1/spec (ed8bc9c0)
 // and https://github.com/Alpaca233114514/AIF1 tracks/drivers/{free.py,nova19.cpp}
 // Alpaca233114514, Apache-2.0. Modified line, speed envelope, traffic and stint strategy.
@@ -73,7 +73,8 @@ struct Driver {
     int n = 0;
     double length = 0, ds = 0, exit_cap = 96;
     vector<double> k;
-    vector<vector<double>> profile;
+    vector<vector<double>> wide, compact;
+    bool attacking = false, longFirstStint = false;
     static constexpr double factors[4] = {.72, .86, 1., 1.12};
 
     void init(Json o) {
@@ -90,20 +91,28 @@ struct Driver {
         const bool tight = track.is("barcelona") || track.is("suzuka");
         const int span = (tight || track.is("shanghai") || track.is("monza")) ? 2 : 4;
         const double w = (tight || track.is("monaco")) ? 1. : .985;
-        if (qualifying) planLine(span, w);
-        else bendK = k;
+        planLine(span, w);
+        buildProfile(wide, bendK);
+        if (!qualifying) buildProfile(compact, k);
+        setupExit(o);
+    }
+
+    void buildProfile(vector<vector<double>>& profile, const vector<double>& curvature) {
         for (double f : factors) {
             vector<double> table(size_t(n), 0.);
             double v2 = 96. * 96.;
             for (int j = n + int(450 / ds); j > 0; --j) {
                 const size_t i = size_t((j - 1) % n);
-                const double c = fabs(bendK[i]), cap = 19.6 * f / max(.0001, c - .00244 * f);
+                const double c = fabs(curvature[i]), cap = 19.6 * f / max(.0001, c - .00244 * f);
                 const double used = min(.99, c * v2 / (19 + .003 * v2));
                 const double brake = min(30., 13.6 + .0025 * v2) * f * sqrt(max(.25, 1. - used * used));
                 v2 = table[i] = min({cap, 96. * 96., v2 + 2 * ds * brake});
             }
             profile.push_back(table);
         }
+    }
+
+    void setupExit(Json o) {
         const Json g = o["car"]["pit"]["geometry"];
         for (int i = int(g["handoff"].num() / ds); g.has() && i < min(n, int(g["solid"].num() / ds) + 4); ++i)
             if (fabs(k[size_t(i)]) > .045) exit_cap = 14.;
@@ -146,11 +155,14 @@ struct Driver {
         const bool narrow = track.is("monaco"), longStraight = track.is("monza");
         const bool oneStop = track.is("suzuka") || track.is("silverstone") || track.is("barcelona") || track.is("miami");
         const double lap = c["lap"].num(), stops = c["stops"].num();
+        // 后排硬胎长跑错开中胎车流。 Offset the first stop on circuits with a viable seven-lap hard stint.
+        const bool offset = track.is("barcelona") || track.is("miami");
+        if (!q && !o["turn"].num()) longFirstStint = offset && c["s"].num() < -16;
         int tyre = 0;
         if (q) tyre = c["lane"].is("GARAGE") ? 1 : 0;
-        else if (!o["turn"].num()) tyre = oneStop ? 2 : 3;
+        else if (!o["turn"].num()) tyre = oneStop && !longFirstStint ? 2 : 3;
         else if (on_track) {
-            if (!stops && lap >= (oneStop ? 5 : 4)) tyre = oneStop ? 3 : 2;
+            if (!stops && lap >= (longFirstStint ? 7 : oneStop ? 5 : 4)) tyre = oneStop && !longFirstStint ? 3 : 2;
             if (!oneStop && stops == 1 && lap >= 8) tyre = 3;
         }
         const Json surface = o["surface"], stock = c["available_sets"];
@@ -193,9 +205,7 @@ struct Driver {
 
         const double v = c["v"].num(), x = c["left"].num(), s = c["s"].num(), side_v = c["lateral_v"].num(), yaw = c["yaw"].num();
         const double wear = c["wear"].num(), half = o["halfWidth"].num();
-        // 摩纳哥发夹弯前提前减速。 Leave braking room for the Monaco hairpin.
         const double pos = fmod(s + length, length);
-        if (narrow && pos > 1000 && pos < 1410) pace *= .84;
         const double u = (s + .155 * v) / ds;
         const auto at = [&](double t) { return size_t(((int(floor(t)) % n) + n) % n); };
         const size_t i = at(u), i2 = at(u + 1);
@@ -203,19 +213,51 @@ struct Driver {
         const double grip = 1. - .36 * c["aero_damage"].num() - .07 * wear - .65 * max(0., wear - .65);
         const double level = clamp((grip - .72) / .14, 0., 2.99);
         const size_t j = size_t(level);
+        // 直道上用两个距离阈值避免频繁切线。 Hysteresis keeps the path stable in a pack.
+        const auto field = o["cars"].items();
+        const bool straightRoad = fabs(curve)<.0015 && fabs(k[at(u+.45*v/ds)])<.002;
+        const bool silverstone = track.is("silverstone");
+        const bool cautiousRain = silverstone || longStraight;
+        if (!q && straightRoad) {
+            double clear = length;
+            int index = 0;
+            for (Json car : field) {
+                if (index++ == int(o["seat"].num()) || !car["lane"].is("TRACK") ||
+                    car["flag"].is("BLACK") || car["flag"].is("RETIRED")) continue;
+                double gap = fmod(car["s"].num()-s+100*length,length);
+                if (gap > length-10.) gap=0;
+                clear=min(clear,gap);
+            }
+            const bool dry = !wet && water < .01 && surface["water"].num()<.005;
+            const bool shorterGap = longFirstStint || track.is("miami") || narrow;
+            const double room = shorterGap ? (attacking ? 65. : 110.) : (attacking ? 85. : 145.);
+            // 迈阿密长距离硬胎末段保留转向余量。 Ease off on worn hards in Miami.
+            const bool wornHard = track.is("miami") && c["compound"].is("HARD") && wear>.58;
+            attacking = dry && !wornHard && !longStraight && !silverstone && clear > room && c["aero_damage"].num()<.035
+                && pit["phase"].is("RACING") && c["race_flag"].is("GREEN");
+        }
+        if (pit["phase"].is("EXIT_LANE")) attacking = false;
+        const bool wideLine = q || attacking;
+        const auto& profile = wideLine ? wide : compact;
+        if (attacking) {
+            pace = narrow ? .9724 : pace + .12*max(0.,wear-.46);
+            pace -= (narrow ? .008 : .022) + .12*max(0.,wear-.46) + .14*max(0.,wear-.48);
+        }
+        if (narrow && pos>1000 && pos<1410) pace *= .84;
         double speed = pace * sqrt((1 - level + double(j)) * profile[j][i] + (level - double(j)) * profile[j + 1][i]);
         const size_t ahead = at(u + .27*v/ds);
         // 出弯预瞄仅用于提前给油。 Preview acceleration without delaying braking.
         const double future = pace*sqrt((1-level+j)*profile[j][ahead]+(level-j)*profile[j+1][ahead]);
         speed += clamp(future-speed,0.,4.5);
-        if (wet) speed = min(.71 * speed, (55. - 32.*wear)/sqrt(max(.1, water)));
+        if (wet) speed = min((cautiousRain ? .71 : .77) * speed, ((cautiousRain ? 55. : 57.) - 32.*wear)/sqrt(max(.1, water)));
         else if (water > .012) {
             // 干胎进入局部积水前平滑减速。 Ramp down on slicks before a wet patch.
             const double caution = min(1., (water-.012)/.045);
-            speed = min(speed * (1. - caution*(.078 + .39*water)), 20. / sqrt(water));
+            const double loss = cautiousRain ? .078 + .39*water : .059 + .385*water;
+            speed = min(speed * (1. - caution*loss), (cautiousRain ? 20. : 21.) / sqrt(water));
         }
 
-        double aim = q ? line[at(s/ds)] : (narrow ? .65 : 1.9)*tanh(k[at((s+.52*v)/ds)]*200);
+        double aim = wideLine ? line[at(s/ds)] : (narrow ? .65 : 1.9)*tanh(k[at((s+.52*v)/ds)]*200);
 
         // 并排时保留横向空间。 Hold a corridor while side by side.
         double lo = 1.6-half, hi = half-1.6;
@@ -224,14 +266,16 @@ struct Driver {
         bool emergency = false;
         bool held = false;
         int seat = 0;
-        for (Json other : o["cars"].items()) {
+        for (Json other : field) {
             if (seat++ == int(o["seat"].num()) || !other["lane"].is("TRACK") || other["flag"].is("BLACK") || other["flag"].is("RETIRED")) continue;
             const double gap = fmod(other["s"].num() - s + 100 * length, length), ox = other["left"].num();
             const double rel = gap > length/2 ? gap-length : gap;
             const double closing = v-other["v"].num(), dx=x-ox;
             if (rel < -7 || rel > max(65.,1.65*v)) continue;
             if (!q) {
-                if (rel < max(12.,.48*v+1.55*closing)) {
+                const bool pullOut = !longStraight && !silverstone && straightRoad && v>30 && closing>0 && rel>8 && rel<.75*v &&
+                                     fabs(k[at(u+1.1*v/ds)])<.003 && !narrow && water<.02;
+                if (pullOut || rel < max(12.,.48*v+1.55*closing)) {
                     bool left = fabs(dx)>.65 || rel<8 ? dx>0 : ox<=0;
                     if (left) lo=max(lo,ox+3.05);
                     else hi=min(hi,ox-3.05);
@@ -300,7 +344,7 @@ struct Driver {
         // 进站时逐渐退出走线前馈。 Fade path feedforward on pit approach.
         const double tangent = (line[at(s/ds+2)] - line[at(s/ds-2)]) / (4*ds);
         const double correction = bendK[i] - curve / max(.8, 1 - curve*line[i]);
-        const double rate = !q ? bend * v + lim(4.4 * (aim - x) - 4.2 * side_v, 13.) / vel
+        const double rate = !wideLine ? bend * v + lim(4.4 * (aim - x) - 4.2 * side_v, 13.) / vel
                                : (bend + follow*correction)*v +
                             lim(7.*(aim-x) + 4.8*(follow*tangent*v-side_v), 15.)/vel;
         const double diff = side_v / vel - yaw - (1.77 * rate / vel - rate * v / (15 * (19. + .003 * v * v) * grip));
@@ -318,13 +362,13 @@ struct Driver {
             if (low < -.16) most *= .45;
             pedal = max(pedal, -most);
         } else {
-            double most = !q ? min(1., .79 + .006*v) - min(.33, fabs(c["ay"].num())*.017)
+            double most = !wideLine ? min(1., .79 + .006*v) - min(.33, fabs(c["ay"].num())*.017)
                              : min(1., .89 + .006*v) - min(.26, fabs(c["ay"].num())*.010);
             if (spin > .14 || fabs(yaw) > .22) most *= .35;
             pedal = min(pedal, most);
             boost = boost && pedal > .78 && spin < .09;
         }
-        if (wet && pedal > 0) { pedal *= .68; boost = 0; }
+        if (wet && pedal > 0) { pedal *= cautiousRain ? .68 : .76; boost = 0; }
         if (!wet && water > .085 && pedal > 0) {
             pedal *= max(.48, 1.-.65*water);
             boost = 0;
