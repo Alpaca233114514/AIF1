@@ -1,4 +1,4 @@
-// Zenith R4 | Grip-20, direct-1
+// Zenith Hybrid | Grip-20, direct-1
 // Adapted from https://arena.meowllm.top/api/rank/games/aif1/spec (ed8bc9c0)
 // and https://github.com/Alpaca233114514/AIF1 tracks/drivers/{free.py,nova19.cpp}
 // Alpaca233114514, Apache-2.0. Modified line, speed envelope, traffic and stint strategy.
@@ -148,6 +148,45 @@ struct Driver {
         }
     }
 
+    struct Nearby { double gap, left, speed; bool lapping; };
+    double lastAim = 0;
+    bool planning = false;
+
+    // 只搜索短时车流冲突。 Roll out lateral targets and lift levels over the next 1.6 seconds.
+    void choose(const vector<Nearby>& cars, double x, double vx, double v, double half,
+                double lo, double hi, bool yield, double& aim, double& speed) {
+        double best = 1e20, chosen = aim, limit = speed;
+        for (double target : {aim, x, -3.6, -1.8, 0., 1.8, 3.6}) {
+            target = clamp(target, lo, hi);
+            for (double lift : {0., 2.5, 5.}) {
+                const double cap = lift ? min(speed, v-lift) : speed;
+                double y=x, dy=vx, u=v, distance=0.;
+                double score = .28*abs(target-aim) + .22*abs(target-x) + .25*lift;
+                if (planning) score += .6*abs(target-lastAim);
+                for (int step=1;step<=16;++step) {
+                    const double t = .1*step;
+                    dy += .1*lim(4.4*(target-y)-4.2*dy, 11.);
+                    y += .1*dy;
+                    u += .1*clamp((cap-u)*2., -10., 5.);
+                    distance += .1*u;
+                    score += 8.*max(0.,abs(y)-half+1.5);
+                    for (const auto& car : cars) {
+                        const double ds = car.gap + car.speed*t - distance;
+                        const double dx = abs(y-car.left);
+                        const double overlap = max(0., 1.-abs(ds)/8.);
+                        score += overlap * (6.*max(0.,3.3-dx) + 50.*max(0.,2.15-dx));
+                        if (yield && car.lapping && step==16)
+                            score += .6*max(0.,8.-ds) + .9*max(0.,3.5-dx);
+                    }
+                }
+                if (score < best) { best=score; chosen=target; limit=cap; }
+            }
+        }
+        aim=chosen;
+        speed=limit;
+        lastAim=aim;
+    }
+
     string drive(Json o) {
         const Json c = o["car"], pit = c["pit"];
         const bool q = o["qualifying"].has(), on_track = c["lane"].is("TRACK");
@@ -260,6 +299,10 @@ struct Driver {
         double aim = wideLine ? line[at(s/ds)] : (narrow ? .65 : 1.9)*tanh(k[at((s+.52*v)/ds)]*200);
 
         // 并排时保留横向空间。 Hold a corridor while side by side.
+        const bool canPlan = !q && v>20 && water<.02 && straightRoad && !wet &&
+            c["race_flag"].is("GREEN") && !c["vsc_reference"].has() && pit["phase"].is("RACING");
+        vector<Nearby> nearby;
+        bool yield = false, conflict = false;
         double lo = 1.6-half, hi = half-1.6;
         const double ideal = aim;
         double margin = 0.;
@@ -271,6 +314,12 @@ struct Driver {
             const double gap = fmod(other["s"].num() - s + 100 * length, length), ox = other["left"].num();
             const double rel = gap > length/2 ? gap-length : gap;
             const double closing = v-other["v"].num(), dx=x-ox;
+            if (canPlan && rel > -80 && rel < 85) {
+                const bool lapping = c["blue_for"].has() && int(c["blue_for"].num()) == seat-1;
+                nearby.push_back({rel,ox,other["v"].num(),lapping});
+                yield |= lapping && rel > -max(18.,-2.*closing+10.);
+                conflict |= rel>5 && closing>4 && rel<8+1.25*closing && fabs(dx)<3.;
+            }
             if (rel < -7 || rel > max(65.,1.65*v)) continue;
             if (!q) {
                 const bool pullOut = !longStraight && !silverstone && straightRoad && v>30 && closing>0 && rel>8 && rel<.75*v &&
@@ -317,6 +366,14 @@ struct Driver {
         }
         if (!held) rival = -1;
         aim=lo<=hi ? clamp(aim,lo,hi) : x;
+        // 蓝旗让行需留足直道，避免在刹车区并排。 Avoid inviting a pass into the braking zone.
+        if (yield) {
+            for (double ahead = .6; ahead <= 2.41; ahead += .3)
+                if (fabs(k[at(u+ahead*v/ds)])>.004) yield=false;
+        }
+        const bool search = (yield || conflict) && lo<=hi && fabs(k[at(u+.9*v/ds)])<.005;
+        if (search) choose(nearby,x,side_v,v,half,lo,hi,yield,aim,speed);
+        planning = search;
         if (fabs(aim-ideal)>.8) margin=max(margin, .035);
         if (fabs(x-ideal)>2.0 || fabs(yaw)>.22) margin=max(margin,.07);
         if (q && margin>0 && fabs(curve)>.002) speed *= 1.-margin;
@@ -368,6 +425,7 @@ struct Driver {
             pedal = min(pedal, most);
             boost = boost && pedal > .78 && spin < .09;
         }
+        if (search && yield) boost=0;
         if (wet && pedal > 0) { pedal *= cautiousRain ? .68 : .76; boost = 0; }
         if (!wet && water > .085 && pedal > 0) {
             pedal *= max(.48, 1.-.65*water);
