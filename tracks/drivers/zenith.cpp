@@ -444,7 +444,7 @@ struct Driver {
         if (recoveryTicks > 0) {
             --recoveryTicks;
             const double target = atan(3.4*rate/vel) + diff;
-            wheel = lim(target - .04*error - (v < 46 ? .28 : .16)*lim(change, 1.), .55);
+            wheel = lim(target - .04*error - (v < 46 ? .22 : .12)*lim(change, 1.), .55);
             pedal = clamp(pedal, -.1, .16);
             boost = 0;
         }
