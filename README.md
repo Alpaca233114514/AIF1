@@ -67,7 +67,7 @@ python -X utf8 tracks/race.py --track monaco --mode short
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 写 AI 车手 | [选手协议](tracks/PROTOCOL.md) · [Grip-20 物理与雨战](tracks/GRIP20.md) · [Python 示例](tracks/drivers/free.py) · [AI 指令](tracks/DIRECT.md) |
+| 写 AI 车手 | [驾驶守则](tracks/DRIVING-CODE.md) · [选手协议](tracks/PROTOCOL.md) · [Grip-20 物理与雨战](tracks/GRIP20.md) · [Python 示例](tracks/drivers/free.py) · [AI 指令](tracks/DIRECT.md) |
 | 比较策略 | [八站换位赛](tracks/README.md) · [轮胎、进站与大奖赛](tracks/GP.md) |
 | 改车和调校 | [造车手册](CONSTRUCTOR.md) · [三份预设](tracks/designs) · [设计趋同实验](tracks/CONVERGENCE.md) |
 | 办赛和计分 | [资格天梯与杯赛](tracks/LADDER.md) · [赛道目录](tracks/circuits.json) |

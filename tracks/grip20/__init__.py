@@ -152,6 +152,11 @@ class Grid:
                 moves[i] = Motion(b.speed,b.left,b.s-self.inputs[i].s,False,0)
             return moves
         self.free_moves = paths()
+        if getattr(g.control,"space",None):
+            # Keep the unimpeded lateral path only on predicted-contact ticks.
+            # The second pass overwrites the native buffers with collision responses.
+            self.free_path_left = {i:(self.inputs[i].left, *(p[1] for p in self.outputs[i].path))
+                                   for i in states}
         if g.geometric_progress:
             # The contact pass rewrites the outputs. Only a departure on the
             # original trajectory can deny a pushed car its recovery window.

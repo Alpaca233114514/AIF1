@@ -12,6 +12,7 @@ class SportingControl(RaceControl):
         self.game=game
         self.blue=None
         self.weaving=None
+        self.space=None
         self.pace_review = SlowDriving(len(game.cars)) if game.race_limits and penalties else None
         self.zones={}
         self.contacts=set()
@@ -55,6 +56,11 @@ class SportingControl(RaceControl):
             "YELLOW" if self.zones else "GREEN")
         state=dict(flag=flag,vsc=self.vsc,ending_ticks=self.ending,
                    incidents=[dict(z) for z in self.zones.values()],speed_limit=None)
+        pairs = getattr(self.game,"blue_pairs",None)
+        if pairs and pairs.active:
+            state["blue_pairs"] = [list(row) for row in sorted(pairs.active)]
+        if pairs and pairs.guarded:
+            state["blue_guards"] = [list(row) for row in sorted(pairs.guarded)]
         if self.game.separate_reviews:
             state["reviews"]=[dict(event) for event in self.tick_reviews]
         if self.duels:
@@ -97,6 +103,10 @@ class SportingControl(RaceControl):
 
     def contact(self,i,j,s,reason,normal=0.):
         pair=(i,None) if j is None else (min(i,j),max(i,j))
+        if self.space and reason=="contact" and pair in self.space.last:
+            self.touching.add(pair)
+            self.investigated.add(pair)
+            return
         if (self.game.balanced and self.duels and j is not None and pair in self.contacts
                 and pair not in self.touching and pair not in self.investigated):
             if self.duels.open(i,j,reason):
@@ -106,6 +116,15 @@ class SportingControl(RaceControl):
                 if j is None:
                     self.record(i,s,reason,"no_action")
                 else:
+                    if self.space and reason in ("contact","rear_end"):
+                        cut = self.space.hit(self,i,j,lateral=reason=="contact")
+                        if cut:
+                            offender, other, evidence = cut
+                            self.space.last[pair] = self.turn
+                            self.touching.add(pair)
+                            self.investigated.add(pair)
+                            self.duels.collision(offender,other,"unsafe_merge",**evidence)
+                            return
                     if self.duels and self.duels.open(i,j,reason):
                         if self.game.balanced:
                             self.investigated.add(pair)
@@ -368,6 +387,8 @@ class SportingControl(RaceControl):
                 i,j=key
                 if (min(i,j),max(i,j)) not in self.touching:
                     continue
+                if self.space and (min(i,j),max(i,j)) in self.space.last:
+                    continue
                 _,total,billed=self.pressure.get(key,(0,0.,False))
                 total+=move
                 if not billed and (self.squeeze_ticks.get(key,0)>=10 or total>=1.5):
@@ -514,6 +535,9 @@ class SportingControl(RaceControl):
                     c["blue_for"]=min(behind)[1]
             c["vsc_delta"]=round(self.delta.get(i,0.),4) if road and self.vsc else None
             c["vsc_reference"]=round(self.reference(c["s"]),3) if road and self.vsc else None
+        pairs = getattr(self.game,"blue_pairs",None)
+        if pairs:
+            pairs.update(self)
         if self.blue:
             self.blue.review(self,traces)
         if self.weaving:

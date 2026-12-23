@@ -11,7 +11,7 @@ from arena.core import find_compiler
 from direct import DirectRace
 from game import IDS, RIGID, VEHICLE_MODEL, VEHICLE_3, VEHICLE_4, VEHICLE_5, VEHICLE_6, PREVIOUS_VEHICLE
 from grip20 import native
-from ladder import Ladder, check_vehicle
+from ladder import Ladder, check_vehicle, check_conduct, main
 from test_grip20 import drive, straight
 from verify import verify
 
@@ -96,7 +96,7 @@ class TransmissionTests(TestCase):
             league.legacy_vehicle = False
             league.legacy_progress = True
             self.assertEqual(league.race_rules(),previous+"-"+VEHICLE_3)
-            self.assertEqual(current,previous+"-"+VEHICLE_MODEL)
+            self.assertEqual(current,previous+"-"+VEHICLE_MODEL+"-contact-6")
             self.assertEqual(cup,league.race_rules("Cup"))
             with self.assertRaisesRegex(ValueError,"read-only"):
                 league.weekend(plan,{},"",0)
@@ -133,3 +133,46 @@ class TransmissionTests(TestCase):
                 check_vehicle([plan],None)
             with self.assertRaises(ValueError):
                 check_vehicle([{}],VEHICLE_MODEL)
+
+    def test_cup_keeps_the_stewarding_locked_before_qualifying(self):
+        with TemporaryDirectory() as tmp, closing(Ladder(Path(tmp)/"cup.db")) as league:
+            plan = dict(track=IDS[0],teams=[],vehicle_model=VEHICLE_MODEL)
+            with mock.patch("ladder.weekend.qualify",return_value=dict(grid=[],entries=[])), \
+                    mock.patch("ladder.measured",side_effect=RuntimeError("before lights")) as start:
+                for locked in (None,"contact-6"):
+                    if locked:
+                        plan["stewarding"] = locked
+                    with self.assertRaisesRegex(RuntimeError,"before lights"):
+                        league.weekend(plan,{},"Cup",0)
+                    self.assertEqual(start.call_args.kwargs["legacy_conduct"],not locked)
+                    self.assertEqual(start.call_args.kwargs["vehicle_model"],VEHICLE_MODEL)
+                plan["vehicle_model"] = VEHICLE_6
+                with self.assertRaisesRegex(ValueError,"invalid locked stewarding"):
+                    league.weekend(plan,{},"Cup",0)
+
+    def test_stewarding_isolated_without_changing_registration(self):
+        with TemporaryDirectory() as tmp:
+            db = Path(tmp)/"board.db"
+            with closing(Ladder(db)) as league:
+                current,registration,cup = league.race_rules(),league.rules,league.race_rules("Cup")
+                league.legacy_conduct = True
+                old = league.race_rules()
+                self.assertEqual(current,old+"-contact-6")
+                self.assertEqual((league.rules,league.race_rules("Cup")),(registration,cup))
+                with self.assertRaisesRegex(ValueError,"read-only"):
+                    league.weekend({},{},"",0)
+                with league.db:
+                    league.db.execute("INSERT INTO races(rules,series,data) VALUES(?,?,?)",
+                                      (old,"",'{"track":"silverstone"}'))
+                league.legacy_conduct = False
+                self.assertEqual(league.events(),[])
+            with mock.patch("sys.argv",["ladder","history","--db",str(db),"--legacy-conduct"]):
+                self.assertEqual(main()["events"],[{"track":"silverstone","id":1}])
+            with mock.patch("sys.argv",["ladder","board","--db",str(db),"--legacy-conduct","--legacy-thermal"]):
+                with self.assertRaisesRegex(ValueError,"legacy-conduct"):
+                    main()
+            check_conduct([{}],None)
+            check_conduct([{"stewarding":"contact-6"}],"contact-6")
+            for events,locked in (([{}],"contact-6"),([{"stewarding":"contact-6"}],None)):
+                with self.assertRaisesRegex(ValueError,"locked rules"):
+                    check_conduct(events,locked)

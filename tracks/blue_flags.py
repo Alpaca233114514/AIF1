@@ -11,6 +11,9 @@ class BlueFlags:
 
     def clear(self, rc, i, j, traces):
         g = rc.game
+        pairs = getattr(g,"blue_pairs",None)
+        if pairs and pairs.mask[i] & (1<<j):
+            return False
         a, b = g.cars[i], g.cars[j]
         if rc.previous[i]["blue_for"] != j or rc.yellow:
             return False

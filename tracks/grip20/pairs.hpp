@@ -8,7 +8,8 @@ inline Knot at(const Output& y,double time) {
     return mix(y.path3d[k],y.path3d[k+1],time*Steps-k);
 }
 
-inline bool nearby(const Input& a,const Input& b) {
+inline bool nearby(const Input& a,const Input& b,int other) {
+    if (a.paired(other)) return false;
     double ds=abs(a.s-b.s);
     if (a.lap) ds=abs(ds-std::nearbyint(ds/a.lap)*a.lap);
     // Even an extreme speed difference cannot close this gap inside one tick.
@@ -74,7 +75,7 @@ inline bool candidate(const Machine* m,const Input* a,const Body* b,const Output
 inline bool possible(const Machine* m,const Input* a,const Body* b,const Output* y,int n,int step=0) {
     const double start=step ? double(step-1)/Steps : 0.;
     for (int i=0;i<n;++i) if (a[i].active) {
-        for (int j=0;j<i;++j) if (a[j].active && nearby(a[i],a[j])) {
+        for (int j=0;j<i;++j) if (a[j].active && nearby(a[i],a[j],j)) {
             Impact e;
             bool swap=step && ahead(a[i],a[j]);
             if (candidate(m,a,b,y,swap ? j : i,swap ? i : j,start,2.,e,step ? step : Steps)) return true;
@@ -91,7 +92,7 @@ inline int pairs(const Circuit& track,const Machine* m,const Input* a,Body* b,Ou
     for (int i=0;i<n;++i) {
         if (!a[i].active) continue;
         for (int j=0;j<i;++j) {
-            if (!a[j].active || !nearby(a[i],a[j])) continue;
+            if (!a[j].active || !nearby(a[i],a[j],j)) continue;
             bool first=ahead(a[i],a[j]);
             events[total++]={double(first ? j : i),double(first ? i : j),-1.,0.,0.,0.,0.,{},{}};
         }

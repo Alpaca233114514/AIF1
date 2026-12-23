@@ -103,7 +103,7 @@ class VersionTests(TestCase):
             with closing(Ladder(path,physics=GRIP19)) as old, closing(Ladder(path)) as new:
                 self.assertEqual(new.physics,PHYSICS)
                 self.assertTrue(new.direct and new.shared)
-                self.assertTrue(new.race_rules().endswith("-surface-3-ladder-1-"+VEHICLE_MODEL))
+                self.assertTrue(new.race_rules().endswith("-surface-3-ladder-1-"+VEHICLE_MODEL+"-contact-6"))
                 self.assertNotEqual(old.rules,new.rules)
                 self.assertNotEqual(old.race_rules(),new.race_rules())
                 self.assertNotEqual(old.race_rules("GP"),new.race_rules("GP"))
@@ -476,9 +476,9 @@ class VehicleTests(TestCase):
     def test_qualifying_and_race_share_only_appropriate_reviews(self):
         q = DirectQ(2,0,track="shanghai",stage="Q",physics=RIGID)
         r = DirectRace(2,0,mode="gp",physics=RIGID)
-        for key in ("blue_review","weaving_review"):
+        for key,value in (("blue_review",1),("weaving_review",3),("pair_review",1),("blue_collision","blue-pair-air-1")):
             self.assertNotIn(key,q.header())
-            self.assertEqual(r.header()[key],1)
+            self.assertEqual(r.header()[key],value)
         for g in (q,r):
             self.assertTrue(g.header()["finish_review"])
             self.assertEqual(g.header()["physics"],RIGID)

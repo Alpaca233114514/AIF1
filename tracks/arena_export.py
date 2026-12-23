@@ -18,7 +18,9 @@ RIGID_POSE = ("yaw_rate vertical_v wheel_speed wheel_angle wheel_z wheel_steer c
               "part_damage fragments release_turn").split()
 TREAD = ("graining", "blistering", "flat_spot", "wheel_water")
 RULINGS = dict(wheel_loss="车轮脱落退赛",rollover="翻覆退赛",
-               weaving="反复变线封堵",blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
+               weaving="反复变线封堵",second_block="二次防守封线",braking_move="减速后封线",
+               unsafe_block="危险横切",unsafe_merge="并排切线碰撞",no_space="未留一车宽",
+               blue_flag="蓝旗未让行",no_return="未按时还位",collision_loss="碰撞致损",repeat_contact="重复撞击",
                pit_line="分隔线越线", unsafe_pit_crossing="危险横切", unserved_penalty="逾期未服罚", rear_end="追尾", yellow_pass="黄旗下超车", vsc_pass="VSC 下超车", vsc_delta="VSC 用时不足",
                yellow_speed="黄旗未减速", pit_speed="维修区超速", track_limits="超出赛道界限",
                tyre_rule="未使用两种配方", stopped="停车退赛", contact="车辆接触", wall="碰撞护栏")

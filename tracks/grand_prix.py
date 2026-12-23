@@ -6,13 +6,16 @@ import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
 from arena import budget
 from race_formats import FORMATS, race_format
-from game import Game, DT, MARGIN, GRIP19, PIT_VERSIONS, DIRECT_VERSIONS, RIGID
+from game import Game, DT, MARGIN, GRIP19, PIT_VERSIONS, DIRECT_VERSIONS, RIGID, VEHICLE_MODEL
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
 from tyres import NAMES, Tyres
 
 OLD_VERSION = "constructor-gp-2"
 VERSION = "constructor-gp-11"
+REVIEW_VERSION = 3
+CONTACT_RULES = {2:"contact-5", REVIEW_VERSION:"contact-6"}
+CONDUCT = CONTACT_RULES[REVIEW_VERSION]
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -34,7 +37,8 @@ class GrandPrix(Game):
     def __init__(self,n,seed,designs=None,*,track=None,carry=None,mode="gp",legacy_six=False,
                  classic=False,penalties=True,recovery=True,physics=GRIP19,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
-                 aero_model=None,legacy_clock=True,legacy_blue=False,legacy_weaving=False):
+                 aero_model=None,legacy_clock=True,legacy_blue=False,legacy_weaving=False,
+                 review_version=None):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
@@ -67,10 +71,22 @@ class GrandPrix(Game):
         self.control = self.control or (SportingControl(self,penalties) if self.sporting else
                                         RaceControl(self.cars,self.machines,penalties=penalties and not self.classic))
         self.control.circuit = self.length
+        current = (self.rigid and self.vehicle_model == VEHICLE_MODEL and self.strategy
+                   and penalties and not legacy_blue and not legacy_weaving)
+        if review_version is None:
+            review_version = REVIEW_VERSION if current else 1
+        if type(review_version) is not int or (review_version != 1 and
+                (not current or review_version not in CONTACT_RULES)):
+            raise ValueError("unsupported defense review version")
         if self.strategy and penalties and not legacy_blue:
             from blue_flags import BlueFlags
             self.control.blue = BlueFlags()
-            if not legacy_weaving:
+            if review_version in CONTACT_RULES:
+                from defense import DefenseReview
+                self.control.weaving = DefenseReview(self.cars,review_version)
+                self.control.space = self.control.weaving.space
+                self.control.stewarding = CONTACT_RULES[review_version]
+            elif not legacy_weaving:
                 from weaving import Weaving
                 self.control.weaving = Weaving()
         key = self.track["id"]
@@ -135,7 +151,8 @@ class GrandPrix(Game):
     def header(self):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
                     **(dict(blue_review=1) if getattr(self.control,"blue",None) else {}),
-                    **(dict(weaving_review=1) if getattr(self.control,"weaving",None) else {}),
+                    **(dict(weaving_review=getattr(self.control.weaving,"version",1))
+                       if getattr(self.control,"weaving",None) else {}),
                     **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
@@ -172,6 +189,8 @@ class GrandPrix(Game):
 
     def _observe(self, i, *, include_preview):
         obs = super()._observe(i, include_preview=include_preview)
+        if getattr(self.control, "space", None):
+            obs["right_of_way"] = self.control.space.observe(self.control,i)
         c,p,t = self.cars[i],self.pits[i],self.rubber[i]
         gate = obs["nextCheckpoint"]
         if gate:

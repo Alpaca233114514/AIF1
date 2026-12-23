@@ -8,7 +8,7 @@ from pathlib import Path
 from arena import recording
 
 from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS, RIGID
-from grand_prix import GrandPrix
+from grand_prix import GrandPrix, CONTACT_RULES, CONDUCT
 from race_control import SPRINT, CONSTRUCTOR
 
 
@@ -63,6 +63,15 @@ def _verify(doc, expand):
         raise ValueError("missing starting state")
     args = len(doc["names"]), PLAY_TRACKS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
+    review = h.get("weaving_review",1)
+    if type(review) is not int or (review != 1 and review not in CONTACT_RULES):
+        raise ValueError("invalid defense review version")
+    for version, rule in CONTACT_RULES.items():
+        if (review == version) != (h.get("stewarding")==rule):
+            raise ValueError("inconsistent defense and contact review versions")
+    if "pair_review" in h and (type(h["pair_review"]) is not int or h["pair_review"] != 1
+                               or h.get("stewarding") != CONDUCT):
+        raise ValueError("invalid pair review version")
     humans = doc.get("human_seats",0)
     if type(humans)!=int or not 0<=humans<=min(2,len(doc["names"])) or (humans and physics not in SUSPENSION_VERSIONS):
         raise ValueError("invalid human seats")
@@ -110,6 +119,9 @@ def _verify(doc, expand):
             else:
                 factory = partial(variant,weather=h["surface"].get("weather"),
                                   surface_version=h["surface"].get("version"))
+        if direct and physics == RIGID:
+            # Replays recorded before pair protection retain solid lapped traffic.
+            energy["blue_collision"] = h.get("blue_collision")
         if "lap_recharge_kj" in h:
             if not direct:
                 raise ValueError("invalid lap recharge")
@@ -121,6 +133,7 @@ def _verify(doc, expand):
                       legacy_finish_review="finish_review" not in h,
                       legacy_blue="blue_review" not in h,
                       legacy_weaving="weaving_review" not in h,
+                      review_version=review,
                       legacy_limits=legacy_limits,
                       legacy_guidance=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-1",
                       legacy_pits=h.get("pit_lane",{}).get("geometry",{}).get("version")=="corridor-2",
@@ -133,6 +146,9 @@ def _verify(doc, expand):
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
     if g.multi and "pit_accounting" not in h:
         g.live_pit_penalties = False
+    if g.multi and getattr(g.control,"space",None) and "pair_review" not in h:
+        # Archived races treated every third car as a potential obstruction.
+        g.control.space.pair_aware = False
     if g.refined and g.control.duels and h.get("stewarding")=="contact-3":
         g.control.stewarding = "contact-3"
     if "telemetry" not in h and physics not in ("grip-3",*SPORTING_VERSIONS):

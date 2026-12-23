@@ -51,15 +51,20 @@ class WeavingTests(unittest.TestCase):
     def test_direct_speed_advantages(self):
         for fraction in (.005,.01,.02,.03):
             with self.subTest(fraction=fraction):
-                g = self.race(DirectRace)
-                speed = 45*(1+fraction)
-                g.cars[1]["v"] = speed
-                bots = [MirrorDriver(g.observe(i)) for i in range(2)]
-                bots[1].target = speed
-                for _ in range(80):
-                    g.step({i:inputs(g,i,b,g.observe(i)) for i,b in enumerate(bots)})
-                self.assertEqual([(p["seat"],p["reason"]) for p in g.control.penalties],[(0,"weaving")])
-                self.assertFalse(g.control.touching)
+                turns = []
+                for legacy,reason in ((True,"weaving"),(False,"second_block")):
+                    g = self.race(DirectRace,review_version=1 if legacy else None)
+                    speed = 45*(1+fraction)
+                    g.cars[1]["v"] = speed
+                    bots = [MirrorDriver(g.observe(i)) for i in range(2)]
+                    bots[1].target = speed
+                    for _ in range(80):
+                        g.step({i:inputs(g,i,b,g.observe(i)) for i,b in enumerate(bots)})
+                        self.assertFalse(g.control.touching)
+                    penalty, = g.control.penalties
+                    self.assertEqual((penalty["seat"],penalty["reason"],penalty["seconds"]),(0,reason,5))
+                    turns.append(penalty["turn"])
+                self.assertLess(turns[1],turns[0])
 
     def test_mixed_field(self):
         for case in ("legacy","mirror","return","switch","crowded","behind"):
