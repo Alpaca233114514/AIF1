@@ -71,7 +71,14 @@ try{
     for(const [key,no,artist] of community){
       await selectCar(page,key)
       assert.equal(await page.textContent('#variant'),'社区车衣 · '+artist)
-      const meta=checkModel(await download(page,'#download',no+'-'+key+'.glb'),key)
+      const data=await download(page,'#download',no+'-'+key+'.glb')
+      if(key==='yakumo'||key==='saigyouji'){
+        assert.ok(data.equals(await readFile('assets/'+no+'/s01.glb')),key)
+        assert.equal(await body.getAttribute('data-triangles'),'554927')
+        continue
+      }
+      assert.equal(await body.getAttribute('data-triangles'),'536563')
+      const meta=checkModel(data,key)
       assert.ok(meta.credits.includes(artist))
       assert.equal(meta.numbered,false)
     }

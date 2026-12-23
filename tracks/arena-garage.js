@@ -242,7 +242,14 @@ async function studioPage(){
   const bytes=Uint8Array.from(atob(template),c=>c.charCodeAt(0))
   const panels=offline?art:Object.fromEntries(Object.entries(art).map(([k,v])=>[k,new URL(v,import.meta.url).href]))
   const config='<script id="arena-panels" type="application/json">'+JSON.stringify(panels).replaceAll('<','\\u003c')+'</script>'
-  return new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config)
+  const keys=custom.filter(key=>personal[key].layout==='s01')
+  const urls=offline?null:Object.fromEntries(keys.map(key=>[key,new URL(key+'.glb',import.meta.url).href]))
+  const models=offline?keys.map(key=>{
+    const node=document.getElementById('aif1-'+key+'.glb').cloneNode(true)
+    node.id=key+'.glb'
+    return node.outerHTML
+  }).join(''):'<script id="arena-models" type="application/json">'+JSON.stringify(urls)+'</script>'
+  return new TextDecoder().decode(bytes).replace('<!-- arena-panels -->',()=>config+models)
 }
 
 export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup,saveLivery,signal}) {

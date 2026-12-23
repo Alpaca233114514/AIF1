@@ -18,7 +18,7 @@ async function localArt(key){
 
 // The studio owns the lighting. Only the car, its current UVs and its material
 // are exported. The race packer also reads the AIF1 node and its numbered flag.
-export async function createCar({glb,artwork=localArt,bakedWrap}={}){
+export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   if(!glb)glb=await (await fetch('./assets/chassis-low.glb')).arrayBuffer()
   const {scene:car}=await loader.parseAsync(glb,'')
@@ -35,6 +35,14 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
   })
   const original=panels.map(o=>o.geometry)
   const layouts=new Map()
+  const models=new Map()
+  let active=car
+  async function originalModel(key){
+    const bytes=await loadModel(key)
+    const {scene}=await loader.parseAsync(bytes,'')
+    scene.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
+    return {scene,bytes}
+  }
   let revision=0,current=null,exported,originalArt=null
 
   // Always derive a layout from the pristine coordinates. In particular,
@@ -63,6 +71,20 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
     if(key!==null&&!special&&!Object.hasOwn(teams,key)&&!Object.hasOwn(personal,key))throw Error('Unknown livery')
     const team=special?autumnTeam:teams[key]??personal[key]
     const id=++revision
+    if(team?.layout==='s01'){
+      if(!models.has(key)){
+        const task=originalModel(key)
+        models.set(key,task)
+        task.catch(()=>models.delete(key))
+      }
+      const [{scene,bytes},blob]=await Promise.all([models.get(key),artwork(key).catch(()=>null)])
+      if(id!==revision)return false
+      active=scene
+      current=key
+      originalArt=blob?{blob,credit:team.credit}:null
+      exported=bytes
+      return true
+    }
     const baked=team&&!special&&!custom?.blob&&await bakedWrap?.(key)
     let blob=null
     if(team){
@@ -114,6 +136,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
       originalArt=img&&blob?{blob,credit:artist}:null
       Object.assign(car.userData,{livery:key,numbered,credits:credits+(artist?' '+artist:'')})
       current=key
+      active=car
       exported=null
       return true
     }finally{img?.close()}
@@ -130,5 +153,5 @@ export async function createCar({glb,artwork=localArt,bakedWrap}={}){
     }
     return exported
   }
-  return {car,paint,setLivery,snapshot,get originalArt(){return originalArt}}
+  return {car,get active(){return active},paint,setLivery,snapshot,get originalArt(){return originalArt}}
 }

@@ -29,7 +29,15 @@ async function studio(){
  web.shadowMap.enabled=true;web.shadowMap.type=T.PCFSoftShadowMap;web.shadowMap.autoUpdate=false
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(22,1,.014,88)
 
- const vehicle=await createCar({glb:await unpack('model'),artwork,bakedWrap})
+ async function loadModel(key){
+   const file=key+'.glb'
+   const urls=document.getElementById('arena-models')
+   if(!urls)return unpack(file)
+   const response=await fetch(JSON.parse(urls.textContent)[key])
+   if(!response.ok)throw Error('无法加载 S01')
+   return response.arrayBuffer()
+ }
+ const vehicle=await createCar({loadModel,glb:await unpack('model'),artwork,bakedWrap})
  const {car,paint:coat}=vehicle
  car.traverse(o=>{
     if(!o.isMesh)return
@@ -60,7 +68,19 @@ async function studio(){
    source.push(o)
    if(o.material===coat)painted.push(o)
  })
- const tris=source.reduce((n,o)=>n+o.geometry.index.count/3,0)
+ let shown=car,tris=source.reduce((n,o)=>n+o.geometry.index.count/3,0)
+ function showModel(){
+   if(shown===vehicle.active)return
+   scene.remove(shown)
+   shown=vehicle.active
+   scene.add(shown)
+   tris=0
+   shown.traverse(o=>{
+     if(o.isMesh)tris+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3
+   })
+   web.shadowMap.needsUpdate=true
+   paintUI()
+ }
  let cam='hero',dark=true,spinning=false,silent=false,pending=0,timer,seq=0,frame=0
  // Portrait uses a steeper view down the length of the car.
  const portrait=matchMedia('(max-aspect-ratio: 4/5)')
@@ -118,7 +138,7 @@ async function studio(){
      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
    }else camera.updateProjectionMatrix()
    floor.visible=camera.position.y>0
-   reflections.draw(W,H,final)
+   if(shown===car)reflections.draw(W,H,final)
    web.render(scene,camera)
    doc.dataset.frame=String(++seq)
  }
@@ -183,6 +203,7 @@ async function studio(){
  $('#reset').onclick=resetView
  $('#lamp').onclick=()=>{dark=!dark;lighting();paintUI();render()}
  const collection=await connectCollection({vehicle,redraw(){
+   showModel()
    if(!doc.dataset.ready)return
    layout()
    render()

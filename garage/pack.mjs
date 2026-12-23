@@ -39,7 +39,7 @@ async function boot(){
   }
 }
 
-// 仅提取作者的车漆图，不替换 LC26 底盘。 Extract the paint texture without loading the S01 mesh.
+// 仅供缩略图和原画查看。 Preview only, never applied to the LC26 mesh.
 export async function s01Panels(){
   const panels={}
   for(const [key,t] of Object.entries(personal)){
@@ -124,6 +124,9 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
     if(baked&&art.length)art.push(...await bake(keys,pictures))
   }
   if(!arena&&!autumn){
+    for(const [key,t] of Object.entries(personal)){
+      if(t.layout==='s01')art.push(block(key+'.glb',await readFile('assets/'+t.no+'/s01.glb')))
+    }
     for(const [file,data] of Object.entries(await communityPanels()))art.push(block('art-'+file.split('.')[0],Buffer.from(data,'base64')))
   }
   if(art.length||arena){
