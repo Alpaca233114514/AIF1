@@ -213,7 +213,7 @@ python -X utf8 tracks/arena_local.py --review --open
 
 71 我心里危险的东西（`bokuyaba.webp`）、72 终将成为你（`bloom-into-you.webp`）、73 上伊那牡丹（`botan.webp`）、74 绫濑沙季（`saki.webp`）在名称下署名 Alpaca233114514。社区车衣不参与车队默认分配。四款均参照用户提供的图片重绘，成品侧箱贴图位于 `assets/community/`，站点、单文件预览和独立车库默认包含这四款。原图保留在本机。
 
-00 安达与岛村（`adachi.webp`）署名 soyo174。用 [adachi 秋日车库](garage.md#adachi-00-秋日车库) 导出侧箱图，加入 `--livery-art` 指定的目录。仅此车衣使用单独的车身贴图布局，其他赛车仍共享原有布局。
+00 安达与岛村（`adachi.webp`）署名 soyo174，插画 ©Moke Yuzuhara/Hitoma Iruma 2020。站点、单文件预览和[秋日车库](garage.md#adachi-00-秋日车库)默认使用仓库内的双人版。可用 `--livery-art` 指定目录中的同名 WebP 覆盖。00 号使用独立的车身贴图布局，其他车衣沿用各自的布局。
 
 Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立九站 FUHD 观赛器中显示。
 

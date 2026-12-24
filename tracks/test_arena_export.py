@@ -8,7 +8,7 @@ from pathlib import Path
 from arena_export import export, preview, project, website, race_records
 
 
-COMMUNITY = {"bokuyaba.webp", "bloom-into-you.webp", "botan.webp", "saki.webp"}
+COMMUNITY = {"adachi.webp", "bokuyaba.webp", "bloom-into-you.webp", "botan.webp", "saki.webp"}
 
 
 class ArenaExportTests(unittest.TestCase):

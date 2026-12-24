@@ -45,7 +45,7 @@ try{
   // Exercise the public car API with and without an image, independently of
   // local artwork. Keep the test harness out of the distributed studio.
   await page.goto('about:blank')
-  const api=await build({stdin:{contents:'export * from "./car.js";export {Box3,Vector3} from "three"',resolveDir:process.cwd()},
+  const api=await build({stdin:{contents:'export * from "./car.js";export {drawWrap,panelRect} from "./itasha/autumn.js";export {Box3,Vector3} from "three"',resolveDir:process.cwd()},
     platform:'browser',target:'es2022',bundle:true,write:false,format:'iife',globalName:'garage'})
   await page.addScriptTag({content:api.outputFiles[0].text})
   const check=await page.evaluate(async encoded=>{
@@ -69,6 +69,72 @@ try{
     if(art===numbers||car.userData.numbered)throw Error('Missing artwork layout')
     await setLivery('adachi-autumn')
     if(shell.geometry===art||paint.vertexColors)throw Error('Missing autumn layout')
+    // Compare the actual reading direction on the car, including the small
+    // title under the number. The UV regression checks which half each side uses.
+    const {drawWrap,panelRect}=window.garage
+    // The top hatch and the two side walls meet on a zigzag of duplicated
+    // vertices. Compare the actual paint at both UVs of every shared point.
+    const {position:p,uv}=shell.geometry.attributes,seam=new Map()
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+      if(z<.62||y<.247||Math.abs(x)>.245)continue
+      const u=uv.getX(i)*4096,v=uv.getY(i)*3072
+      const part=u<1890&&v>1240&&v<2070?'hatch':u>3088&&v<499?'wall':null
+      if(!part)continue
+      const key=[x,y,z].join('/')
+      if(!seam.has(key))seam.set(key,{})
+      seam.get(key)[part]=[u,v]
+    }
+    const pairs=[...seam.values()].filter(p=>p.hatch&&p.wall)
+    if(pairs.length<400)throw Error('Missing nose seam samples')
+    function checkAutumnPrint(canvas,scale){
+      const g=canvas.getContext('2d'),center=(panelRect[0]+630)*scale
+      const sample=([u,v])=>g.getImageData(u*scale,v*scale,1,1).data.join(',')
+      for(const {hatch,wall} of pairs){
+        if(sample(hatch)!==sample(wall))throw Error('Autumn nose seam at '+hatch+' / '+wall)
+      }
+      const w=500*scale
+      for(const [offset,height] of [[168,300],[490,76]]){
+        const h=height*scale,top=(panelRect[1]+offset)*scale
+        const side=x=>g.getImageData(x+center-w/2,top,w,h).data
+        const a=side(0),b=side(canvas.width/2)
+        let lit=0,error=0
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const l=a[4*(y*w+x)],r=b[4*(y*w+w-1-x)]
+          if(l>180)lit++
+          error+=Math.abs(l-r)
+        }
+        if(lit<w*h*.06||error>w*h*10)throw Error('Missing or reversed autumn print at '+offset)
+      }
+    }
+    const stock=paint.map.image
+    checkAutumnPrint(stock,1)
+    // An asymmetric portrait catches a horizontal reflection even without
+    // the private cover. Verify the two colour fields at both resolutions.
+    const portrait=document.createElement('canvas')
+    portrait.width=750;portrait.height=1334
+    const brush=portrait.getContext('2d')
+    brush.fillStyle='#f32';brush.fillRect(0,0,375,1334)
+    brush.fillStyle='#16c';brush.fillRect(375,0,375,1334)
+    for(const scale of [1,.5]){
+      const canvas=drawWrap(portrait,{scale})
+      const g=canvas.getContext('2d')
+      for(const s of [1,-1]){
+        const center=(panelRect[0]+630)*scale+(s<0?canvas.width/2:0)
+        const pixel=x=>g.getImageData(center+x*s*scale,(panelRect[1]+319)*scale,1,1).data
+        if(pixel(-132)[0]<240||pixel(132)[2]<190)throw Error('Reflected or covered autumn portrait')
+      }
+      canvas.width=0
+    }
+    const panel=document.createElement('canvas')
+    panel.width=panelRect[2];panel.height=panelRect[3]
+    panel.getContext('2d').drawImage(stock,...panelRect,0,0,panel.width,panel.height)
+    const blob=await new Promise(resolve=>panel.toBlob(resolve,'image/webp',.97))
+    await setLivery('adachi-autumn',{blob})
+    checkAutumnPrint(paint.map.image,1)
+    const image=await createImageBitmap(blob)
+    checkAutumnPrint(drawWrap(image,{panel:true,scale:.5}),.5)
+    image.close()
     await setLivery('sol')
     if(shell.geometry!==art)throw Error('Artwork layout drift')
     car.position.set(1,2,3)
