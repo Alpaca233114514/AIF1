@@ -320,7 +320,7 @@ class PhysicsEngine:
             target = cmd.get("v",0.)
             if getattr(g,"direct",False):
                 target = 96. if cmd.get("pedal",0.)>0 else 0.
-            draft,boost,relief = control(g,i,previous,active,target,cmd.get("boost"),False,c)
+            draft,boost,relief = control(g,i,previous,active,target,cmd.get("ers",cmd.get("boost")),False,c)
             if self.grid:
                 self.grid.prepare(g,i,c,cmd,draft,boost,relief)
                 continue

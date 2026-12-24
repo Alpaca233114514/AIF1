@@ -92,6 +92,11 @@ class Grid:
         a.pedal, a.request = cmd.get("pedal",0.), cmd.get("steer",0.)
         a.draft, a.relief, a.damage = draft, relief, c["aero_damage"]
         a.straight, a.attack, a.boost = c["straight"], c["attack_ticks"], boost
+        if getattr(g,"ers",None):
+            mode = g.ers.mode(g,i,cmd) if boost else 0
+            # 1 留给历史物理。 Values 2–4 select ERS without changing the native layout.
+            a.boost = mode+1 if mode else 0
+            a.attack = mode == 3
         a.vsc = g.control.vsc
         a.derate = clamp((c.get("temperature",80.)-108.)*.018, 0., .45)
         a.energy = c["energy_kj"]

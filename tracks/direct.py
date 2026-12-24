@@ -3,6 +3,8 @@ from grand_prix import GrandPrix, REVIEW_VERSION
 from game import Game, DIRECT_VERSIONS, PHYSICS, PREVIOUS_VEHICLE, VEHICLE_MODEL
 from qualifying import Qualifying
 from blue_pairs import BluePairs
+from ers import RaceERS
+from dynamics import CAPACITY
 
 VERSION = "direct-1"
 ENERGY = "weekend-energy-1"
@@ -64,13 +66,16 @@ class Direct:
         parts = line.split()
         count = 6 if hasattr(self,"stage") else 5
         reverse = len(parts)==count and parts[0]=="R" and self.rigid and self.vehicle_model==VEHICLE_MODEL
-        if len(parts)!=count or (parts[0]!="D" and not reverse):
-            raise ValueError("expected D pedal steer boost pit [intent]")
+        explicit = len(parts)==count and parts[0]=="E" and getattr(self,"ers",None) is not None
+        if len(parts)!=count or (parts[0]!="D" and not reverse and not explicit):
+            raise ValueError("expected D pedal steer boost pit [intent] or E pedal steer ers pit in ERS races")
         pedal,steer = map(float,parts[1:3])
-        if not (-1<=pedal<=1 and -.55<=steer<=.55 and parts[3] in ("0","1")
+        if not (-1<=pedal<=1 and -.55<=steer<=.55 and parts[3] in (("0","1","2","3") if explicit else ("0","1"))
                 and parts[4] in self.pit_codes):
             raise ValueError("invalid pedal, front wheel angle, boost or tyre code")
         action = dict(pedal=pedal,steer=steer,boost=int(parts[3]),pit=int(parts[4]))
+        if explicit:
+            action["ers"] = action.pop("boost")
         if reverse:
             if action["boost"] or action["pit"]:
                 raise ValueError("reverse requires boost and pit off")
@@ -83,6 +88,9 @@ class Direct:
 
     def step(self,orders):
         for cmd in orders.values():
+            if cmd and "ers" in cmd and (not getattr(self,"ers",None) or "boost" in cmd
+                    or cmd.get("reverse") or type(cmd["ers"]) is not int or not 0 <= cmd["ers"] <= 3):
+                raise ValueError("invalid ERS action")
             if cmd and cmd.get("reverse") and (not self.rigid or self.vehicle_model!=VEHICLE_MODEL
                                               or cmd.get("boost") or cmd.get("pit")):
                 raise ValueError("invalid reverse command")
@@ -96,8 +104,9 @@ class DirectSprint(Direct,Game):
 
 
 class DirectRace(Direct,GrandPrix):
-    def __init__(self,*args,recharge=False,blue_collision=_DEFAULT_BLUE,**kwargs):
+    def __init__(self,*args,recharge=False,legacy_ers=False,blue_collision=_DEFAULT_BLUE,**kwargs):
         super().__init__(*args,**kwargs)
+        self.ers = RaceERS(self) if self.rigid and self.vehicle_model == VEHICLE_MODEL and not legacy_ers else None
         eligible = self.rigid and self.vehicle_model == VEHICLE_MODEL and self.control.blue is not None
         combined = eligible and getattr(self.control.weaving,"version",1) == REVIEW_VERSION
         if blue_collision is _DEFAULT_BLUE:
@@ -112,6 +121,12 @@ class DirectRace(Direct,GrandPrix):
             for c in self.cars:
                 c["recharge_left_kj"] = RECHARGE
 
+    def complete_tick(self,previous,yellow,traces=None):
+        result = super().complete_tick(previous,yellow,traces)
+        if self.ers:
+            self.ers.update(self,previous)
+        return result
+
     def step(self,orders):
         if self.turn == 0 and self.blue_pairs:
             self.blue_pairs.update(self.control)
@@ -119,6 +134,12 @@ class DirectRace(Direct,GrandPrix):
 
     def _observe(self,i,*,include_preview):
         obs = super()._observe(i,include_preview=include_preview)
+        if self.ers:
+            obs["ers"] = self.ers.header()
+            c = obs["car"]
+            c.update(energy_capacity_kj=CAPACITY, overtake_available=self.ers.available(self,i),
+                     overtake_active=c["overtake"],
+                     detection_distance=(self.ers.line-c["s"])%self.length)
         if self.blue_pairs:
             # Neither the shared public frame nor other drivers' state is modified.
             obs["non_contact_mask"] = self.blue_pairs.mask[i]
@@ -134,6 +155,8 @@ class DirectRace(Direct,GrandPrix):
 
     def header(self):
         h = super().header()
+        if self.ers:
+            h["ers"] = self.ers.header()
         if self.blue_pairs:
             h["blue_collision"] = self.blue_pairs.version
             if self.control.space and self.control.space.pair_aware:

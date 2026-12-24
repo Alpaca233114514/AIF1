@@ -1,0 +1,133 @@
+import json
+import unittest
+
+from arena.recording import Recorder
+from direct import DirectQ, DirectRace, DirectSprint
+from drivers.ers_passer import ERSPasser
+from game import PLAY_TRACKS
+from grip20.weather import WeatherRace
+from verify import verify
+from workshop import PRESETS
+
+
+def race(n=2, **kw):
+    return DirectRace(n,0,[PRESETS[0]]*n,track="monza",mode="short",**kw)
+
+
+def cross(g, turn, crossings):
+    g.turn = turn
+    previous = [c.copy() for c in g.cars]
+    for i,line,fraction in crossings:
+        previous[i]["s"] = line-5*fraction
+        g.cars[i]["s"] = line+5*(1-fraction)
+        if line % g.length == 0:
+            g.cars[i]["completed"] += 1
+    g.ers.update(g,previous)
+
+
+class ERSTests(unittest.TestCase):
+    def test_protocol(self):
+        g = race()
+        self.assertEqual(g.decode(0,"D 1 0 1 2"),dict(pedal=1.,steer=0.,boost=1,pit=2))
+        for mode in range(4):
+            self.assertEqual(g.decode(0,f"E 1 0 {mode} 2")["ers"],mode)
+        for bad in ("E 1 0 4 2","E 1 0 -1 2","E 1 0 1.0 2","R 1 0 2 0","D 1 0 2 2"):
+            with self.assertRaises(ValueError):
+                g.decode(0,bad)
+        for old in (race(legacy_ers=True),race(physics="grip-19"),DirectSprint(2,0),DirectQ(2,0,stage="Q",track="monza")):
+            self.assertNotIn("ers",old.header())
+            with self.assertRaises(ValueError):
+                old.decode(0,"E 1 0 3 2"+(" 1" if hasattr(old,"stage") else ""))
+
+    def test_lines_and_observation(self):
+        for track in PLAY_TRACKS:
+            g = DirectRace(2,0,track=track,mode="gp")
+            self.assertTrue(0 < g.ers.line < g.length)
+            obs = json.loads(g.encode(0))
+            self.assertEqual(obs["ers"],g.header()["ers"])
+            self.assertEqual(obs["car"]["energy_capacity_kj"],800)
+            self.assertFalse(obs["car"]["overtake_available"])
+            self.assertEqual(obs["car"]["detection_distance"],(g.ers.line-g.cars[0]["s"])%g.length)
+            g.decode(0, ERSPasser(obs).command(obs))
+
+    def test_detection_and_expiry(self):
+        for dt,expected in ((9,True),(10,False),(11,False)):
+            g = race()
+            cross(g,100,[(0,g.ers.line,.5)])
+            cross(g,100+dt,[(1,g.ers.line,.5)])
+            self.assertFalse(g.ers.available(g,1))
+            cross(g,200,[(1,g.length,.5)])
+            self.assertEqual(g.ers.available(g,1),expected)
+            cross(g,1000,[(1,g.length+g.ers.line,.5)])
+            cross(g,1100,[(1,2*g.length,.5)])
+            self.assertFalse(g.ers.available(g,1))
+
+    def test_timing_order_and_interpolation(self):
+        g = race(3)
+        line = g.ers.line
+        cross(g,100,[(0,line,.9),(1,line,.2)])
+        cross(g,110,[(2,line,.8)])
+        self.assertEqual(g.ers.pending,[True,False,True])
+        cross(g,111,[(1,line,.9)])
+        self.assertFalse(g.ers.pending[1])
+
+    def test_disable_and_rearm(self):
+        g = WeatherRace(2,0,track="monza",mode="short",weather="dry",weather_seed=0)
+        g.ers.eligible[0] = True
+        g.control.vsc = 5
+        self.assertFalse(g.ers.available(g,0))
+        cross(g,100,[(0,g.ers.line,.1),(1,g.ers.line,.2)])
+        g.control.vsc = 0
+        self.assertFalse(any(g.ers.eligible+g.ers.pending))
+        g.ers.eligible[0] = True
+        for key,value in (("lane","OUT"),("gear",-1),("race_flag","YELLOW"),("ghost",True)):
+            c = g.cars[0]
+            old = c.get(key)
+            c[key] = value
+            self.assertFalse(g.ers.available(g,0))
+            c[key] = old
+        self.assertTrue(g.ers.available(g,0))
+        g.film.average = .1
+        self.assertFalse(g.ers.available(g,0))
+        g.film.average = 0
+        g.film.rain = [1.]
+        self.assertFalse(g.ers.available(g,0))
+
+    def test_motor_and_single_budget(self):
+        def run(mode, eligible=True, speed=88., allowance=800., energy=800.):
+            g = race(1,allowance=[allowance])
+            c = g.cars[0]
+            c.update(v=speed,energy_kj=energy)
+            g.ers.eligible[0] = eligible
+            g.step({0:g.decode(0,f"{mode} 2")})
+            self.assertAlmostEqual(c["deployment_kw"]*.1,energy-c["energy_kj"])
+            self.assertAlmostEqual(c["deployment_kw"]*.1,allowance-c["allowance_kj"])
+            return c["deployment_kw"],c["overtake"]
+        off,normal,boost,attack = [run(f"E 1 0 {k}") for k in range(4)]
+        self.assertTrue(off[0] == 0 < normal[0] < boost[0] < attack[0])
+        self.assertTrue(attack[1])
+        self.assertFalse(boost[1])
+        self.assertEqual(run("E 1 0 3",False),boost)
+        self.assertEqual(run("D 1 0 1"),attack)
+        self.assertEqual(run("D 1 0 1",False),boost)
+        self.assertEqual(run("E 1 0 3",allowance=0),off)
+        self.assertEqual(run("E 1 0 3",energy=0),off)
+        self.assertEqual(run("E 1 0 3",speed=99),off)
+        self.assertEqual(run("E 1 0 2",speed=96),off)
+        self.assertAlmostEqual(run("E 1 0 2",speed=50)[0],run("E 1 0 3",speed=50)[0])
+
+    def test_replay(self):
+        for old in (True,False):
+            g = race(legacy_ers=old)
+            g.sample_stride = 0
+            rec = Recorder(g,["A","B"],actions_only=True)
+            while not g.done:
+                moves = {i:g.decode(i,"D -1 0 0 2" if old or i else "E -1 0 3 2")
+                         for i in range(2) if g.driver_active(i)}
+                rec.append(g.step(moves),g.turn,g.done)
+            rec.doc["result"] = g.result()
+            self.assertEqual(verify(rec.doc),g.turn)
+            if not old:
+                rec.doc["header"]["ers"]["gap_ms"] = 1234
+                with self.assertRaises(ValueError):
+                    verify(rec.doc)
