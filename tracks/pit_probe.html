@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>FM · 进出站轨迹复盘</title>
+<style>
+body{margin:6vw auto;width:min(92%,1140px);background:#101720;color:#e3ecf6;font:16px system-ui}
+h1{font-weight:650;font-size:clamp(24px,4vw,44px);letter-spacing:-.04em;margin:10px 0 24px}
+button,select{color:inherit;background:#253447;border:none;border-radius:8px;padding:10px 16px;font:inherit}
+button{background:#71e8cb;color:#10212c;cursor:pointer}
+p,small{color:#95a9bf}b{color:#71e8cb}i{color:#ffbe75;font-style:normal}
+canvas{display:block;width:100%;margin:24px 0;background:#162330;border-radius:12px}
+input{flex:1;accent-color:#71e8cb}section{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+output{font:16px monospace}small{letter-spacing:.12em}
+</style>
+<small>FORMULA MEOW　 /　 GRIP 14</small><h1>维修区轨迹复盘</h1>
+<section><select id="circuit" aria-label="赛道"></select><select id="scenario" aria-label="场景">
+<option value="normal">正常换胎</option><option value="dt">通过维修区 DT</option><option value="sg">停车 10 秒 SG</option>
+<option value="pair">双车出站</option><option value="fast">高速来车</option><option value="wrong">错侧拒绝</option></select>
+<b>━ 当前车</b><i>┄ 旧版换胎</i><span>● 其他车</span></section>
+<canvas width="1440" height="480"></canvas>
+<section><button id="play">播放</button><input type="range" min="0" value="0" id="seek" aria-label="回放位置"><output></output></section>
+<p>横轴为距计时线的展开里程，纵轴为相对赛道中心的左偏。两轴均以米计，横向已放大。虚线固定为 grip-13 普通换胎对照。</p>
+<script>
+const data=/*TRIALS*/,ctx=document.querySelector('canvas').getContext('2d')
+for(const k of Object.keys(data))circuit.add(new Option(k,k))
+circuit.value='shanghai'
+let timer
+function render(){
+ const r=data[circuit.value],[rows,others]=r[scenario.value],at=+seek.value
+ const [s,l,v,,,p]=rows[at],min=r.normal[0][0][0],max=r.normal[0].at(-1)[0]
+ const x=u=>85+1300*(u-min)/(max-min),y=u=>220-u*13
+ ctx.clearRect(0,0,1440,480);ctx.font='19px monospace';ctx.fillStyle='#a2b9cc'
+ for(let i=-15;i<=15;i+=5){
+   ctx.fillText(i,22,y(i)+6);ctx.fillStyle=i?'#293948':'#476075';ctx.fillRect(80,y(i),1310,2);ctx.fillStyle='#a2b9cc'
+ }
+ for(let i=Math.ceil(min/100)*100;i<=max;i+=100)ctx.fillText(i,x(i)-14,460)
+ function path(a,color,dash){
+   ctx.lineWidth=4;ctx.strokeStyle=color;ctx.setLineDash(dash);ctx.beginPath()
+   for(const [u,w] of a)ctx.lineTo(x(u),y(w))
+   ctx.stroke()
+ }
+ function dot(u,w,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x(u),y(w),10,0,Math.PI*2);ctx.fill()}
+ path(rows,'#71e8cb',[]);path(r.old[0],'#ffbe75',[8,9]);dot(s,l,'#71e8cb')
+ const other=others.find(o=>o[0]===at)
+ if(other)dot(other[1],other[2],'white')
+ document.querySelector('output').textContent=(at/10).toFixed(1)+' s　'+Math.round(v*3.6)+' km/h　'+p
+}
+function stop(){clearInterval(timer);timer=null;play.textContent='播放'}
+function load(){stop();seek.max=data[circuit.value][scenario.value][0].length-1;seek.value=0;render()}
+play.onclick=()=>{
+ if(timer)return stop()
+ if(seek.value===seek.max)seek.value=0
+ play.textContent='暂停'
+ timer=setInterval(()=>{seek.stepUp();render();if(seek.value===seek.max)stop()},50)
+}
+seek.oninput=render;circuit.onchange=scenario.onchange=load;load()
+</script></html>

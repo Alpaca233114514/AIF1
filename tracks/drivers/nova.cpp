@@ -208,7 +208,7 @@ struct Driver {
     int gi = 0;
     double gf = 0, brakeGrip = 1, corner[2] = {1, 1}, down = .0036, tyreDrive = 1, damage = 0;
     double finish = 0, entry = 0, pitSpeed = 0, entrySide = 0;
-    bool boxing = false;
+    bool boxing = false, corridor = false;
     void observeGrip(Json o, Json c, double v) {
         brakeGrip =
             multi ? o["brake"].num() / min(46., 20. + .0045 * v * v) : pow(1 - c["wear"].num(), 2);
@@ -259,7 +259,7 @@ struct Driver {
         if (boxing && z.s < entry) {
             double rem = entry - z.s;
             target = min(target, sqrt(pitSpeed * pitSpeed + 20 * brakeGrip * max(0., rem - 14.)));
-            if (rem < 110) line = entrySide * 2.7;
+            if (rem < 110 && !corridor) line = entrySide * 2.7;
         }
         double room = min(track[i].edge, track[ix(z.s + d + 1)].edge) - .18;
         return {clamp(target, 0., 96.), clamp(line, -room, room)};
@@ -439,8 +439,9 @@ struct Driver {
         finish = length * laps;
         int pit = multi ? tyres(o, c) : 0;
         auto lane = c["pit"];
-        boxing = multi && o["turn"].num() > 0 && (pit || lane["requested"].num()) &&
-                 c["lap"].num() < laps && lane["entry_distance"].num() > 0;
+        corridor = lane["target_left"].num()!=0;
+        boxing = multi && o["turn"].num() > 0 && (pit || lane["requested"].num() || lane["mandatory"].num()) &&
+                 (c["lap"].num() < laps || lane["mandatory"].num()) && lane["entry_distance"].num() > 0;
         entry = s + lane["entry_distance"].num();
         entrySide = o["pit_side"].num(-1);
         pitSpeed = lane["speed_limit"].num() - .32;
@@ -559,6 +560,17 @@ struct Driver {
         if (braking) a.x = emergency;
         if (boxing && entry - s < 150)
             a.v = min(a.v, sqrt(pitSpeed * pitSpeed + 20 * brakeGrip * max(0., entry - s - 14.)));
+        if (multi && lane["target_left"].num()!=0) {
+            double mix = lane["merge"].num(-1);
+            if (mix >= 0) {
+                if (lane["blocked"].num()) mix = 0;
+                a.x = (1-mix)*lane["target_left"].num()+mix*a.x;
+            } else if (boxing && entry-s<300) {
+                double u = clamp((120-entry+s)/105.,0.,1.);
+                if (!lane["blocked"].num()) a.x += (lane["target_left"].num()-a.x)*u*u*u*(10-15*u+6*u*u);
+                a.v = min(a.v,sqrt(pow(pitSpeed-.3,2)+20*brakeGrip*max(0.,entry-s-14.)));
+            }
+        }
         a.v = clamp(a.v, 0., 96.);
         double reserve = clamp((v - 48.) * 9., 0., 300.);
         if (chase) reserve *= .6;

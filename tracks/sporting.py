@@ -47,6 +47,8 @@ class SportingControl(RaceControl):
         if self.penalties is None:
             return
         seconds=10 if reason in ("rear_end","yellow_pass","vsc_pass") else 5
+        if getattr(self.game,"stewards",None):
+            return self.game.stewards.issue(i,reason,seconds)
         c.update(strikes=c["strikes"]+1,reason=reason,penalty_s=c["penalty_s"]+seconds)
         self.penalties.append(dict(turn=self.turn,seat=i,reason=reason,seconds=seconds))
 
@@ -83,6 +85,8 @@ class SportingControl(RaceControl):
                         last=self.last_rear_end.get((i,j))
                         suspected=last is not None and self.turn-last<=300 and self.accelerating[i]>=3
                         self.last_rear_end[i,j]=self.turn
+                    if suspected and getattr(self.game,"stewards",None):
+                        self.game.stewards.event(i,"SHADOW_REPEAT",other=j,candidate="DRIVE_THROUGH")
                     self.record(i,s,reason,"penalty" if fault and self.penalties is not None else "racing_incident",
                                 other=j,intent="suspected" if suspected else "unproven",
                                 speed_delta=round(self.previous[i]["v"]-self.previous[j]["v"],2))
@@ -180,15 +184,20 @@ class SportingControl(RaceControl):
                             if (min(i,j),max(i,j)) in self.touching}
         for (i,j),ticks in self.squeeze_ticks.items():
             if ticks==10:
+                if getattr(self.game,"stewards",None) and "track_limits" in traces[j]["reasons"]:
+                    self.game.stewards.event(i,"SHADOW_SQUEEZE",other=j,candidate="DRIVE_THROUGH")
                 self.warn(i,self.game.cars[i],"squeeze")
         g=self.game
         for i in self.active:
             c,old=g.cars[i],self.previous[i]
             if c.get("lane","TRACK")!="TRACK":
+                if getattr(g,"stewards",None):
+                    g.stewards.pass_zone(i,None,[])
                 self.delta.pop(i,None)
                 self.yellow_entries.pop(i,None)
                 continue
             z=self.zone(old["s"])
+            passed = []
             if z or self.vsc:
                 for j in self.active:
                     other=g.cars[j]
@@ -196,7 +205,18 @@ class SportingControl(RaceControl):
                             other.get("lane","TRACK")!="TRACK" or not running(other)):
                         continue
                     if 0<self.gap(self.previous[j],old)<13 and self.gap(other,c)<=0:
-                        self.warn(i,c,"vsc_pass" if self.vsc else "yellow_pass")
+                        if getattr(g,"stewards",None):
+                            passed.append(j)
+                        else:
+                            self.warn(i,c,"vsc_pass" if self.vsc else "yellow_pass")
+            if getattr(g,"stewards",None):
+                zone = "VSC" if self.vsc else z["seat"] if z else None
+                g.stewards.pass_zone(i,zone,passed)
+                g.stewards.shadow(i,traces)
+                if not running(c) or (z and not self.zone(c["s"]) and not self.vsc):
+                    g.stewards.pass_zone(i,None,[])
+                if z and z["double"] and old["v"]>40 and abs(self.gap(c,g.cars[z["seat"]]))<7:
+                    g.stewards.event(i,"SHADOW_DOUBLE_YELLOW",candidate="DRIVE_THROUGH")
             if z and z["seat"]!=i:
                 start,slow=self.yellow_entries.setdefault(i,(old["v"],old["v"]))
                 self.yellow_entries[i]=(start,min(slow,c["v"]))
@@ -209,10 +229,17 @@ class SportingControl(RaceControl):
             if "track_limits" in traces[i]["reasons"]:
                 if i not in self.off_track:
                     self.off_track.add(i)
-                    if "contact" not in traces[i]["reasons"]:
+                    if "contact" not in traces[i]["reasons"] and not (getattr(g,"stewards",None) and any(
+                            seat==i for seat,_ in g.stewards.incidents)):
                         c["limits_count"]+=1
                         if c["limits_count"]==3:
                             c.update(flag="BLACK_WHITE",reason="track_limits")
+                        elif getattr(g,"experimental_limits",False) and c["limits_count"]>=5:
+                            count = c["limits_count"]
+                            if count>=8:
+                                c.update(flag="BLACK",reason="track_limits",finish=None,classified=False)
+                            else:
+                                g.stewards.issue(i,"track_limits",{5:10,6:"DRIVE_THROUGH",7:"STOP_AND_GO"}[count])
                         elif c["limits_count"]>3:
                             self.warn(i,c,"track_limits")
             else:

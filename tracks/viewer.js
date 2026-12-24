@@ -276,7 +276,7 @@ async function choose(id,custom){
         for(const mesh of wheel?.children||[])if(mesh.isMesh&&!mesh.material.name)mesh.material=car.stripes
       }
     }
-    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
+    rig(car,['grip-5','grip-6','grip-7','grip-8','grip-9','grip-10','grip-11','grip-12','grip-13','grip-14'].includes(replay.header.physics)?replay.header.designs?.[i]:null)
     vehicles.push(car)
     const dot=mapDot(carColors[i])
     dots.push(dot)
@@ -381,7 +381,7 @@ function showStrategy(c,focus,turn){
     return el
   }))
   const state=pitStatus(c)||(c.pit.request?'预约 '+['','软胎','中性胎','硬胎'][c.pit.request]:'赛道上')
-  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state)+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
+  $('#pitinfo').textContent='PIT '+c.stops+'　'+(c.finish?'已冲线':['BLACK','RETIRED'].includes(c.flag)?'已退赛':state)+(['APPROACH','CLEARED','COMMITTED'].includes(c.pit.phase)?' · '+Math.round(replay.header.pit_lane.limit*3.6)+' km/h':'')+'\n上圈 '+(c.last_lap?.toFixed(3)??'—')+'　最佳 '+(c.best_lap?.toFixed(3)??'—')
 }
 function flags(idx,focus){
   const {cars,control}=replay.frames[idx],prior=replay.frames[Math.max(0,idx-20)]
@@ -426,7 +426,8 @@ function render(take){
   const {idx,a,b,seconds,fraction}=frameAt(replay,now)
   const focus=take?.seat??$('#driver').selectedIndex
   showGuide(circuit,pose,replays[track.id].guide,!take&&!document.body.classList.contains('clean')&&following(mode) &&
-    guideButton.getAttribute('aria-pressed')==='true' && (!a[focus].lane||a[focus].lane==='TRACK'))
+    guideButton.getAttribute('aria-pressed')==='true' && (a[focus].pit?.phase||!a[focus].lane||a[focus].lane==='TRACK'),
+    replay.header.pit_lane,a[focus].pit?.phase)
   flags(idx,focus)
   const checkpoints=replay.header.checkpoints
   const atEnd=live?finished:idx===replay.frames.length-1
