@@ -1,5 +1,4 @@
-// node itasha/test.mjs [private-cover.png]
-import {existsSync} from 'node:fs'
+// node itasha/test.mjs [private-cover.png|private-cover.jpg]
 import {chromium} from 'playwright-core'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -7,9 +6,9 @@ import {mkdir,mkdtemp,readFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 import {packCars} from '../tracks/pack-cars.mjs'
 import {carIndex,defaultDriver} from '../tracks/motion.js'
+import {credit} from './autumn.js'
 
 const cover=process.argv[2]
-const mascot=!cover&&existsSync('assets/quartermaster-race.png')
 await mkdir('tmp/check',{recursive:true})
 const folder=await mkdtemp('tmp/check/autumn-')
 const show=folder+'/show.html'
@@ -24,19 +23,21 @@ try{
   await page.waitForSelector('body[data-ready][data-cam=hero][data-team=adachi-autumn]',{state:'attached',timeout:60000})
   assert.equal(await page.getAttribute('#race','href'),'./adachi-race.html?driver=adachi&view=orbit&angle=side')
   assert.equal(await page.locator('h1').innerText(),'安達としまむら')
-  assert.equal(await page.locator('#thumb').isVisible(),Boolean(cover||mascot))
-  if(mascot)assert.match(await page.textContent('#portrait small'),/军需官/)
-  if(cover||mascot){
-    await page.click('#art')
-    await page.waitForSelector('dialog[open]')
-    await page.keyboard.press('Escape')
-  }else{
-    // No copyrighted art is needed to exercise the local image import.
-    await page.screenshot({path:folder+'/fallback.jpg',quality:96})
-    const bytes=await page.locator('#stage').screenshot()
-    await page.setInputFiles('#local',{name:'fixture.png',mimeType:'image/png',buffer:bytes})
-    await page.waitForSelector('#thumb:visible')
-  }
+  const source=await readFile(cover||'assets/community/adachi.webp')
+  const original=await page.locator('#thumb').evaluate(async el=>{
+    await el.decode()
+    const blob=await (await fetch(el.src)).blob()
+    return [blob.type,blob.size,el.naturalWidth,el.naturalHeight]
+  })
+  const mime=cover?(source[0]===0xff?'image/jpeg':'image/png'):'image/webp'
+  assert.deepEqual(original.slice(0,2),[mime,source.length])
+  if(!cover)assert.deepEqual(original.slice(2),[1420,710])
+  const byline=await page.textContent('#portrait small')
+  assert.ok(byline.includes(credit))
+  if(!cover)assert.ok(byline.includes('soyo174'))
+  await page.click('#art')
+  await page.waitForSelector('dialog[open]')
+  await page.keyboard.press('Escape')
   assert.ok(await page.isVisible('#change'))
   await page.click('#bare')
   await page.waitForSelector('body[data-team=bare]',{state:'attached'})
@@ -81,6 +82,7 @@ try{
     return path
   }
   const webp=await readFile(await download('#panel','adachi.webp'))
+  if(!cover)assert.ok(webp.equals(source))
   assert.equal(webp.toString('ascii',8,12),'WEBP')
   assert.deepEqual(await page.evaluate(async data=>{
     const image=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]))
@@ -97,7 +99,7 @@ try{
   assert.equal(json.materials[mesh('BODY_1').material].name,'AIF1_Wrap')
   assert.ok(json.accessors[mesh('BODY_1').attributes.TEXCOORD_0].count>100000)
   assert.equal(mesh('BODY_1').material,mesh('WING_REAR_2').material)
-  if(mascot)assert.match(json.nodes.find(n=>n.name==='AIF1').extras.credits,/军需官/)
+  assert.ok(json.nodes.find(n=>n.name==='AIF1').extras.credits.includes(byline))
   const cars=new Map()
   const {liveryDriver:driver}=await packCars((k,v)=>cars.set(k,v),['--livery','adachi',model])
   assert.equal(cars.size,5)
@@ -113,6 +115,10 @@ try{
   await page.waitForSelector('#message:visible')
   assert.equal(await page.getAttribute('#thumb','src'),prior)
   assert.ok(await page.locator('#download').isEnabled())
+  const fixture=await page.locator('#stage').screenshot()
+  await page.setInputFiles('#local',{name:'fixture.png',mimeType:'image/png',buffer:fixture})
+  await page.waitForFunction(()=>document.querySelector('#portrait small').textContent==='本地原画')
+  assert.notEqual(await page.getAttribute('#thumb','src'),prior)
   assert.deepEqual(errors,[])
   console.log(folder,'OK')
 }finally{await browser.close()}

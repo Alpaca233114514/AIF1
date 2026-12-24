@@ -107,6 +107,7 @@ def credits():
         "via LibreCorsa https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md. "
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
         "Yakumo 08 and Saigyouji 09 by Subitto, original S01 models. See docs/s01.md.\n"
+        "Adachi 00 livery by soyo174. 安達としまむら ©Moke Yuzuhara/Hitoma Iruma 2020.\n"
         "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")

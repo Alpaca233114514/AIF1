@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {gzipSync} from 'node:zlib'
 import {build} from 'esbuild-wasm'
 import {teams,meow,personal} from '../liveries.js'
+import {credit as autumnCredit} from '../itasha/autumn.js'
 
 const text=path=>readFile(path,'utf8')
 async function bundle(){
@@ -63,7 +64,7 @@ export async function s01Panels(){
 export async function communityPanels(){
   const panels=await s01Panels()
   const files=Object.fromEntries(Object.entries(panels).map(([key,data])=>[key+'.png',data]))
-  for(const key of ['bokuyaba','bloom-into-you','botan','saki','404']){
+  for(const key of ['adachi','bokuyaba','bloom-into-you','botan','saki','404']){
     files[key+'.webp']=(await readFile('assets/community/'+key+'.webp')).toString('base64')
   }
   return files
@@ -115,7 +116,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
   const [html,css,{garage,worker},model]=await Promise.all([
     text('garage/garage.html'),text('garage/garage.css'),bundle(),readFile('assets/chassis-low.glb')
   ])
-  const keys=arena?[]:autumn?(cover?[]:['quartermaster-race']):Object.keys(teams)
+  const keys=arena||autumn?[]:Object.keys(teams)
   const pictures=await Promise.all(keys.map(optionalArt))
   const art=pictures.flatMap((data,i)=>data?[block('art-'+keys[i],data)]:[])
   if(!autumn){
@@ -129,13 +130,16 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
     }
     for(const [file,data] of Object.entries(await communityPanels()))art.push(block('art-'+file.split('.')[0],Buffer.from(data,'base64')))
   }
-  if(art.length||arena){
+  if(!autumn&&(art.length||arena)){
     const artists=keys.filter((key,i)=>pictures[i]).map(key=>teams[key].credit)
     credits.push(meow,await text('docs/meow-LICENSE.txt'),...new Set(artists.filter(name=>name!==meow)))
   }
+  credits.push('00 · '+personal.adachi.credit+' · '+autumnCredit)
+  if(autumn&&!cover)art.push(block('art-adachi',await readFile('assets/community/adachi.webp')))
   if(cover){
     const bytes=await readFile(cover)
-    if(bytes.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Expected a PNG cover')
+    if(bytes.toString('hex',0,8)!=='89504e470d0a1a0a'&&bytes.toString('hex',0,3)!=='ffd8ff')
+      throw Error('Expected a PNG or JPEG cover')
     art.push(block('art-cover',bytes))
   }
   const parts=[
@@ -154,7 +158,7 @@ export async function pack(args){
   if(!/\.html$/i.test(output))throw Error('Expected an .html output file')
   const race=options.includes('--race')
   const [preset,cover,extra]=options.filter(arg=>arg!=='--race')
-  if((preset&&preset!=='--autumn')||extra||(race&&!preset))throw Error('Expected [output.html] [--autumn [cover.png] [--race]]')
+  if((preset&&preset!=='--autumn')||extra||(race&&!preset))throw Error('Expected [output.html] [--autumn [cover.png|cover.jpg] [--race]]')
   const page=await buildGarage({baked:true,autumn:preset==='--autumn',cover,race})
   await writeFile(output,page,{flag:'wx'})
   console.log(output,Buffer.byteLength(page),'bytes')

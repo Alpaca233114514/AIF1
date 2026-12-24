@@ -65,6 +65,8 @@ try{
   await page.click('#grid [data-team="adachi-autumn"]')
   await selected('adachi-autumn')
   assert.equal(await page.isVisible('#art-tools'),true)
+  assert.equal(await page.isVisible('#thumb'),true)
+  assert.ok((await download(page,'#panel','adachi.webp')).equals(await readFile('assets/community/adachi.webp')))
   assert.equal(await page.isVisible('#race'),false)
   assert.equal(await page.isVisible('#gallery'),false)
   if(!checkWraps){

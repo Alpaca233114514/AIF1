@@ -21,18 +21,20 @@
 
 ## adachi 00 秋日涂装
 
-在「全部涂装」中选择 00 号秋日限定。默认是深蓝底枫叶版，点「选择原画」载入本地 PNG，点「换图」重新选择。两侧车衣共用原画，字标分别正读。横图居中，竖图按 750 × 1334 的上半部构图等比缩放。
+![00 号秋日双人版、鼻锥接缝修复前后对比和前翼小翼](adachi-autumn.jpg)
+
+在「全部涂装」中选择 00 号秋日限定，或用 `?livery=adachi` 打开双人版。默认使用[社区侧箱贴图](../assets/community/adachi.webp)，两侧人物顺序一致，字标正读。点「查看贴图」可查看成品，点「换图」可载入本地 JPEG、PNG 或 WebP。横图居中，竖图按 750 × 1334 的上半部构图等比缩放。1420 × 710 的 WebP 作为已排版的侧箱图直接使用。
 
 「车衣」导出 1420 × 710 的 `adachi.webp`，可放入 [Meow 的车衣目录](arena-web.md#赛车设定与车衣)。「导出模型」生成 `00-adachi-autumn.glb`，可用于赛事回放。
 
-以下命令可将同一车库默认打开在 00 号车。指定 PNG 时只内嵌该文件，否则优先使用本地 `assets/quartermaster-race.png`，缺图时显示枫叶版。`--race` 在选图工具旁显示「赛事回放」，本地文件链接同目录的 `adachi-race.html`，HTTP 页面链接相对路径 `./race`。
+以下命令可让离线车库默认展示 00 号双人版。指定 JPEG 或 PNG 时，用该文件替代社区贴图。`--race` 在选图工具旁显示「赛事回放」，本地文件链接同目录的 `adachi-race.html`，HTTP 页面链接相对路径 `./race`。
 
 ```sh
 node garage/pack.mjs adachi.html --autumn
-node garage/pack.mjs adachi-preview.html --autumn liveries/cover.png --race
+node garage/pack.mjs adachi-preview.html --autumn liveries/cover.jpg --race
 ```
 
-《安达与岛村》秋日双人插画的图上署名为 ©Moke Yuzuhara/Hitoma Iruma 2020。原画、含图的 GLB、WebP 和离线 HTML 留在本机。
+00 号车衣署名 soyo174。《安达与岛村》秋日双人插画署名 ©Moke Yuzuhara/Hitoma Iruma 2020。仓库提供排版后的侧箱图和展示图。原画、导出的 GLB 和离线 HTML 留在本机。
 
 将导出的 GLB 放入 `liveries/` 后，可按下例打包回放。`tmp/grid/回放/` 需含相应的 `.json.gz` 文件。用实际参赛车手名替换 `--livery` 后的 `adachi`，只有名字完全匹配的车手使用这台车。打开回放时可加 `?driver=adachi&view=orbit&angle=side` 查看侧面。
 

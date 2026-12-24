@@ -157,21 +157,44 @@ function checkAutumn(source){
     const a=uv.getX(i)*autumn.width,b=uv.getY(i)*autumn.height
     assert.ok(Number.isFinite(a)&&Number.isFinite(b)&&a>0&&a<autumn.width&&b>0&&b<autumn.height)
     if(Math.abs(x)>.28&&y>.37&&y<.53&&z<-.47&&z>-1.12){
-      assert.ok(a>=panelRect[0]&&a<=panelRect[0]+panelRect[2])
+      // The two flanks use equal local coordinates and separate prints.
+      const column=a-(s<0?autumn.width/2:0)
+      assert.ok(column>=panelRect[0]&&column<=panelRect[0]+panelRect[2])
+      assert.ok(Math.abs(column-(panelRect[0]-220-1000*z))<.01)
       assert.ok(b>=panelRect[1]&&b<=panelRect[1]+panelRect[3])
       hit.add('portrait'+s)
     }
     if(z>.68&&z<.87&&Math.abs(x)>.22&&Math.abs(x)<.56&&y>.43&&y<.5){
       assert.ok(Math.abs(a-(3570+(.78-z)*s*1080))<1,JSON.stringify({x,y,z,a,b}))
-      assert.ok(Math.abs(b-(1132-y*1000))<1)
+      assert.ok(Math.abs(b-(692-y*1000))<1)
       hit.add('word'+s)
     }
     if(z>1.99&&z<2.16&&y>.46&&Math.abs(x)<.06){
       assert.ok(Math.abs(a-575)<95&&Math.abs(b-1650)<60)
       hit.add('nose')
     }
+    // An upturned flick cannot share the plate's vertical projection. Test
+    // both its top and its rolled lip, away from the junction with the wall.
+    if(Math.abs(x)>.73&&y>.27&&y<.36&&z>2.09&&z<2.35){
+      assert.ok(a>2530&&a<3080&&b>1240&&b<1790)
+      assert.ok(Math.abs(a-(2562+(2.342-z)*1980))<.01)
+      assert.ok(Math.abs(b-(1272+(Math.abs(x)-.66)*1980))<.01)
+      hit.add('winglet'+s)
+    }
+    // Sample the vertical wall above the inboard flap and below the flick.
+    if(Math.abs(x)>.64&&Math.abs(x)<.69&&z>2.19&&z<2.36&&y>.217&&y<.27){
+      const facing=s*shell.geometry.attributes.normal.getX(i)
+      assert.ok(b<495,JSON.stringify({x,y,z,a,b}))
+      if(facing>.95){
+        assert.ok(s>0?a>2088&&a<3030:a>208&&a<1148)
+        hit.add('outside'+s)
+      }else if(facing<-.95){
+        assert.ok(a>1148&&a<2088)
+        hit.add('inside'+s)
+      }
+    }
   }
-  assert.equal(hit.size,5)
+  assert.equal(hit.size,11)
   const flap=car.getObjectByName('WING_REAR_2').geometry.attributes.uv
   for(let i=0;i<flap.count;i++){
     assert.ok(flap.getY(i)*autumn.height>2080&&flap.getY(i)*autumn.height<2426)

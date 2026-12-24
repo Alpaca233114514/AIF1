@@ -406,14 +406,14 @@ try {
     const tab = id => pick('.rk-nav [data-nav="'+id+'"]')
     await panel.evaluate(async arena=>{
       const garage=await arena.loadGarage()
-      const names=['yakumo','saigyouji','mimo','qwen','yakumo']
+      const names=['yakumo','saigyouji','mimo','qwen','yakumo','adachi']
       const host=document.createElement('div')
       host.style.cssText='position:fixed;inset:0'
       document.body.append(host)
       const controller=new AbortController()
       try{
         const viewer=await arena.viewer3D({host,trackId:'shanghai',signal:controller.signal,
-          replay:{names,physics:'grip-20',frames:[[0,100,90,80,70,60],[1,130,120,110,100,90]]},
+          replay:{names,physics:'grip-20',frames:[[0,100,90,80,70,60,50],[1,130,120,110,100,90,80]]},
           colors:names.map(()=>'#ffffff'),liveries:names.map(k=>garage.livery(k,k,false)),
           onError:()=>{throw Error('S01 WebGL context lost')}})
         for(const [i,level] of ['standard','hd','uhd'].entries()){

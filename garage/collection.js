@@ -22,16 +22,17 @@ export async function artwork(key){
   if(key===edition){
     if(panels.adachi)return panel('adachi')
     if($('#art-cover')||art.has('art-cover'))key='cover'
-    else if(document.body.hasAttribute('data-autumn'))key='quartermaster-race'
+    else key='adachi'
   }
   return embedded('art-'+key)??panel(key)
 }
 
 function embedded(id){
   if(!art.has(id)&&document.getElementById(id)){
-    art.set(id,unpack(id).then(bytes=>new Blob([bytes],{
-      type:new Uint8Array(bytes)[0]===0x89?'image/png':'image/webp'
-    })))
+    art.set(id,unpack(id).then(bytes=>{
+      const first=new Uint8Array(bytes)[0]
+      return new Blob([bytes],{type:first===0x89?'image/png':first===0xff?'image/jpeg':'image/webp'})
+    }))
   }
   return art.get(id)??null
 }
@@ -85,7 +86,7 @@ export async function connectCollection({vehicle,redraw}){
   const cards=new Map()
   let current=null,wanted=null,serial=0,locked=false,savedCover
   const isAutumn=body.hasAttribute('data-autumn')
-  const coverCredit=$('#art-cover')?credit:'AIF1 · 军需官'
+  const autumnPanel=!!(panels.adachi||$('#art-adachi'))
   function card(key){
     const team=catalog[key]||plain
     const button=document.createElement('button')
@@ -145,7 +146,7 @@ export async function connectCollection({vehicle,redraw}){
       thumb.removeAttribute('src')
       $('#original').removeAttribute('src')
     }
-    $('#art span').textContent=t.layout==='s01'?'查看贴图':art?'查看原画':'选择原画'
+    $('#art span').textContent=t.layout==='s01'||art?.panel?'查看贴图':art?'查看原画':'选择原画'
     pressed($('#bare'),key===null)
     for(const [id,list] of cards)for(const el of list)pressed(el,id===key)
     reveal(key)
@@ -160,8 +161,8 @@ export async function connectCollection({vehicle,redraw}){
       let custom
       if(key===edition){
         custom=file?{blob:file,credit:'本地原画'}:savedCover
-        if(!custom&&panels.adachi)custom={panel:true,credit:personal.adachi.credit}
-        if(!custom&&isAutumn)custom={credit:coverCredit}
+        if(!custom&&autumnPanel)custom={panel:true,credit:personal.adachi.credit+' · '+credit}
+        if(!custom&&isAutumn)custom={credit}
       }
       if(!await setLivery(key,custom)||id!==serial)return
       if(key===edition&&file)savedCover=custom
@@ -207,6 +208,8 @@ export async function connectCollection({vehicle,redraw}){
     local.value=''
   }
   $('#panel').onclick=()=>{
+    // A finished panel can be exported again without another lossy encode.
+    if(vehicle.originalArt?.panel)return save(vehicle.originalArt.blob,'adachi.webp')
     const c=document.createElement('canvas')
     c.width=panelRect[2];c.height=panelRect[3]
     c.getContext('2d').drawImage(paint.map.image,...panelRect,0,0,c.width,c.height)
