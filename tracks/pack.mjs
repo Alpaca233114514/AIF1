@@ -2,15 +2,17 @@ import {readFile,writeFile,readdir} from 'node:fs/promises'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {makeModel} from './model.mjs'
 import {execFileSync} from 'node:child_process'
+import {packCars} from './pack-cars.mjs'
 
 const read=p=>readFile(p,'utf8')
 const base=process.argv[2]
 const dest=process.argv[3]||'AIF1-Tracks.html'
+const ids=['shanghai','monaco','barcelona','miami']
 const replays={}
 for(const file of (await readdir(base+'/回放')).sort()){
   if(!file.endsWith('.json.gz'))continue
   const replay=JSON.parse(gunzipSync(await readFile(base+'/回放/'+file)))
-  replays[replay.header.track]??=replay
+  if(ids.includes(replay.header.track))replays[replay.header.track]??=replay
 }
 const modules={
   './three.core.min.js':'build/three.core.min.js',
@@ -20,6 +22,7 @@ const modules={
   'orbit':'examples/jsm/controls/OrbitControls.js',
   'room':'examples/jsm/environments/RoomEnvironment.js',
   'shadows':'./tracks/shadows.js',
+  './instruments.js':'./tracks/instruments.js',
   'hud':'./tracks/hud.js',
   'camera':'./tracks/camera.js',
   'motion':'./tracks/motion.js',
@@ -30,7 +33,7 @@ const modules={
 const sources={}
 for(const [key,path] of Object.entries(modules))sources[key]=await read(path.startsWith('./')?path:'node_modules/three/'+path)
 const files={}
-for(const id of ['shanghai','monaco','barcelona','miami']){
+for(const id of ids){
   if(!replays[id])throw Error('Missing replay for '+id)
   replays[id].guide=JSON.parse(execFileSync('python',['-X','utf8','tracks/guide.py',id]))
   files[id+'.json']=await readFile('tracks/'+id+'.json')
@@ -39,8 +42,8 @@ for(const id of ['shanghai','monaco','barcelona','miami']){
   if(JSON.stringify(replays[id].header.checkpoints)!==JSON.stringify(JSON.parse(files[id+'.json']).checkpoints))
     throw Error('Checkpoint layout differs from replay for '+id)
 }
-for(const name of ['04-gemini','06-gpt','03-claude'])files[name]=await readFile('models/'+name+'.glb')
-files.data=Buffer.from(JSON.stringify({sources,replays}))
+const liveryDriver=await packCars((key,bytes)=>{files[key]=bytes})
+files.data=Buffer.from(JSON.stringify({sources,replays,liveryDriver}))
 const blocks=Object.entries(files).map(([id,bytes])=>'<script type="application/octet-stream" id="pkg-'+id+'">'+gzipSync(bytes,{level:7}).toString('base64')+'</script>').join('\n')
 async function boot(){
   try{
@@ -51,7 +54,8 @@ async function boot(){
       const stream=new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))
       return new Response(stream).arrayBuffer()
     }
-    const {sources,replays}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    const {sources,replays,liveryDriver}=JSON.parse(new TextDecoder().decode(await unpack('data')))
+    window.liveryDriver=liveryDriver
     window.replays=replays
     const urls=new Map()
     for(const [key,src] of Object.entries(sources)){

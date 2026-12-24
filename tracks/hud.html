@@ -24,9 +24,22 @@
   <div id="filmNote" role="status"></div>
 </div>
 <div id="filmProgress" hidden><span></span><button id="stopFilm">停止</button></div>
-<article><small id="round"></small><h1></h1><p></p><section id="stats"></section><div id="sectors"></div></article>
+<article>
+  <small id="round"></small><h1></h1><p></p>
+  <section id="stats"></section><div id="sectors"></div>
+</article>
+<div id="profile">
+  <div><strong>赛道起伏</strong><span id="relief"></span></div>
+  <svg viewBox="-5 -5 270 70" aria-hidden="true">
+    <defs><linearGradient id="terrain" x2="0" y2="1"><stop stop-color="#3174c4" stop-opacity=".34"/><stop offset="1" stop-color="#3174c4" stop-opacity=".02"/></linearGradient></defs>
+    <path id="terrainArea" fill="url(#terrain)"/>
+    <path id="terrainLine" fill="none" stroke="#3174c4" stroke-width="2"/>
+    <g id="cursor"><path d="M0 -55V55" stroke="var(--text)" stroke-dasharray="3 3"/><circle r="5" fill="#e05430" stroke="#fff" stroke-width="2"/></g>
+  </svg>
+  <div class="distanceMarks"><span>0 km</span><span id="lapDistance"></span></div>
+</div>
 <div id="standing">
-  <div class="metric"><small>POS</small><b id="position"></b><span id="field"></span></div>
+  <div class="metric"><small>POS</small><b id="position"></b><span id="field"></span><strong id="driverName"></strong></div>
   <div id="board" aria-label="车手排名"></div>
 </div>
 <div class="dash" id="dash0"></div><div class="dash" id="dash1"></div>
@@ -35,14 +48,7 @@
   <canvas id="map" width="440" height="300"></canvas>
   <div id="checkpoint"></div>
 </div>
-<div id="hud">
-  <svg id="dial" viewBox="0 0 240 220" aria-hidden="true">
-    <path class="track" pathLength="400"/><path class="fill" pathLength="400"/>
-    <g id="ticks"></g><path id="needle" d="M120 2v19"/>
-  </svg>
-  <div id="readout"><b id="speed"></b><small>KM/H</small></div>
-  <div id="energy" hidden><strong></strong><span></span></div>
-</div>
+<div id="hud"></div>
 <aside id="strategy" hidden>
   <div class="metric"><small>LAP</small><b id="lap"></b><span id="laps"></span></div>
   <div id="laptime"></div>
@@ -63,7 +69,12 @@
   <div id="distance"></div>
   <div id="wheels"></div><div id="stints"></div>
 </div>
+<div id="focusTag" hidden aria-hidden="true"></div>
 <div id="hint"></div>
+<button id="trackLock" aria-pressed="false" title="锁定或释放跟车镜头 (F)">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+  <span>跟随车手</span><kbd>F</kbd>
+</button>
 <footer>
   <input id="seek" type="range" aria-label="回放进度" value="0" min="0" step="0.01">
   <button id="play">▶ 播放</button><time></time><span id="duration"></span>
@@ -72,7 +83,7 @@
   <select id="rate" aria-label="播放速度"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option><option>16×</option><option>64×</option></select>
   <select id="driver" aria-label="跟车对象"></select>
   <div class="modes" role="group" aria-label="视角">
-    <button data-mode="map">全图</button><button data-mode="model">三维</button>
-    <button data-mode="free">赛道自由</button><button data-mode="chase">跟车</button><button data-mode="orbit">跟车自由</button>
+    <button data-mode="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>全图</button><button data-mode="model"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>三维</button>
+    <button data-mode="free" title="赛道自由 · F 切换跟随"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 10 20-8-8 20-3-9z"/></svg>自由</button><button data-mode="chase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 10 2-6h12l2 6M3 18h18v-6l-2-2H5l-2 2zM6 14h3m6 0h3M5 18v3m14-3v3"/></svg>跟车</button><button data-mode="orbit" title="跟车自由 · 随车头转向"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c2-6 16-6 18 0m-3-2 3 2 1-4M21 16c-2 6-16 6-18 0m3 2-3-2-1 4M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg>环绕</button>
   </div>
 </footer>

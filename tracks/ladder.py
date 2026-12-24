@@ -412,7 +412,7 @@ def audit(events):
                             or c["stints"]!=race["result"]["stats"]["stints"][i]):
                         raise ValueError("正赛圈数或轮胎记录不符")
                 time_s = final["finish"]
-                if any(final.get(k)!=c.get(k) for k in ("penalty_s","adjusted_time")):
+                if any(final.get(k)!=c.get(k) for k in ("penalty_s","finish_adjustment_s","adjusted_time")):
                     raise ValueError("正赛罚时或罚后时间不符")
                 if "flag" in final and (any(final[k] != c.get(k) for k in ("flag","strikes","reason"))
                                         or (c["status"]=="DSQ") != (final["flag"]=="BLACK")):

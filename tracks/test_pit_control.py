@@ -12,6 +12,108 @@ def race(n=1,**kw):
 
 
 class CorridorTests(unittest.TestCase):
+    def test_crossing_locks_before_next_order(self):
+        for track in ("shanghai","monaco"):
+            for choice in (1,4):
+                g = GrandPrix(1,0,track=track,mode="short")
+                g.turn = 500
+                c = g.cars[0]
+                c.update(s=g.length+g.entry-g.stewards.commit-.5,v=16.)
+                c["passed"] = sum(cp["s"]<=c["s"] for cp in g.checkpoints)
+                g.step({0:dict(pit=3,v=16.)})
+                pit = g.observe(0)["car"]["pit"]
+                self.assertLess(pit["distances"]["commit"],0)
+                self.assertEqual(pit["phase"],"COMMITTED")
+                g.step({0:dict(pit=choice,v=16.)})
+                self.assertEqual(g.pits[0]["request"],3)
+        g = race()
+        g.cars[0].update(s=g.length+g.entry-1,v=20.,left=-5.,passed=len(g.checkpoints))
+        g.step({0:dict(pit=3,v=20.,left=-5.)})
+        self.assertEqual((g.cars[0]["lane"],g.pits[0]["request"]),("TRACK",3))
+
+    def test_late_turn_in_keeps_speed_line_measurement(self):
+        for legacy,enter,expected in ((False,True,[DRIVE]),(False,False,[]),(True,True,[])):
+            g = race(legacy_pits=legacy)
+            c,p = g.cars[0],g.pits[0]
+            p.update(request=3,phase="COMMITTED",line=g.length)
+            c.update(s=g.length+g.entry-1,left=0.,v=g.cap+5.)
+            g.check_entry(0,2.,c["v"],0.)
+            self.assertFalse(g.stewards.tickets[0])
+            c.update(s=c["s"]+2,v=g.cap,left=-5. if enter else 0.)
+            g.check_entry(0,11.,g.cap,0.)
+            self.assertEqual([t["type"] for t in g.stewards.tickets[0]],expected)
+            self.assertIsNone(g.stewards.line_speed[0])
+
+    def test_full_occupancy_only(self):
+        for blocked in ("full","partial","clear"):
+            g = race(2)
+            c,o = g.cars
+            for car in g.cars:
+                car.update(s=g.length+g.entry-125,splits=[10.,30.],v=18.)
+                car["passed"] = sum(cp["s"]<=car["s"] for cp in g.checkpoints)
+            c.update(left=0.,line_target=0.)
+            lane = g.side*(g.stewards.geometry["entry_inner"]+1.05)
+            o.update(left=lane if blocked=="full" else -lane)
+            t = g.stewards.issue(0,"earlier",DRIVE)
+            t.update(counted_crossings=2,crossings_remaining=0)
+            for _ in range(260):
+                d = g.length+g.entry-c["s"]
+                occupy = blocked=="full" or (blocked=="partial" and d<75)
+                v = 18.+max(-4.,min(4.,2*(c["s"]-o["s"])))
+                g.step({0:dict(v=18.,left=0.),1:dict(v=v,left=lane if occupy else -lane)})
+                if c["completed"]:
+                    break
+            self.assertEqual(c["completed"],1)
+            self.assertEqual(c["flag"]=="BLACK",blocked!="full")
+            self.assertEqual(t["exempt_crossings"],int(blocked=="full"))
+            event = next(e for e in g.stewards.log if e["event"]=="CROSSING")
+            self.assertEqual(event["exempt"],"OCCUPIED" if blocked=="full" else None)
+
+    def test_post_line_stop_counts_once(self):
+        for track,extra in (("shanghai",0),("silverstone",10),("miami",10)):
+            g = GrandPrix(8,0,track=track,mode="short")
+            for j in range(7):
+                g.retire(j)
+            g.turn = 12000
+            t = g.stewards.issue(7,"earlier",STOP)
+            t.update(counted_crossings=2,crossings_remaining=0)
+            c = g.cars[7]
+            c.update(lap=12,completed=11,used=["MEDIUM","HARD"],s=12*g.length+g.entry-130,
+                     v=g.cap-.25,left=g.stewards.geometry["entry_left"],
+                     passed=sum(cp["s"]<=g.length+g.entry-130 for cp in g.checkpoints),
+                     splits=[1150.,1175.],lap_start=1120.)
+            ticks = 0
+            for _ in range(650):
+                g.step({7:dict(v=g.cap-.25,left=edge(g,c["s"],c)[1])})
+                ticks += c["lane"]=="SERVICE"
+                if c["finish"] is not None or g.done:
+                    break
+            self.assertEqual((ticks,t["status"],c["flag"]),(100,"SERVED","CHEQUERED"))
+            self.assertEqual(c["finish_adjustment_s"],extra)
+            self.assertEqual(adjusted_time(c),round(c["finish"]+extra,6))
+
+    def test_classified_non_finishers_settle_only_outstanding_tickets(self):
+        g = race(3)
+        rc = g.stewards
+        tickets = [rc.issue(0,"earlier",kind) for kind in (DRIVE,STOP,5)]
+        rc.issue(1,"earlier",STOP)
+        for i in range(2):
+            g.retire(i)
+        g.cars[0].update(completed=11,lap_start=1050.,used=["MEDIUM","HARD"])
+        g.cars[2].update(completed=11,lap=12,s=g.length*12-1,v=20.,passed=len(g.checkpoints),
+                         splits=[20.,40.],used=["MEDIUM","HARD"])
+        g.turn = 11000
+        for _ in range(250):
+            g.step({2:dict(v=20.)})
+            if g.done:
+                break
+        self.assertTrue(g.done)
+        self.assertEqual([t["status"] for t in tickets],["CONVERTED","CONVERTED","UNSERVED"])
+        self.assertEqual(adjusted_time(g.cars[0]),1105.)
+        self.assertEqual(g.cars[1]["finish_adjustment_s"],0)
+        rc.settle_classified()
+        self.assertEqual(g.cars[0]["finish_adjustment_s"],50)
+
     def test_width_and_permission(self):
         for track in ("shanghai","baku","monaco"):
             for eps in (-.001,0.,.001,.23):

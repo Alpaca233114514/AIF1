@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>安達としまむら · adachi 00 / Formula Meow</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="garage.css">
+</head>
+<body>
+<header>
+  <strong><i></i> FM</strong><span>涂装车库</span>
+  <div class="actions">
+    <a id="race" hidden>赛道回放 ↗</a>
+    <button id="download" disabled>下载 GLB ↓</button>
+  </div>
+</header>
+<main>
+  <div class="headline">
+    <div class="tag"><strong>adachi</strong><span></span>AUTUMN EDITION</div>
+    <h1 lang="ja">安達<em>と</em>しまむら</h1>
+    <p>ADACHI <b>&amp;</b> SHIMAMURA</p>
+  </div>
+  <div class="number" aria-hidden="true">00</div>
+  <div id="studio"><span id="status" role="status">正在载入赛车…</span></div>
+  <nav aria-label="相机位置">
+    <button data-view="hero" aria-pressed="true">三维</button><button data-view="left">左侧</button>
+    <button data-view="right">右侧</button><button data-view="top">俯视</button>
+    <button data-view="back">车尾</button><button data-view="detail">特写</button>
+  </nav>
+</main>
+<footer>
+  <input type="file" accept="image/png" id="local" hidden>
+  <button id="art" disabled><img alt="" id="thumb" hidden><span>选择原画</span></button>
+  <button id="change" hidden>换图</button>
+  <button id="panel" disabled>导出车衣 WebP ↓</button>
+  <span class="controls">拖动旋转　/　滚轮缩放</span>
+  <small></small>
+</footer>
+<dialog aria-label="原画预览"><form method="dialog"><button aria-label="关闭">×</button></form><img alt="车衣原画" id="original"></dialog>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>
