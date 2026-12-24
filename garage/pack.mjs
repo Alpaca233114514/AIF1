@@ -63,7 +63,7 @@ export async function s01Panels(){
 export async function communityPanels(){
   const panels=await s01Panels()
   const files=Object.fromEntries(Object.entries(panels).map(([key,data])=>[key+'.png',data]))
-  for(const key of ['bokuyaba','bloom-into-you','botan','saki']){
+  for(const key of ['bokuyaba','bloom-into-you','botan','saki','404']){
     files[key+'.webp']=(await readFile('assets/community/'+key+'.webp')).toString('base64')
   }
   return files

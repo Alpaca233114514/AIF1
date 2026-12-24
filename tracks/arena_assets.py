@@ -133,7 +133,7 @@ def build(destination, art=None):
         if name.endswith(".png") or name not in panels:
             panels[name] = base64.b64decode(data)
     for name, data in panels.items():
-        if not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
+        if name != "404.webp" and not re.fullmatch(r"[a-z-]+\.(?:webp|png)", name):
             raise ValueError(f"无效的车衣文件名 {name}")
         (destination / name).write_bytes(data)
     manifest = json.dumps({Path(name).stem: name for name in panels})

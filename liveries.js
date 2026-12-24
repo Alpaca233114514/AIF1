@@ -17,6 +17,7 @@ export const personal={
   bokuyaba:{...wrap('71','BOKUYABA','我心里危险的东西','312c46 191828 aa98c7 e5d9e9','Alpaca233114514'),blend:true},
   'bloom-into-you':{...wrap('72','BLOOM','终将成为你','45665e 253936 a9c7b2 f1b4ae','Alpaca233114514'),blend:true},
   botan:{...wrap('73','BOTAN','上伊那牡丹','914e62 592e43 e998a6 f5d0a3','Alpaca233114514'),blend:true},
+  '404':wrap('404','404','404','193e40 0c202c 87efb0 ff906d','Alpaca233114514 · Codex'),
   saki:{...wrap('74','SAKI','绫濑沙季','443845 211c26 eec59e d5b7e1','Alpaca233114514'),blend:true}
 }
 

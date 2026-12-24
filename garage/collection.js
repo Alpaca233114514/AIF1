@@ -6,8 +6,9 @@ import {$,pressed,save,unpack} from './ui.js'
 const plain={name:'素车',base:'#adb3bf',dark:'#616674',flash:'#d9dee8',line:'#9498a7'}
 const panels=JSON.parse(document.getElementById('arena-panels')?.textContent||'{}')
 const community=Object.fromEntries(Object.entries(personal).filter(([key])=>key!=='adachi'&&(panels[key]||document.getElementById('art-'+key))))
-const catalog={claude:teams.claude,gpt:teams.gpt,...teams,...community,[edition]:autumnTeam}
-const keys=Object.keys(catalog)
+const official={claude:teams.claude,gpt:teams.gpt,...teams}
+const catalog={...official,...community,[edition]:autumnTeam}
+const keys=[...Object.keys(official),...Object.keys(community),edition]
 const art=new Map()
 async function panel(key){
   if(!Object.hasOwn(panels,key))return null
