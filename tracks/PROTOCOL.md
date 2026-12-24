@@ -111,6 +111,7 @@ Grip-19 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。�
 
 本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-16 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、墙钟 120 秒，gp 每段 80 秒、600 秒。车库也要逐步应答。
 
+- Grip-20 直接驾驶的八车短赛 Q 相邻放行至少间隔 11 秒。车手可自行延后申请、撤回或重新排队，同步申请按抽签顺序。首车立即申请且全员持续排队时，末车在第 77 秒放行。其他人数、完整大奖赛和旧协议仍为 2 秒。新规则回放头含 `qualifying.release_ms=11000`，无该字段的旧录像按 2 秒复算。此为 AIF1 本地规则，[Arena 首页](https://arena.meowllm.top/rank/)所链的[说明](https://arena.meowllm.top/rank/agents.md)针对其他项目。详见[放行实验](GRID_AUDIT.md)。
 - 仅排位有 `qualifying`。读取 `stage`、`remaining_ms`、个人 `rank`（从 1 起）、`best_ms`（无成绩为 null）、总机会 `attempts`、申请队列 `queue`（阶段席号）和下次可放车的 `next_release_ms`。只有 Q1/Q2 含 `advance` 和 `cut_ms`。车阵 `cars[]` 给出 `lap_type`、`attempts_left`、`rank`、`best_ms`。自己的 `car` 另有 `flying_us`、`invalid`、`release_turn`。过线时刻为阶段起点以来的微秒。排位只认 `best_ms`，原多圈字段 `best_lap` 含出场圈等非计时圈。
 - 排位输出 `D pedal steer boost pit intent`。`intent` 取 1 表示申请出场或下一圈飞驰，0 表示在车库等待或下一圈冷却，2 表示立即放弃本圈且下一圈默认冷却。本圈作废后无法恢复，下一圈意图取过线当步的指令。车库放行时 `pit` 为 1、2、3 分别装软、中、硬胎，0 或 4 默认软胎。上路后 `pit` 用于预约进站。旧引导协议采用 `速度 横移 增压 轮胎 意图`，省略意图时默认 1。
 - 圈型为 GARAGE、OUT、FLY、COOL、IN 或 DONE。通过 `car.lane` 判断接管状态，仅 TRACK 由车手控制。排位阶段席号按赛前抽签顺序压缩，正赛按发车位重排。正赛指令不含 `intent`，`hot_start=false`，车手自行选择起步胎。

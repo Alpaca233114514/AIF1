@@ -8,7 +8,7 @@ from workshop import PRESETS
 def trial(case):
     track, gap, seat = case
     n = 8 if seat is None and gap > 0 else 2
-    options = dict(stage="Q") if gap > 0 else dict(mode="short", allowance=[12800.]*n)
+    options = dict(stage="Q", legacy_release=True) if gap > 0 else dict(mode="short", allowance=[12800.]*n)
     game = (DirectQ if gap > 0 else DirectRace)(
         n, 0, [PRESETS[0]]*n, track=track, physics="grip-20", **options)
     game.sample_stride = 0

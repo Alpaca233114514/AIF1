@@ -15,7 +15,7 @@ ORDER = [2, 7, 0, 5, 3, 6, 1, 4]
 def run(case):
     track, gap, rotation = case
     ids = ORDER[rotation:] + ORDER[:rotation] if gap else [rotation]
-    game = DirectQ(len(ids), 0, [PRESETS[0]]*len(ids), track=track, stage="Q", physics="grip-20")
+    game = DirectQ(len(ids), 0, [PRESETS[0]]*len(ids), track=track, stage="Q", legacy_release=True, physics="grip-20")
     game.sample_stride = 0
     bots = [Driver(game.observe(i), pace=1 + k*.005) for i,k in enumerate(ids)]
     while not game.done:
