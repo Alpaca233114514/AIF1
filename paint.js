@@ -10,6 +10,11 @@ export function racePaint(source,map,color=0xffffff){
   paint.metalness=.15
   paint.clearcoat=.97
   paint.clearcoatRoughness=.08
+  if(map?.userData.decal){
+    paint.clearcoat=.18
+    paint.roughness=.43
+    paint.metalness=.06
+  }
   return paint
 }
 
@@ -74,7 +79,9 @@ export function paintAtlas(t, image, scale=1) {
   if(t.numbered)paintNumbers(t,ctx,stripe,text)
   else paintArtwork(t,image,ctx,fill,stripe,text)
   paintWings(t,ctx,fill,stripe,text)
-  return wrapTexture(canvas)
+  const map=wrapTexture(canvas)
+  if(t.decal && image)map.userData.decal=true
+  return map
 }
 
 export function wrapTexture(canvas){
@@ -113,7 +120,14 @@ function paintArtwork(t,image,ctx,fill,stripe,text){
   stripe(t.flash,0,1130,1500,890,1420,912,0,1180)
   // Keep the ends of these stripes out of transparent regions of the side art.
   fill(t.base,1420,260,1420,1000)
-  if(image && t.blend) {
+  if(image && t.decal){
+    // Compensate for the sidepod's vertical compression. 补偿侧箱对截图的纵向压缩。
+    ctx.save()
+    ctx.imageSmoothingEnabled=false
+    ctx.drawImage(image,152,30,296,240,1850,435,555,584)
+    ctx.restore()
+  }
+  else if(image && t.blend) {
     // Feather into body paint, keeping the faces clear. 人物中心保留原图，边缘融入车漆。
     ctx.drawImage(image,1420,376,1420,710)
     ctx.save()

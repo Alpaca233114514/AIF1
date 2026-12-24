@@ -59,7 +59,7 @@ try{
   const community=[
     ['yakumo','08','Subitto'],['saigyouji','09','Subitto'],
     ['bokuyaba','71','Alpaca233114514'],['bloom-into-you','72','Alpaca233114514'],
-    ['botan','73','Alpaca233114514'],['saki','74','Alpaca233114514']
+    ['404','75','Alpaca233114514 · Codex'],['botan','73','Alpaca233114514'],['saki','74','Alpaca233114514']
   ]
   assert.equal(await page.locator('#grid button').count(),Object.keys(teams).length+community.length+2)
   await page.click('#grid [data-team="adachi-autumn"]')
