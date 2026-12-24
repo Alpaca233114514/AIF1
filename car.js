@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {paintAtlas,wrapTexture,racePaint,separateWrapUV,alignRaceWrap,unwrapRaceCar} from './paint.js'
-import {autumn,drawWrap,edition} from './itasha/autumn.js'
+import {autumn,drawWrap,edition,panelRect} from './itasha/autumn.js'
 import {teams,personal} from './liveries.js'
 
 export {teams}
@@ -107,9 +107,11 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
       const numbered=!!team&&!special&&!img
       const mode=!team?null:special?'autumn':numbered?'numbers':'art'
       const next=geometry(mode)
-      let map=null
+      let map=null,panel=false
       if(special){
-        map=new T.CanvasTexture(drawWrap(img,{panel:!!custom?.panel}))
+        // The garage's own WebP already includes the frame and portrait crop.
+        panel=blob?.type==='image/webp'&&img?.width===panelRect[2]&&img.height===panelRect[3]
+        map=new T.CanvasTexture(drawWrap(img,{panel:custom?.panel||panel}))
         map.colorSpace=T.SRGBColorSpace
         map.flipY=false
         map.anisotropy=8
@@ -133,7 +135,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
       paint.needsUpdate=true
       if(previous&&previous!==blank.map)previous.dispose()
       const artist=numbered?'AIF1 team colours and numbers.':(img&&custom?.credit)||team?.credit
-      originalArt=img&&blob?{blob,credit:artist}:null
+      originalArt=img&&blob?{blob,credit:artist,panel}:null
       Object.assign(car.userData,{livery:key,numbered,credits:credits+(artist?' '+artist:'')})
       current=key
       active=car

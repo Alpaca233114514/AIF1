@@ -1,10 +1,18 @@
 // FM · Autumn edition. Coordinates are in atlas pixels, +Z is the nose.
-// Size text and numbers separately on the two sides so the lettering never mirrors.
+// Pack the two elevations separately so lettering reads from either side.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const smooth=(a,b,x)=>{
   const t=clamp((x-a)/(b-a),0,1)
   return t*t*(3-2*t)
 }
+// Two full-resolution flanks fit above the nose. Keep the shoulder wordmark
+// in the navy margin above them and the original drawing coordinates below.
+const flank=2048,cropX=848,offsetY=136,wordOffset=440
+// Three front plate prints occupy the space beside the shoulder wordmark.
+const plateX=side=>208+(side+1)*940,plateScaleX=1.7,plateScaleY=1.28
+const sidePanel=[1420,376,1420,710]
+// Meow's 2:1 WebP is the finished left print, not the full car atlas.
+export const panelRect=[sidePanel[0]-cropX,sidePanel[1]+offsetY,sidePanel[2],sidePanel[3]]
 export const autumn={
   chassis:'chassis-low',
   width:4096,height:3072,
@@ -13,7 +21,7 @@ export const autumn={
   // and stripes continuous around the sidepod, even on long triangles.
   zones(mesh,islands){
     if(mesh.name!=='BODY_1')return
-    const {position:p,uv}=mesh.geometry.attributes
+    const {position:p,uv,normal}=mesh.geometry.attributes
     const find=islands(mesh.geometry),parts=new Map()
     for(let i=0;i<p.count;i++){
       const id=find(i)
@@ -23,6 +31,8 @@ export const autumn={
       piece.y=Math.max(piece.y,p.getY(i))
       piece.z=Math.max(piece.z,p.getZ(i))
       piece.minZ=Math.min(piece.minZ,p.getZ(i))
+      if(p.getZ(i)>2.05&&p.getY(i)>.235&&Math.abs(p.getX(i))>.6&&
+        normal.getX(i)*Math.sign(p.getX(i))<-.85)piece.inward=true
       if(v>260&&v<1260)piece.zone=u>1419?'side':'word'
       else if(v>1280&&u<1880)piece.zone='nose'
       else if(v>1280&&v<1900&&u>2540)piece.zone='front'
@@ -30,6 +40,9 @@ export const autumn={
     }
     for(const piece of parts.values()){
       const {x,y,z,minZ}=piece
+      // Both skins and the rim of the short, horizontal endplate winglet.
+      if(piece.zone==='front'&&minZ>2.06&&z<2.39)piece.zone='winglet'
+      else if(piece.zone==='front'&&piece.inward)piece.zone='inner'
       if(piece.zone)continue
       piece.zone=z<-.25&&x<.21&&y>.73?'fin':
         minZ>1.9?'plane':
@@ -57,9 +70,11 @@ export const autumn={
       case 'side':{
         // Turn the printed band over the curved shoulder before the flat deck.
         const crown=clamp((.365-Math.abs(x))/.19,0,1)*clamp((y-.51)/.11,0,1)
-        return [clamp(1200-z*1000,12,3050),1170-y*1000-225*crown*crown]
+        const u=clamp(1200-z*1000-cropX,16,flank-16)
+        const v=clamp(1170-y*1000-225*crown*crown+offsetY,panelRect[1],1228)
+        return [s>0?u:flank+u,v]
       }
-      case 'word':return [clamp(3570+(.78-z)*s*1080,3090,4070),clamp(1132-y*1000,18,1190)]
+      case 'word':return [clamp(3570+(.78-z)*s*1080,3090,4070),clamp(1132-y*1000-wordOffset,18,480)]
       case 'fin':return [clamp(820+(-.96-z)*1000,40,1580),clamp(2480+(1.064-y)*1150,2450,3050)]
       case 'nose':{
         // Fade to the navy swatch on the outer radius. Keep the centre
@@ -71,8 +86,15 @@ export const autumn={
         return [clamp((2.79-z)*810,12,1860),1650+s*row]
       }
       case 'rear':return [clamp(2210+s*(-z-2.357)*850,1930,2480),clamp(1447+(.765-y)*900,1280,2020)]
-      case 'front':return [clamp(2800+s*(2.226-z)*910,2550,3050),clamp(1470+(.226-y)*1390,1305,2010)]
-      case 'barge':return [clamp(3590+s*(.695-z)*940,3110,4070),clamp(1310+(.54-y)*1450,1280,2020)]
+      case 'inner':case 'front':{
+        // Unfold the curved foot into the last third of each plate. A side
+        // projection alone doubles the stripe back across the horizontal lip.
+        const a=Math.abs(x),bend=smooth(.675,.735,a)
+        const row=22+730*(.405-y+bend*(y-.115))+560*Math.max(0,a-.675)
+        return [plateX(zone==='inner'?0:s)+(275+(2.204-z)*730)*plateScaleX,row*plateScaleY]
+      }
+      case 'winglet':return [2562+(2.342-z)*1980,1272+(Math.abs(x)-.66)*1980]
+      case 'barge':return [clamp(3590+(.695-z)*940,3110,4070),clamp(1310+(.54-y)*1450,1280,2020)]
       case 'plane':return [2820+x*1190,clamp(2120+(z-1.85)*990,2100,3055)]
       case 'flap':return [740-x*1370,clamp(2096+(.908-y)*3260,2090,2408)]
       default:return [128,86]
@@ -82,9 +104,7 @@ export const autumn={
 
 export const credit='安達としまむら  ©Moke Yuzuhara/Hitoma Iruma 2020'
 export const edition='adachi-autumn'
-// The garage uses a portrait. Meow loads only the 2:1 side panel exported by
-// the garage, so other liveries keep their regular WebP asset contract.
-export const panelRect=[1420,376,1420,710]
+
 export function drawWrap(image,{scale=1,panel=false}={}){
   const c=document.createElement('canvas')
   c.width=autumn.width*scale;c.height=autumn.height*scale
@@ -150,69 +170,90 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     }
   }
   rect(navy,0,0,autumn.width,autumn.height)
-  tile(0,0,3072,1220,()=>{
-    rect(grad(0,260,360,1150,ink,blue,navy),0,0,3072,1220)
-    shape(milk,'M0 295L1155 375Q1825 338 2460 20H3072V422L1570 524L0 525Z')
-    shape(red,'M0 235L1030 346Q1540 400 2510 32L1830 335L1020 426L0 339Z')
-    shape(gold,'M0 357L810 430L1430 398L840 451Z')
-    shape(red,'M0 695L1178 752Q1450 725 1850 391L1600 837L854 883Z')
-    shape(gold,'M0 693L1216 730L1515 627L1203 760Z')
-    shape(milk,'M0 774L1126 879L1482 824L1181 936L0 880Z')
-    shape('#b72d52','M0 1100L1285 985L1910 679L2165 397L3072 332L3072 1220L0 1220Z')
-    // Preserve the supplied portrait's aspect ratio. A small rotation aligns the
-    // eyes with the shoulder of the sidepod. No regenerated or stretched faces.
+  // The two flanks share a single master print. Leave its returns dark at
+  // the intake and the suspension, where the body turns away from the camera.
+  const center=2050-cropX,top=panelRect[1],span=3072-cropX
+  tile(0,0,span,1240,()=>{
+    ctx.translate(-cropX,offsetY)
+    rect(navy,0,0,3072,1220)
     if(image&&!panel){
+      const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height
+      const wide=w>h,size=wide?710/h:750*1.215/w
+      const x=wide?-w/2:-w*388/750,y=wide?-h/2:-h*382/1334
+      // Keep the portrait's aspect ratio. Feather only the margins of the
+      // print, so neither face blends with the body colour.
       ctx.save()
       ctx.translate(2050,695)
-      ctx.rotate(.155)
-      const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height
-      // Center wide AI wraps, retain the portrait crop. 横图居中，竖图沿用原构图。
-      const wide=w>h
-      const size=wide?710/h:750*1.235/w
+      ctx.rotate(wide?0:.128)
       ctx.scale(size,size)
-      ctx.drawImage(image,wide?-w/2:-w*388/750,wide?-h/2:-h*382/1334)
+      ctx.drawImage(image,x,y)
+      const soft=Math.min(w*.145,146/size)
+      rect(grad(x,0,x+soft,0,navy,navy+'00'),x-2,y-2,soft+2,h+4)
+      rect(grad(x+w-soft,0,x+w,0,navy+'00',navy),x+w-soft,y-2,soft+2,h+4)
       ctx.restore()
-    }else{
-      rect(ink,1480,401,1140,624)
-      flecks(1540,457,950,500,152)
+      rect(grad(0,436,0,532,navy,navy+'00'),0,436,3072,96)
+      rect(grad(0,890,0,1000,navy+'00',navy),0,890,3072,111)
+    }else if(!image){
+      flecks(1540,457,950,500,138)
+      leaf(1696,587,132,-.6,red)
+      leaf(2370,762,88,.68,gold,true)
+    }
+    // One long lower arc carries the front wing colours under the portraits.
+    // The thin gold edge and the wider red stroke converge at both ends.
+    const sill='M815 676C1250 688 1398 977 1980 977C2524 977 2557 757 3060 582'
+    shape(navy,sill+'V1220H815Z')
+    shape(grad(1020,0,2880,0,'#ab2041',red,'#ff7484',red,'#ab2041'),
+      'M825 706C1246 706 1434 994 1980 994C2508 994 2633 726 3040 636C2638 752 2554 1036 1980 1029C1390 1026 1166 745 825 706')
+    line(gold,8,sill)
+    shape(milk,'M1038 766C1364 870 1498 1041 1879 1049C1526 1050 1365 919 1038 766')
+    shape(milk,'M2116 1042C2450 1027 2600 815 2821 754C2560 889 2458 1049 2116 1042')
+    // Let the two clusters taper into the hair and the gold shoulder line.
+    shape(grad(1330,749,1647,460,'#9d2348',red,rose),'M1110 830C1454 891 1450 598 1660 494C1460 634 1546 949 1110 830')
+    shape(gold,'M1190 807C1436 839 1453 571 1628 494C1442 599 1469 834 1190 807')
+    shape(grad(2440,889,2810,496,red,'#ab2448'),'M2324 951C2540 810 2446 573 2816 539C2531 595 2613 855 2324 951')
+    shape(gold,'M2466 846C2584 741 2569 580 2840 554C2598 613 2623 734 2466 846')
+    rect(navy,0,0,3072,436)
+    line(gold,7,'M902 521C1243 476 1462 462 1864 462S2502 458 3004 551')
+    flecks(1050,506,509,297,32);flecks(2480,501,344,312,25)
+    for(const l of [[1248,607,83,-.6,gold,true],[1347,683,105,.44,red],
+      [1482,550,54,-.68,milk,true],[1518,858,119,-.27,gold],[1636,905,66,.52,milk,true],
+      [2464,547,78,.94,gold,true],[2433,736,87,-.41,red],[2371,914,80,.5,gold,true],
+      [2633,715,95,.65,milk],[2736,641,51,-.12,gold,true]])leaf(...l)
+    rect(grad(901,0,1194,0,navy,navy+'00'),0,0,1194,1220)
+    rect(grad(2692,0,2888,0,navy+'00',navy),2692,0,380,1220)
+    if(image&&panel)ctx.drawImage(image,...sidePanel)
+    if(!image){
       label('00',2050,695,455,287,milk)
       label('安達としまむら',2050,904,430,55,gold,jp)
-      leaf(1783,573,161,-.6,red)
-      leaf(2290,817,96,.68,gold,true)
     }
-    shape(grad(0,430,0,1070,ink,navy),'M1450 0H3072V310L2550 440Q2360 390 2130 402L1832 319Q1520 425 1481 578L1620 430L1452 909L1360 920Z')
-    shape(red,'M1210 971Q1410 849 1594 475Q1534 725 1413 894L1607 812L1389 1031Z')
-    shape(gold,'M973 1024Q1346 991 1575 573Q1420 1012 973 1024')
-    shape(navy,'M2510 192L3072 0V1220H2265Q2457 945 2461 797L2423 868L2486 426Z')
-    shape(red,'M2420 996Q2465 846 2479 674L2740 431L2648 626L3072 397L3072 754L2464 1052Z')
-    shape(gold,'M2415 950L2605 589L2564 780L2778 621L2677 771Z')
-    shape(navy,'M0 1110L1270 984Q1394 984 1598 965T1974 996Q2355 1048 2584 793L3072 605V1220H0Z')
-    line(gold,10,'M0 1088L1270 980Q1394 980 1598 961T1974 992Q2355 1044 2584 789L3072 601')
-    line(rose,24,'M0 1134L1310 1014Q1497 965 1983 1026T2558 890L3072 711')
-    line(milk,13,'M0 1190L1649 1015L1106 1107Z')
-    flecks(930,415,600,567,66);flecks(2480,357,431,640,60)
-    for(const l of [[1220,590,120,-.66,red],[1326,521,96,.92,gold,true],[1365,678,45,.3,milk],[1480,427,89,.79,gold],[1473,796,114,-.57,milk,true],[1532,894,64,1.1,red],[1589,948,108,-.85,gold],[2440,552,104,-.9,gold,true],[2471,789,119,.61,red],[2400,917,155,.7,gold,true],[2553,497,143,.12,red],[2615,770,139,1.04,milk],[2753,625,69,2.8,gold,true],[2731,491,97,.57,milk],[1072,566,60,1,gold,true]])leaf(...l)
-    shape(navy,'M0 1060L1045 1001L1650 1087L1910 1074L2240 1093L3072 974V1220H0Z')
-    rect(navy,0,0,3072,464)
-    line(gold,8,'M0 480H1300L1540 462H2600L2940 511H3072')
-    rect(grad(850,0,1180,0,navy,navy+'00'),0,0,1180,1220)
-    if(panel&&image)ctx.drawImage(image,...panelRect)
+  })
+  // Use exactly the same reading direction in the studio and in the
+  // exported 2:1 print. The UV of the opposite flank already runs backwards.
+  tile(flank,top,flank,720,()=>{
+    ctx.translate(2*center,0)
+    ctx.scale(-1,1)
+    ctx.drawImage(c,0,top*scale,span*scale,720*scale,0,0,span,720)
+    const start=panelRect[0],end=start+panelRect[2]
+    rect(grad(end,0,span,0,navy+'00',navy),end,0,flank,720)
+    rect(grad(2*center-flank+48,0,start,0,navy,navy+'00'),0,0,start,720)
   })
   // Shoulder wordmark.
-  tile(3072,0,1024,1220,()=>{
+  tile(3072,0,1024,496,()=>{
+    ctx.translate(0,-wordOffset)
     rect(navy,0,0,1024,1220)
-    line(gold,7,'M120 568Q520 483 896 553')
+    shape(gold,'M94 580Q472 471 884 554Q488 492 94 580')
     label('adachi',492,662,365,90,milk,wordmark)
-    shape(red,'M89 873L923 756L725 801L460 807Z')
-    shape(gold,'M188 883L763 812L439 867Z')
-    leaf(789,617,100,.37,red);leaf(228,731,54,-.7,gold,true)
+    shape(red,'M70 876Q282 793 937 755C626 796 402 797 70 876')
+    shape(gold,'M188 891Q422 813 766 810Q380 841 188 891')
+    leaf(228,731,54,-.7,gold,true)
   })
   // Nose. Face the number towards the front of the car.
   tile(0,1250,1880,800,()=>{
     rect(milk,0,0,1880,800)
     for(const s of [1,-1]){
       ctx.save();ctx.translate(0,400);ctx.scale(1,s)
-      shape(ink,'M0 102Q975 33 1900 151V420H0Z')
+      // The hatch shares a stepped edge with the navy shoulder on the shell.
+      shape(navy,'M0 102Q975 33 1900 151V420H0Z')
       shape(red,'M0 103Q724 0 1900 117L1800 161Q710 31 0 115Z')
       line(gold,10,'M0 141Q701 19 1900 183')
       shape(red,'M1002 155L1825 259L1347 239Z')
@@ -220,36 +261,51 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     }
     leaf(287,393,108,1.01,red);leaf(359,356,47,1.35,gold,true)
     ctx.save();ctx.translate(575,400);ctx.rotate(Math.PI/2)
-    label('00',0,0,132,165,navy);ctx.restore()
+    label('00',0,0,117,150,navy);ctx.restore()
     label('安達としまむら',1010,398,474,51,navy,jp)
     leaf(1315,415,76,1.86,red);leaf(1378,341,51,.6,gold,true)
     label('adachi',1475,398,160,46,ink,wordmark)
   })
   tile(1900,1240,620,815,()=>{
     rect(ink,0,0,620,815)
-    shape(red,'M0 824L620 250V744L0 820Z')
-    shape(gold,'M0 639L620 261V304L0 749Z')
-    shape(milk,'M0 764Q343 667 620 408V829H0Z')
+    shape(red,'M0 576C284 558 441 427 620 253V439C453 553 179 635 0 635Z')
+    shape(gold,'M4 559C291 529 454 397 620 251C495 371 309 544 4 559')
+    shape(milk,'M23 664Q410 572 620 454V527Q322 641 23 664')
     line(gold,11,'M0 48L620 30')
     label('00',300,204,266,159,milk)
     label('adachi',300,332,207,45,gold,wordmark)
-    leaf(157,461,122,.66,red);leaf(243,397,73,-.5,gold,true)
+    leaf(198,446,103,.66,red);leaf(286,395,49,-.5,gold,true)
   })
-  tile(2530,1240,550,810,()=>{
-    rect(ink,0,0,550,810)
-    shape(red,'M0 704L550 287V700L0 812Z')
-    shape(gold,'M0 780L550 482V536L0 815Z')
-    label('FM',256,279,166,62,milk)
-    leaf(404,231,81,.4,red)
-    line(gold,11,'M0 407L550 272')
-    shape(red,'M0 513L550 238V365L0 543Z')
+  for(const side of [1,0,-1])tile(plateX(side),0,550*plateScaleX,385*plateScaleY,()=>{
+    ctx.scale(plateScaleX,plateScaleY)
+    rect(grad(30,0,90,270,blue,ink,navy),0,0,550,405)
+    // The upper pinstripe follows the rise of the plate. Keep the logo below
+    // the winglet and the long ribbon unbroken around the rolled edge.
+    shape(red,'M30 157C211 82 264 16 470 23L470 38C300 26 210 84 30 157')
+    shape(gold,'M43 161C202 95 305 27 460 47C305 36 202 99 43 161')
+    shape(grad(0,310,444,230,'#ae2447',red,'#f65d6a'),'M0 251C257 195 383 248 525 82L560 133V406H0Z')
+    shape(navy,'M0 262C132 242 363 333 550 182V410H0Z')
+    shape(milk,'M15 265C262 258 333 326 550 161L550 211C351 314 204 270 15 265')
+    shape(gold,'M6 242C143 179 355 258 495 104C364 270 146 190 6 242')
+    shape(red,'M64 364Q293 349 548 244L560 405H0Z')
+    line(gold,4,'M111 342Q294 332 514 243')
+    if(side){
+      ctx.save();ctx.translate(144,176);ctx.scale(side,1)
+      label('FM',0,0,120,39,milk,wordmark)
+      ctx.restore()
+      leaf(258,162,54,.58,red)
+      leaf(403,83,32,.94,gold,true)
+    }else{
+      leaf(294,95,70,.58,red)
+      leaf(369,83,37,.94,gold,true)
+    }
   })
   tile(3090,1245,1004,810,()=>{
     rect(navy,0,0,1004,810)
-    shape(red,'M0 693L1004 120V810H0Z')
-    shape(gold,'M0 678L1004 110L907 182Z')
-    shape(milk,'M0 788L1004 440V810H0Z')
-    leaf(487,361,209,.8,gold);leaf(394,483,111,-.25,milk,true)
+    shape(grad(325,610,963,358,'#ac2345',red),'M305 623C514 608 651 369 1004 431V520C721 426 607 684 305 688Z')
+    shape(gold,'M300 593C525 579 608 350 986 405C637 379 522 599 300 593')
+    shape(milk,'M335 708C636 668 773 419 1004 548C793 474 653 713 335 708')
+    leaf(429,386,129,.45,red);leaf(556,438,70,1.05,gold,true)
   })
   // Rear flap reads from the chase camera, including the moving aero surface.
   tile(0,2080,1570,346,()=>{
@@ -263,27 +319,37 @@ export function drawWrap(image,{scale=1,panel=false}={}){
     }
   })
   tile(0,2440,1600,632,()=>{
-    rect(ink,0,0,1600,632)
-    shape(milk,'M0 0H1600V138L0 460Z')
-    shape(red,'M0 393L1600 58V193L0 463Z')
-    line(gold,11,'M0 496L1600 216')
-    leaf(605,242,137,-.58,red);leaf(906,293,103,.4,milk,true)
-    leaf(762,289,65,.44,gold,true)
-    rect(grad(176,0,311,0,navy,navy+'00'),0,0,311,510)
-    rect(navy,0,396,1600,236)
+    rect(navy,0,0,1600,632)
+    shape(milk,'M174 303C508 208 760 151 1241 339C750 206 497 264 174 303')
+    shape(grad(216,0,1065,0,'#bd2143',red,rose),'M129 406C440 252 792 184 1328 392C843 266 582 316 320 427Z')
+    shape(gold,'M367 403C625 305 821 287 1262 406C865 323 639 321 367 403')
+    leaf(481,187,122,-.62,red);leaf(617,209,67,.51,gold,true)
+    rect(grad(176,0,298,0,navy,navy+'00'),0,0,298,510)
+    rect(grad(0,365,0,411,navy+'00',navy),0,365,1600,267)
   })
   tile(1660,2070,2430,1002,()=>{
     rect(ink,0,0,2430,1002)
     for(const s of [-1,1]){
       ctx.save();ctx.translate(1160,0);ctx.scale(s,1)
-      shape(red,'M34 623L1160 92L1160 578L0 867Z')
-      shape(milk,'M0 664L1160 74V212L0 695Z')
-      shape(gold,'M0 912L1160 581V629L0 920Z')
-      line(rose,12,'M0 743L1160 326')
-      leaf(623,534,174,-.4,gold);leaf(799,428,134,1.1,milk,true)
-      leaf(939,292,87,.7,red)
+      shape(grad(0,922,810,464,'#ad2142',red,'#ff6675'),'M0 697C351 616 562 355 832 374L832 630Q393 805 0 892Z')
+      shape(milk,'M0 645C340 550 558 276 846 360C567 340 377 591 0 676Z')
+      shape(gold,'M0 895C364 834 510 697 839 632C565 708 400 845 0 907Z')
+      shape(navy,'M202 772Q612 635 830 466V646Q572 637 202 772')
+      line(gold,6,'M253 778Q597 666 831 500')
+      leaf(577,322,90,.66,gold,true)
       ctx.restore()
     }
+  })
+  // A shared top projection for the two flicks. The gold keyline turns up
+  // at the outboard edge, independent of the lettering on the vertical plate.
+  tile(2530,1240,550,550,()=>{
+    ctx.scale(1.25,1.25)
+    rect(grad(0,0,384,395,ink,navy,'#292b53'),0,0,440,440)
+    shape(grad(80,390,402,170,'#ae2143',red,rose),'M0 357C171 349 287 307 440 38V440H0Z')
+    shape(milk,'M58 402Q324 369 439 178V278Q296 405 58 402')
+    line(gold,7,'M9 334C243 322 298 215 420 21')
+    leaf(165,171,166,.93,red)
+    leaf(266,104,70,-.43,gold,true)
   })
   return c
 }
