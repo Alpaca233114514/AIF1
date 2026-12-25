@@ -38,7 +38,7 @@ class GrandPrix(Game):
                  classic=False,penalties=True,recovery=True,physics=GRIP19,experimental_limits=False,
                  legacy_guidance=False,legacy_pits=False,legacy_finish_review=False,legacy_limits=False,
                  aero_model=None,legacy_clock=True,legacy_blue=False,legacy_weaving=False,
-                 review_version=None):
+                 review_version=None,q_tyres=None):
         ruleset = race_format(mode)
         if not ruleset.multi:
             raise ValueError("GrandPrix requires a multi-lap mode")
@@ -144,9 +144,35 @@ class GrandPrix(Game):
             self.windows.append(pairs+pairs[:155])
         if not self.machines:
             self.windows *= n
+        self.q_tyres = self._validate_q_tyres(q_tyres, n)
+        self.q_tyre_locked = [False]*n
         for c in self.cars:
             c.update(completed=0,lap=1,last_lap=None,best_lap=None,lap_start=0.,stops=0,
                      lane="TRACK",compound="MEDIUM",age=0,wear=0.,used=[],classified=False)
+
+    @staticmethod
+    def _validate_q_tyres(q_tyres, n):
+        if q_tyres is None:
+            return None
+        if not isinstance(q_tyres, (list, tuple)) or len(q_tyres) != n:
+            raise ValueError("q_tyres length mismatch")
+        clean = []
+        for snap in q_tyres:
+            if snap is None:
+                clean.append(None)
+                continue
+            if (not isinstance(snap, dict) or snap.get("kind") not in (1, 2, 3)
+                    or not isinstance(snap.get("life"), list) or len(snap["life"]) != 4
+                    or not isinstance(snap.get("overrun"), list) or len(snap["overrun"]) != 4
+                    or not isinstance(snap.get("damage"), list) or len(snap["damage"]) != 4
+                    or not isinstance(snap.get("distance"), (int, float)) or snap["distance"] < 0):
+                raise ValueError("invalid q_tyre snapshot")
+            clean.append(dict(kind=int(snap["kind"]),
+                              life=[float(x) for x in snap["life"]],
+                              overrun=[float(x) for x in snap["overrun"]],
+                              damage=[float(x) for x in snap["damage"]],
+                              distance=float(snap["distance"])))
+        return clean if any(clean) else None
 
     def header(self):
         return dict(super().header(),**(dict(experimental_limits=True) if self.experimental_limits else {}),
@@ -155,7 +181,8 @@ class GrandPrix(Game):
                        if getattr(self.control,"weaving",None) else {}),
                     **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
-                    **(dict(finish_review=1) if self.finish_review else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
+                    **(dict(finish_review=1) if self.finish_review else {}),
+                    **(dict(q_tyre_rule=dict(version="q-tyre-1",tyres=self.q_tyres)) if self.q_tyres else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
                                   **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
@@ -298,7 +325,24 @@ class GrandPrix(Game):
             if self.stewards and p["phase"]=="COMMITTED":
                 continue
             if self.turn==0:
-                self.fit(i,choice if choice in self.starting_tyres else 2)
+                snap = self.q_tyres[i] if self.q_tyres else None
+                film = getattr(self, "film", None)
+                wet_start = bool(choice in (5, 6)
+                                 or (film and (any(film.rain) or film.average >= .1))
+                                 or getattr(self, "weather", None) == "lasting")
+                if snap is not None and not wet_start:
+                    self.fit(i, snap["kind"])
+                    t = self.rubber[i]
+                    t.life = snap["life"][:]
+                    t.overrun = snap["overrun"][:]
+                    t.damage = snap["damage"][:]
+                    t.distance = snap["distance"]
+                    t.refresh()
+                    c["wear"] = round(1. - min(t.life), 4)
+                    self.q_tyre_locked[i] = True
+                else:
+                    self.fit(i,choice if choice in self.starting_tyres else 2)
+                    self.q_tyre_locked[i] = False
             elif choice==4:
                 p["request"] = 0
             elif choice and self.stock[i][choice-1]:

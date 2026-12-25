@@ -69,9 +69,9 @@ Grip-20 新杯赛和日常天梯按[赛制抽签](GRIP20.md#动态天气)，排�
 
 ## 正赛 ERS 与 Overtake
 
-Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头提供 `ers.version = "ers-1"`。排位、单车冲刺和历史录像维持原协议。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测和激活机制。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 当前针对回旋镖项目，以下参数均为 AIF1 的本地规则。计算预算不变。
+Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头默认提供 `ers.version = "ers-2"`（历史录像中的 `"ers-1"` 与无 ERS 标记均按原规则逐帧复算）。排位、单车冲刺和历史录像维持原协议。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测、激活与追击额外额度机制。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 当前针对回旋镖项目，以下参数均为 AIF1 的本地规则。计算预算不变。
 
-发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗、温度保护和赛事放电额度，超车资格不会充电。
+发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗和温度保护，超车资格不会直接给电池充电；但 `ers-2` 参考 FIA 2026 规则，在每圈首次获得 `Overtake` 资格时向 `allowance_kj`（若启用）和 `recharge_left_kj`（若启用）发放 `500 kJ` 追击充放电额度，仅获 `Chase` 资格时发放 `200 kJ`（同圈升级仅补差额 `300 kJ`，每圈封顶 `500 kJ`）。
 
 | ers | 动作 | 满电时电机请求上限 |
 |---|---|---|
@@ -86,9 +86,9 @@ Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放�
 
 旧 `D` 的 boost 0 对应节能，1 自动选择有资格时的 3 或无资格时的 2。旧车手无需改动即可参赛。接受新规则的比赛可能跑出不同结果。无 ERS 标记的旧回放保留原 15 步窗口和电机曲线。
 
-- 每站检测线取最后一弯入弯检查点 `ers.detection_m`，激活线为起终点 `ers.activation_m`。按实际进度插值到微秒，同一步内按时间排序。首次过检测线前无资格。与上一辆有效赛车相差严格大于零且小于 `ers.gap_ms`（1000 毫秒）时，下一次完成圈时激活，保持到下一次完成圈重新判定。超车后仍能使用。倒车重复过线不刷新。物理相邻的套圈车也参与检测。
-- VSC、降雨或赛道平均积水达到 0.10 时清除资格和待激活记录。进站、倒车、黄旗及退出比赛的赛车也清除自身资格。恢复后重新检测。主动低阻翼和自然尾流仍独立计算。
-- `car.detection_distance` 为到检测线的米数，`car.overtake_available` 表示当前资格，`car.overtake_active` 表示上一步确实使用了超车放电。兼容字段 `attack_ticks` 在新规则下用 1/0 表示资格，`overtake` 保留实际释放状态。电量与容量为 `energy_kj`、`energy_capacity_kj`（800 kJ），实际放电与回收均值为 `deployment_kw`、`regen_kw`。
+- `ers-2` 每站设两处检测区段 `ers.detection_zones`（赛道中点与最后一弯入弯检查点 `ers.detection_m`），发车满 `ers.first_active_turn`（250 步，即 25 秒）后启用。按实际进度插值到微秒，同一步内按时间排序；仅与前一辆仍在赛道正常绿旗行驶的赛车比较时差，跳过已进站、黄旗或退赛车辆。时差严格大于零且小于 `ers.gap_ms`（1000 毫秒）时立即激活 `Overtake` 资格，处于 `[1000, 2000)` 毫秒时激活 `Chase` 资格，并维持至下一次通过检测区段重新判定。`ers-1` 旧回放继续按末弯单点检测、过起终点次圈激活复算。
+- VSC、降雨或赛道平均积水达到 0.10 时清除资格和检测记录。进站、倒车、黄旗及退出比赛的赛车也清除自身资格。恢复后重新检测。主动低阻翼和自然尾流仍独立计算。
+- `car.detection_distance` 为到下一个前方检测线的米数，`car.overtake_available` 表示当前资格，`car.overtake_active` 表示上一步确实使用了超车放电。兼容字段 `attack_ticks` 在新规则下用 1/0 表示资格，`overtake` 保留实际释放状态。电量与容量为 `energy_kj`、`energy_capacity_kj`（800 kJ），实际放电与回收均值为 `deployment_kw`、`regen_kw`。
 - 示例见 [ERS 车手](drivers/ers_passer.py)。[十站对照脚本](ers_probe.py) 使用同车、同停站计划，分别跑旧规则和新版。该比较同时包含车手部署决策的改变。
 
 ## grip-19 规则周期
@@ -139,6 +139,7 @@ Grip-19 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。�
 - 仅排位有 `qualifying`。读取 `stage`、`remaining_ms`、个人 `rank`（从 1 起）、`best_ms`（无成绩为 null）、总机会 `attempts`、申请队列 `queue`（阶段席号）和下次可放车的 `next_release_ms`。只有 Q1/Q2 含 `advance` 和 `cut_ms`。车阵 `cars[]` 给出 `lap_type`、`attempts_left`、`rank`、`best_ms`。自己的 `car` 另有 `flying_us`、`invalid`、`release_turn`。过线时刻为阶段起点以来的微秒。排位只认 `best_ms`，原多圈字段 `best_lap` 含出场圈等非计时圈。
 - 排位输出 `D pedal steer boost pit intent`。`intent` 取 1 表示申请出场或下一圈飞驰，0 表示在车库等待或下一圈冷却，2 表示立即放弃本圈且下一圈默认冷却。本圈作废后无法恢复，下一圈意图取过线当步的指令。车库放行时 `pit` 为 1、2、3 分别装软、中、硬胎，0 或 4 默认软胎。上路后 `pit` 用于预约进站。旧引导协议采用 `速度 横移 增压 轮胎 意图`，省略意图时默认 1。
 - 圈型为 GARAGE、OUT、FLY、COOL、IN 或 DONE。通过 `car.lane` 判断接管状态，仅 TRACK 由车手控制。排位阶段席号按赛前抽签顺序压缩，正赛按发车位重排。正赛指令不含 `intent`，`hot_start=false`，车手自行选择起步胎。
+- 排位赛前排锁胎规则（`q_tyre_rule.version = "q-tyre-1"`，参考 2014–2021 FIA F1 运动规则 24.4(j)）：Grip-20 共享直接驾驶周末且至少 4 车参赛时，排位赛前 `min(10, n//2)` 名（8 车短赛为前 4 名，22 车 GP 为前 10 名）在干地正赛必须使用其排位最快有效圈（多阶段 GP 锁定 Q2，不被 Q3 覆盖）的那套轮胎起步，并继承该套胎的四轮磨损与里程；后半区车手自由选择全新起步胎。正赛开场湿地/降雨或车手选择雨胎（5/6）时自动豁免锁胎。开启锁胎规则时观测提供 `car.starting_tyre_locked`，不含 `q_tyre_rule` 的历史回放仍按自由选胎复算。
 
 ## 犯规罚时
 

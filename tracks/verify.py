@@ -124,6 +124,13 @@ def _verify(doc, expand):
             # Replays recorded before pair protection retain solid lapped traffic.
             energy["blue_collision"] = h.get("blue_collision")
             energy["legacy_ers"] = "ers" not in h
+            if "ers" in h:
+                energy["ers_version"] = h["ers"].get("version", "ers-1")
+        if "q_tyre_rule" in h:
+            rule = h["q_tyre_rule"]
+            if not isinstance(rule, dict) or rule.get("version") != "q-tyre-1":
+                raise ValueError("unsupported q_tyre_rule")
+            energy["q_tyres"] = rule.get("tyres")
         if "lap_recharge_kj" in h:
             if not direct:
                 raise ValueError("invalid lap recharge")

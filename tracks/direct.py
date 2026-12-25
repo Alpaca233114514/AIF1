@@ -104,9 +104,12 @@ class DirectSprint(Direct,Game):
 
 
 class DirectRace(Direct,GrandPrix):
-    def __init__(self,*args,recharge=False,legacy_ers=False,blue_collision=_DEFAULT_BLUE,**kwargs):
+    def __init__(self,*args,recharge=False,legacy_ers=False,ers_version=None,blue_collision=_DEFAULT_BLUE,**kwargs):
         super().__init__(*args,**kwargs)
-        self.ers = RaceERS(self) if self.rigid and self.vehicle_model == VEHICLE_MODEL and not legacy_ers else None
+        if self.rigid and self.vehicle_model == VEHICLE_MODEL and not legacy_ers:
+            self.ers = RaceERS(self) if ers_version is None else RaceERS(self, version=ers_version)
+        else:
+            self.ers = None
         eligible = self.rigid and self.vehicle_model == VEHICLE_MODEL and self.control.blue is not None
         combined = eligible and getattr(self.control.weaving,"version",1) == REVIEW_VERSION
         if blue_collision is _DEFAULT_BLUE:
@@ -140,7 +143,9 @@ class DirectRace(Direct,GrandPrix):
             c.update(energy_capacity_kj=CAPACITY, overtake_available=self.ers.available(self,i),
                      chase_available=self.ers.chase(self,i),
                      overtake_active=c["overtake"],
-                     detection_distance=(self.ers.line-c["s"])%self.length)
+                     detection_distance=self.ers.detection_distance(c["s"], self.length))
+        if self.q_tyres:
+            obs["car"]["starting_tyre_locked"] = self.q_tyre_locked[i]
         if self.blue_pairs:
             # Neither the shared public frame nor other drivers' state is modified.
             obs["non_contact_mask"] = self.blue_pairs.mask[i]

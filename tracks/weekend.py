@@ -8,6 +8,21 @@ from game import PLAY_TRACKS, RIGID, VEHICLE_MODEL, physics_for
 from direct import ALLOWANCE, ENERGY, DirectQ, VERSION as DIRECT
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
+Q_TYRE_RULE = "q-tyre-1"
+
+
+def locked_q_tyres(report):
+    """经典 FIA F1 排位赛前排锁胎规则：前 min(10, n//2) 名用排位最速圈旧胎起步。"""
+    grid = report["grid"]
+    n = len(grid)
+    if n < 4:
+        return None
+    lock_n = min(10, n // 2)
+    entries = report["entries"]
+    tyres = [entries[entry].get("best_tyre") if pos < lock_n else None
+             for pos, entry in enumerate(grid)]
+    return tyres if any(tyres) else None
+
 
 class VoidWeekend(RuntimeError):
     """A session ended without a scoreable result."""
@@ -79,6 +94,8 @@ def weekend(track, mode, names, designs, draw_seed, run, *, aero_model=None, dir
         eliminated = order[cut:] + eliminated
         for seat, entry in enumerate(entrants):
             rows[entry].update(stage=stage, best_ms=q["best_ms"][seat], file=path)
+            if "best_tyres" in q and (stage in ("Q", "Q2") or "best_tyre" not in rows[entry]):
+                rows[entry]["best_tyre"] = q["best_tyres"][seat]
             if energy:
                 rows[entry]["allowance_kj"] = result["stats"]["cars"][seat]["allowance_kj"]
             rows[entry]["q_faults"] += len(result["bots"][seat]["faults"])

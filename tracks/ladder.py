@@ -159,7 +159,7 @@ def save_replay(folder,replay):
 
 def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=False,
              weather=None,allowance=None,recharge=False,physics=None,weather_seed=None,vehicle_model=VEHICLE_MODEL,
-             legacy_conduct=False):
+             legacy_conduct=False,q_tyres=None):
     physics = physics_for(direct,physics)
     factory = partial(DirectRace,mode=mode) if direct else race_class(mode)
     if weather_seed is not None:
@@ -173,6 +173,8 @@ def measured(track,commands,names,designs,carry,folder,mode="sprint",*,direct=Fa
         factory = partial(factory,recharge=True)
     if allowance is not None:
         factory = partial(factory,allowance=allowance)
+    if q_tyres is not None:
+        factory = partial(factory,q_tyres=q_tyres)
     game = partial(factory,designs=designs,carry=carry,track=track,physics=physics)
     for _ in range(2):
         result,replay = core.run_match(game,commands,names,IDS.index(track),record="actions" if mode=="short" else True)
@@ -481,11 +483,13 @@ class Ladder:
                 grid = qualifying_grid(q,IDS.index(k))
                 if not grid:
                     raise ValueError("全员未通过排位，没有有效比赛")
+            q_tyres = (weekend.locked_q_tyres(report)
+                       if self.shared and self.direct and self.physics==RIGID and model==VEHICLE_MODEL else None)
             results,replay = measured(k,[commands[t] for t in grid],grid,[locked[t] for t in grid],
                                       None if self.shared else [q[t]["carry"] for t in grid],self.folder,mode,direct=self.direct,
                                       weather=conditions.get("weather"),allowance=allowance,
                                       recharge=self.recharge and mode=="short",physics=self.physics,
-                                      vehicle_model=model,legacy_conduct=conduct is None,
+                                      vehicle_model=model,legacy_conduct=conduct is None,q_tyres=q_tyres,
                                       **({"weather_seed":conditions["seed"]} if "seed" in conditions else {}))
             for slot,t in enumerate(grid,1):
                 result = results[t]
@@ -786,6 +790,10 @@ def audit_grid(event,race,read):
         start = [expected["entries"][i]["allowance_kj"] for i in expected["grid"]]
         if event["energy_rule"]!=ENERGY or race["header"].get("energy_rule")!=dict(version=ENERGY,start_kj=start):
             raise ValueError("race energy does not match qualifying")
+    if "q_tyre_rule" in race["header"]:
+        locked = weekend.locked_q_tyres(expected)
+        if race["header"]["q_tyre_rule"] != dict(version=weekend.Q_TYRE_RULE, tyres=locked):
+            raise ValueError("race starting tyres do not match qualifying")
     if report!=expected or [names[i] for i in expected["grid"]]!=race["names"]:
         raise ValueError("共享排位发车顺序不符")
     by_team = {c["team"]:c for c in event["cars"]}
