@@ -17,6 +17,7 @@ def stage_plan(n, mode):
 
 
 COUNTBACK = "second-lap-1"
+RELEASE_TICKS = 110
 
 
 def rank_laps(laps, fallback, *, countback=False):
@@ -36,7 +37,8 @@ def rank_laps(laps, fallback, *, countback=False):
 
 class Qualifying(GrandPrix):
     def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=GRIP19,
-                 legacy_limits=False, legacy_finish_review=False, aero_model=None, legacy_timing=False, legacy_clock=True):
+                 legacy_limits=False, legacy_finish_review=False, aero_model=None, legacy_timing=False, legacy_clock=True,
+                 legacy_release=False):
         if stage not in STAGES or (stage != "Q" and stage != stage_plan(n, "gp")[0]):
             raise ValueError("人数与排位阶段不符")
         seconds, self.cut = STAGES[stage]
@@ -44,6 +46,9 @@ class Qualifying(GrandPrix):
                          legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review,legacy_clock=legacy_clock,
                          aero_model=aero_model,legacy_blue=True)
         self.countback = stage=="Q" and getattr(self,"direct",False) and not legacy_timing
+        # 旧回放没有放行间隔。 Preserve the original queue for unmarked replays.
+        spaced = self.countback and self.rigid and n == 8 and not legacy_release
+        self.release_ticks = RELEASE_TICKS if spaced else 20
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):
@@ -66,6 +71,7 @@ class Qualifying(GrandPrix):
     def header(self):
         return dict(super().header(), qualifying=dict(format=FORMAT, stage=self.stage,
                     seconds=self.deadline//10, attempts=self.attempts, fallback=self.fallback,
+                    **({"release_ms":self.release_ticks*100} if self.release_ticks != 20 else {}),
                     **({"tie_break":COUNTBACK} if self.countback else {})))
 
     def public_frame(self):
@@ -117,7 +123,7 @@ class Qualifying(GrandPrix):
             self.fit(i, choice if choice in (1,2,3) else 1)
             self.cars[i].update(lane="OUT", lap_type="OUT", release_turn=self.turn)
             self.stewards.phase(i, "OUTBOUND")
-            self.next_release = self.turn + 20
+            self.next_release = self.turn + self.release_ticks
         return super().prepare(active, previous, orders)
 
     def pit_step(self, i, yellow, trace=None):
