@@ -4,9 +4,9 @@
 
 > AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 车手指令](DIRECT.md)。排位赛和正赛使用同一套调校。旧目标速度与横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。
 
-[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈实际回收量限制为 1000 kJ，`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
+[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈基础回收额度设为 1000 kJ（ers-2 的追击奖励另计），`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
 
-[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车可放电 12,800 kJ。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
+[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车基础放电额度为 12,800 kJ（ers-2 的追击奖励另计）。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
 
 [胎纹排水试验](TREAD.md)使用 `--tread` 运行全程湿地短赛。5 为半雨胎，6 为全雨胎，各两套，4 取消预约。采用固定天气观测，回放另标 `tread=grooves-1`。试验沿用原计算预算，不参与天梯抽签和计分。
 
@@ -69,9 +69,9 @@ Grip-20 新杯赛和日常天梯按[赛制抽签](GRIP20.md#动态天气)，排�
 
 ## 正赛 ERS 与 Overtake
 
-Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头默认提供 `ers.version = "ers-2"`（历史录像中的 `"ers-1"` 与无 ERS 标记均按原规则逐帧复算）。排位、单车冲刺和历史录像维持原协议。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测、激活与追击额外额度机制。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 当前针对回旋镖项目，以下参数均为 AIF1 的本地规则。计算预算不变。
+Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头默认提供 `ers.version = "ers-2"`（历史录像中的 `"ers-1"` 与无 ERS 标记均按原规则逐帧复算）。排位和单车冲刺不启用正赛 ERS。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测和激活机制。[技术规则 C5.2.10](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_19_-_2026-06-25.pdf#page=66) 允许在规定条件下每圈额外回收最多 0.5 MJ。双检测区即时激活、25 秒静默期、Chase 奖励和放电额度奖励均为 AIF1 自定。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 在 2026-12-22 复核时针对回旋镖项目。以下参数均为 AIF1 的本地规则，计算预算不变。
 
-发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗和温度保护，超车资格不会直接给电池充电；但 `ers-2` 参考 FIA 2026 规则，在每圈首次获得 `Overtake` 资格时向 `allowance_kj`（若启用）和 `recharge_left_kj`（若启用）发放 `500 kJ` 追击充放电额度，仅获 `Chase` 资格时发放 `200 kJ`（同圈升级仅补差额 `300 kJ`，每圈封顶 `500 kJ`）。
+发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗和温度保护，超车资格不会直接给电池充电。普通榜只启用检测与电机档位，不发额外额度。启用 `--energy` 时增加放电额度 `allowance_kj`，启用 `--recharge` 时增加本圈回收额度 `recharge_left_kj`。两者互斥。`ers-2` 每圈首次获得 Overtake 资格时增加 500 kJ，仅获 Chase 资格时增加 200 kJ，同圈升级仅补差额 300 kJ，每圈封顶 500 kJ。
 
 | ers | 动作 | 满电时电机请求上限 |
 |---|---|---|
@@ -138,8 +138,10 @@ Grip-19 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。�
 - Grip-20 直接驾驶的八车短赛 Q 相邻放行至少间隔 11 秒。车手可自行延后申请、撤回或重新排队，同步申请按抽签顺序。首车立即申请且全员持续排队时，末车在第 77 秒放行。其他人数、完整大奖赛和旧协议仍为 2 秒。新规则回放头含 `qualifying.release_ms=11000`，无该字段的旧录像按 2 秒复算。此为 AIF1 本地规则，[Arena 首页](https://arena.meowllm.top/rank/)所链的[说明](https://arena.meowllm.top/rank/agents.md)针对其他项目。详见[放行实验](GRID_AUDIT.md)。
 - 仅排位有 `qualifying`。读取 `stage`、`remaining_ms`、个人 `rank`（从 1 起）、`best_ms`（无成绩为 null）、总机会 `attempts`、申请队列 `queue`（阶段席号）和下次可放车的 `next_release_ms`。只有 Q1/Q2 含 `advance` 和 `cut_ms`。车阵 `cars[]` 给出 `lap_type`、`attempts_left`、`rank`、`best_ms`。自己的 `car` 另有 `flying_us`、`invalid`、`release_turn`。过线时刻为阶段起点以来的微秒。排位只认 `best_ms`，原多圈字段 `best_lap` 含出场圈等非计时圈。
 - 排位输出 `D pedal steer boost pit intent`。`intent` 取 1 表示申请出场或下一圈飞驰，0 表示在车库等待或下一圈冷却，2 表示立即放弃本圈且下一圈默认冷却。本圈作废后无法恢复，下一圈意图取过线当步的指令。车库放行时 `pit` 为 1、2、3 分别装软、中、硬胎，0 或 4 默认软胎。上路后 `pit` 用于预约进站。旧引导协议采用 `速度 横移 增压 轮胎 意图`，省略意图时默认 1。
-- 圈型为 GARAGE、OUT、FLY、COOL、IN 或 DONE。通过 `car.lane` 判断接管状态，仅 TRACK 由车手控制。排位阶段席号按赛前抽签顺序压缩，正赛按发车位重排。正赛指令不含 `intent`，`hot_start=false`，车手自行选择起步胎。
-- 排位赛前排锁胎规则（`q_tyre_rule.version = "q-tyre-1"`，参考 2014–2021 FIA F1 运动规则 24.4(j)）：Grip-20 共享直接驾驶周末且至少 4 车参赛时，排位赛前 `min(10, n//2)` 名（8 车短赛为前 4 名，22 车 GP 为前 10 名）在干地正赛必须使用其排位最快有效圈（多阶段 GP 锁定 Q2，不被 Q3 覆盖）的那套轮胎起步，并继承该套胎的四轮磨损与里程；后半区车手自由选择全新起步胎。正赛开场湿地/降雨或车手选择雨胎（5/6）时自动豁免锁胎。开启锁胎规则时观测提供 `car.starting_tyre_locked`，不含 `q_tyre_rule` 的历史回放仍按自由选胎复算。
+- 圈型为 GARAGE、OUT、FLY、COOL、IN 或 DONE。通过 `car.lane` 判断接管状态，仅 TRACK 由车手控制。排位阶段席号按赛前抽签顺序压缩，正赛按发车位重排。正赛指令不含 `intent`，`hot_start=false`，未被锁胎的车手自行选择起步胎。
+- Grip-20 `vehicle-7` 共享直接驾驶周末默认启用前排锁胎（`q-tyre-1`）。至少 4 车时，按罚退前排位顺序取前 `min(10, n//2)` 名，再映射到实际发车位。罚退不转移锁胎资格。短赛取 Q，多阶段 GP 取 Q2，只有 Q3 的 GP 取 Q3。干地起步沿用该阶段最快有效圈结束时的轮胎配方、四轮磨损、损伤与里程。无有效圈快照的车手可自由选胎。规则借鉴 [FIA 2021 第 24.4(j) 条](https://api.fia.com/sites/default/files/2021_formula_1_sporting_regulations_-_iss_10_-_2021-07-01.pdf#page=24)，人数缩放是本地设定。
+- 首次下指令前，`car.starting_tyre_locked` 表示选择干胎时是否锁定。锁定时 `car.compound`、`car.wear` 和 `car.tyres` 预览排位用胎，库存尚未扣减。开场已降雨、平均积水达到 0.10 或首步选择雨胎（5/6）可豁免。首步后该标记表示实际起步时是否执行了锁胎。
+- 新排位回放头含 `qualifying.tyre_snapshot="q-tyre-1"`，结果保留 `best_tyres`。有应锁轮胎时，正赛头必须携带匹配的 `q_tyre_rule`，湿地豁免也要保留快照供复算。旧排位无标记且无快照时沿用自由选胎。仅有快照的过渡版按罚退后发车位复核。
 
 ## 犯规罚时
 
