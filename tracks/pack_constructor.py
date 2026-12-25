@@ -17,7 +17,7 @@ files += ["tracks/"+name for name in (
     "nomination.py","nomination_probe.py","sport_probe.py","lock_probe.py","stint_probe.py","sport_report.py","test_sport_report.py","test_sport_format.py","SPORT-FORMAT.md",
     "energy_probe.py","energy_report.py","test_energy_weekend.py","ENERGY.md",
     "surface_lab.py","test_tread.py","wet_probe.py","tread_report.py","TREAD.md","surface.py","test_surface.py","multi_probe.py","multi_report.py","MULTI.md","test_countback.py",
-    "race_formats.py","blue_flags.py","blue_pairs.py","ers.py","drivers/ers_passer.py","ers_probe.py","test_ers.py","test_blue_flags.py","test_blue_pairs.py","test_blue_air.py",
+    "race_formats.py","blue_flags.py","blue_pairs.py","ers.py","drivers/ers_passer.py","ers_probe.py","ers_grid.py","test_ers.py","test_blue_flags.py","test_blue_pairs.py","test_blue_air.py",
     "slow_driving.py","test_slow_driving.py","test_finish_review.py","test_recording.py","test_verify.py","test_tournament.py",
     "PROTOCOL.md","CONVERGENCE.md","constructor.py","workshop.py","game.py","gearbox.py","test_gearbox.py","test_grip19.py","duels.py","test_duels.py","dynamics.py","physics.py","pit.py","pit_control.py","pit_probe.py","pit_probe.html","pit_replay.py","test_pit_control.py","test_pit.py","bench.py","legacy_physics.py","contacts.py","test_physics.py","steering.py","suspension.py","race.py",
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",

@@ -138,6 +138,7 @@ class DirectRace(Direct,GrandPrix):
             obs["ers"] = self.ers.header()
             c = obs["car"]
             c.update(energy_capacity_kj=CAPACITY, overtake_available=self.ers.available(self,i),
+                     chase_available=self.ers.chase(self,i),
                      overtake_active=c["overtake"],
                      detection_distance=(self.ers.line-c["s"])%self.length)
         if self.blue_pairs:

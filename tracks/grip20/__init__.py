@@ -94,8 +94,10 @@ class Grid:
         a.straight, a.attack, a.boost = c["straight"], c["attack_ticks"], boost
         if getattr(g,"ers",None):
             mode = g.ers.mode(g,i,cmd) if boost else 0
-            # 1 留给历史物理。 Values 2–4 select ERS without changing the native layout.
+            # 1 留给历史物理。 Values 2–5 select ERS without changing the native layout.
             a.boost = mode+1 if mode else 0
+            if mode == 2 and g.ers.chase(g,i):
+                a.boost = 5
             a.attack = mode == 3
         a.vsc = g.control.vsc
         a.derate = clamp((c.get("temperature",80.)-108.)*.018, 0., .45)

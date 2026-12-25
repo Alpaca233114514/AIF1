@@ -10,6 +10,13 @@ else:
 
 class ERSPasser(Passer):
     def traffic(self, obs, k, speed, aim):
+        c = obs["car"]
+        self.closing = False
+        if obs.get("ers") and c["overtake_available"] and abs(k)<.003 and c["v"]>30:
+            self.closing = any(-8 < (o["s"]-c["s"]+self.length/2)%self.length-self.length/2 < 48 and o["lane"]=="TRACK"
+                               and not o.get("flag") for j,o in enumerate(obs["cars"]) if j!=obs["seat"])
+            if self.closing and speed>85 and self.tight[int(c["s"]/self.ds)%self.n]>3*c["v"]:
+                speed = min(96.,speed+5)
         speed, aim = super().traffic(obs,k,speed,aim)
         if not obs.get("ers"):
             return speed, aim
@@ -31,7 +38,8 @@ class ERSPasser(Passer):
             return command
         _, pedal, steer, boost, pit = command.split()
         c = obs["car"]
-        mode = 2 if boost == "1" else 0
+        # 保留电量用于直道抽头。 Reserve energy for a passing run.
+        mode = 2 if boost == "1" and (c["energy_kj"]>550 or not c["overtake_available"]) else 0
         if float(pedal) > .78:
             # 抽头后再请求高速放电。 Avoid closing directly into a nearby car.
             blocked = any(i != obs["seat"] and other["lane"] == "TRACK" and not other.get("flag")
@@ -40,7 +48,7 @@ class ERSPasser(Passer):
                           for i,other in enumerate(obs["cars"]))
             if blocked and mode:
                 mode = 1
-            elif c["overtake_available"] and not blocked:
+            elif getattr(self,"closing",False) and not blocked:
                 mode = 3
         return f"E {pedal} {steer} {mode} {pit}"
 

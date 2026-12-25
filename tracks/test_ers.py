@@ -62,6 +62,19 @@ class ERSTests(unittest.TestCase):
             cross(g,1100,[(1,2*g.length,.5)])
             self.assertFalse(g.ers.available(g,1))
 
+    def test_chase_window(self):
+        for dt,expected in ((9,False),(10,True),(19,True),(20,False)):
+            g = race()
+            cross(g,100,[(0,g.ers.line,.5)])
+            cross(g,100+dt,[(1,g.ers.line,.5)])
+            self.assertFalse(g.ers.chase(g,1))
+            cross(g,200,[(1,g.length,.5)])
+            self.assertEqual(g.observe(1)["car"]["chase_available"],expected)
+            self.assertFalse(g.ers.available(g,1) and expected)
+            g.control.vsc = 3
+            cross(g,201,[])
+            self.assertFalse(any(g.ers.chasing+g.ers.next_chase))
+
     def test_timing_order_and_interpolation(self):
         g = race(3)
         line = g.ers.line
@@ -94,17 +107,23 @@ class ERSTests(unittest.TestCase):
         self.assertFalse(g.ers.available(g,0))
 
     def test_motor_and_single_budget(self):
-        def run(mode, eligible=True, speed=88., allowance=800., energy=800.):
+        def run(mode, eligible=True, speed=88., allowance=800., energy=800., chase=False):
             g = race(1,allowance=[allowance])
             c = g.cars[0]
             c.update(v=speed,energy_kj=energy)
             g.ers.eligible[0] = eligible
+            g.ers.chasing[0] = chase
             g.step({0:g.decode(0,f"{mode} 2")})
             self.assertAlmostEqual(c["deployment_kw"]*.1,energy-c["energy_kj"])
             self.assertAlmostEqual(c["deployment_kw"]*.1,allowance-c["allowance_kj"])
             return c["deployment_kw"],c["overtake"]
         off,normal,boost,attack = [run(f"E 1 0 {k}") for k in range(4)]
         self.assertTrue(off[0] == 0 < normal[0] < boost[0] < attack[0])
+        chase = run("E 1 0 2",False,chase=True)
+        self.assertTrue(boost[0] < chase[0] < attack[0])
+        self.assertFalse(chase[1])
+        self.assertEqual(chase,run("D 1 0 1",False,chase=True))
+        self.assertEqual(chase,run("E 1 0 3",False,chase=True))
         self.assertTrue(attack[1])
         self.assertFalse(boost[1])
         self.assertEqual(run("E 1 0 3",False),boost)
@@ -114,7 +133,7 @@ class ERSTests(unittest.TestCase):
         self.assertEqual(run("E 1 0 3",energy=0),off)
         self.assertEqual(run("E 1 0 3",speed=99),off)
         self.assertEqual(run("E 1 0 2",speed=96),off)
-        self.assertAlmostEqual(run("E 1 0 2",speed=50)[0],run("E 1 0 3",speed=50)[0])
+        self.assertLess(run("E 1 0 2",speed=50)[0],run("E 1 0 3",speed=50)[0])
 
     def test_replay(self):
         for old in (True,False):

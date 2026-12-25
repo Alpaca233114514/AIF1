@@ -64,6 +64,11 @@ inline Air aero(const Machine& m, const Input& a, const Body& b,
     if (!a.refined && down>0.) front *= 1.-.12*a.draft*(1.-front/down);
     double drag = q*m.drag*(1.+loss)*(1.-.14*a.draft)*(1.-.025*a.relief)
                   *(a.straight ? .78 : 1.)*(1.+.7*yaw);
+    // 直道放电时降低阻力。 Couple drag reduction to powered straight-line deployment.
+    if (a.straight && a.pedal>.7 && a.energy>0. && a.allowance>0.) {
+        if (a.boost == 4. && a.speed*3.6 < 350.) drag *= .70;
+        if (a.boost == 5. && a.speed*3.6 < 345.) drag *= .91;
+    }
     return {front,down-front,drag,roll};
 }
 

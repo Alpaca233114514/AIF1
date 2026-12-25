@@ -8,7 +8,8 @@ export function airflow(kmh,gap,offset) {
 
 export function ersLimits(motor,kmh) {
   const boost=motor*Math.max(0,Math.min(1,(340-kmh)/50))
-  return [0,.6*boost,boost,motor*Math.max(0,Math.min(1,(350-kmh)/13))]
+  return [0,.6*boost,boost,1.55*motor*Math.max(0,Math.min(1,(350-kmh)/13)),
+          1.15*motor*Math.max(0,Math.min(1,(345-kmh)/35))]
 }
 
 export function battery(kw,rating=100) {
@@ -188,8 +189,8 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
     controls.querySelector('.axle').textContent = '前 / 后轴 '+Math.round(current.frontN)+' / '+Math.round(current.rearN)+
       ' N　1 g 制动前移 '+Math.round(current.transfer)+' N'
     const motor = car.power_unit.boost_kw*car.power_unit.deploy/100
-    const [,normal,boost,attack] = ersLimits(motor,speed).map(kw=>battery(kw,car.power_unit.boost_kw).draw.toFixed(1))
-    controls.querySelector('.electric').textContent = `满电放电上限 · 常规 ${normal} / 增压 ${boost} / 超车 ${attack} kW`
+    const [,normal,boost,attack,chase] = ersLimits(motor,speed).map(kw=>battery(kw,car.power_unit.boost_kw).draw.toFixed(1))
+    controls.querySelector('.electric').textContent = `满电放电上限 · 常规 ${normal} / 增压 ${boost} / 追击 ${chase} / 超车 ${attack} kW`
     metrics.forEach(([key,,unit,precision],i)=>{
       const target = controls.querySelector('[data-metric="'+key+'"]')
       target.querySelector('b').textContent = current[key].toFixed(precision)+unit

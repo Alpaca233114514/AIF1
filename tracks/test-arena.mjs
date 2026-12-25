@@ -4,11 +4,11 @@ import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
 import {ersLimits} from './arena-aero.js'
 
-assert.deepEqual(ersLimits(100,290),[0,60,100,100])
-assert.deepEqual(ersLimits(100,315),[0,30,50,100])
-assert.equal(ersLimits(100,337)[3],100)
+assert.deepEqual(ersLimits(100,290).map(Math.round),[0,60,100,155,115])
+assert.deepEqual(ersLimits(100,315).map(Math.round),[0,30,50,155,99])
+assert.equal(ersLimits(100,337)[3],155)
 assert.equal(ersLimits(100,340)[2],0)
-assert.deepEqual(ersLimits(100,350),[0,0,0,0])
+assert.deepEqual(ersLimits(100,350),[0,0,0,0,0])
 
 const source = await readFile(new URL('./aif1-arena.js',import.meta.url),'utf8')
 const garage = await readFile(new URL('./arena-garage.js',import.meta.url),'utf8')
