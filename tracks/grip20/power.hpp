@@ -24,6 +24,16 @@ inline bool coupled_axle(const Body& b, const double (&load)[4], double speed) {
     return true;
 }
 
+// 0/1 保留旧回放语义，新部署档位编码为 2–5。 Preserve legacy inputs and ABI.
+inline double deployment(const Input& a) {
+    if (a.boost == 1.) return a.attack ? 1.65 : clamp((96.-a.speed)/24.,0.,1.);
+    double kmh = a.speed*3.6;
+    if (a.boost == 4.) return 1.55*clamp((350.-kmh)/13.,0.,1.);
+    if (a.boost == 5.) return 1.15*clamp((345.-kmh)/35.,0.,1.);
+    double cap = clamp((340.-kmh)/50.,0.,1.);
+    return a.boost == 2. ? .6*cap : cap;
+}
+
 inline Power powertrain(const Machine& m, const Rules& r, Input& a, Output& out,
                         const Body& b, const double (&load)[4], double speed, double down, double pedal) {
     if (a.gear==-1.) {
@@ -67,7 +77,7 @@ inline Power powertrain(const Machine& m, const Rules& r, Input& a, Output& out,
     if (a.boost && pedal>0.) {
         double reserve = min(1.,a.energy/200.);
         efficiency -= .15*sq(1.-reserve);
-        double request = m.motor*m.deploy*(a.attack ? 1.65 : clamp((96.-a.speed)/24.,0.,1.));
+        double request = m.motor*m.deploy*deployment(a);
         double scale = m.motor/100.;
         double budget = min(a.energy,a.allowance)*efficiency/(scale*H);
         double limit = budget<=100. ? budget : 2.*budget/(.75+sqrt(.5625+.01*budget));

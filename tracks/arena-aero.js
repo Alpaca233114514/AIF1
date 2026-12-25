@@ -6,6 +6,12 @@ export function airflow(kmh,gap,offset) {
   return gap>0 ? [ramp((55-gap)/42),0] : [0,ramp((18+gap)/12)]
 }
 
+export function ersLimits(motor,kmh) {
+  const boost=motor*Math.max(0,Math.min(1,(340-kmh)/50))
+  return [0,.6*boost,boost,1.55*motor*Math.max(0,Math.min(1,(350-kmh)/13)),
+          1.15*motor*Math.max(0,Math.min(1,(345-kmh)/35))]
+}
+
 export function battery(kw,rating=100) {
   const draw=kw*(1+.0025*Math.max(0,kw*100/rating-100))
   return {draw,seconds:800/draw}
@@ -139,7 +145,7 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
     ['重心高度微调',-40,40,1,'mm','suspension','cg_offset_mm',0],
     ['离地间隙',30,75,1,'mm','suspension','ride_height',40,1000],
     ['增压释放',30,100,1,'%','power_unit','deploy'],
-    ['车速',50,340,1,'km/h',null,null,200],
+    ['车速',50,350,1,'km/h',null,null,200],
     ['车心间距',6,65,1,'m',null,null,10],
     ['横向错位',0,3,.1,'m',null,null,0]]
   const metrics = [['down','下压力',' N',1],['drag','空气阻力',' N',1],['ratio','下压力 / 阻力','',3],['front','前轴下压力占比','%',2]]
@@ -183,9 +189,8 @@ export function addAero(slot,d,{saved,saveSetup,specs}) {
     controls.querySelector('.axle').textContent = '前 / 后轴 '+Math.round(current.frontN)+' / '+Math.round(current.rearN)+
       ' N　1 g 制动前移 '+Math.round(current.transfer)+' N'
     const motor = car.power_unit.boost_kw*car.power_unit.deploy/100
-    const attack = battery(motor*1.65,car.power_unit.boost_kw)
-    const normal = battery(motor*Math.min(1,Math.max(0,(96-speed/3.6)/24)),car.power_unit.boost_kw)
-    controls.querySelector('.electric').textContent = 'ERS 满电 '+normal.draw.toFixed(1)+' kW　超车 '+attack.draw.toFixed(1)+' kW'
+    const [,normal,boost,attack,chase] = ersLimits(motor,speed).map(kw=>battery(kw,car.power_unit.boost_kw).draw.toFixed(1))
+    controls.querySelector('.electric').textContent = `满电放电上限 · 常规 ${normal} / 增压 ${boost} / 追击 ${chase} / 超车 ${attack} kW`
     metrics.forEach(([key,,unit,precision],i)=>{
       const target = controls.querySelector('[data-metric="'+key+'"]')
       target.querySelector('b').textContent = current[key].toFixed(precision)+unit

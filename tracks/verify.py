@@ -123,6 +123,7 @@ def _verify(doc, expand):
         if direct and physics == RIGID:
             # Replays recorded before pair protection retain solid lapped traffic.
             energy["blue_collision"] = h.get("blue_collision")
+            energy["legacy_ers"] = "ers" not in h
         if "lap_recharge_kj" in h:
             if not direct:
                 raise ValueError("invalid lap recharge")
@@ -188,11 +189,14 @@ def _verify(doc, expand):
             if a and i in retired and retired[i] <= tick:
                 raise ValueError(f"action after retirement at {turn}")
             if direct and a:
-                fields = ["pedal","steer","boost","pit"] + (["q"] if "qualifying" in h else [])
+                explicit = isinstance(a,dict) and "ers" in a
+                fields = ["pedal","steer","ers" if explicit else "boost","pit"] + (["q"] if "qualifying" in h else [])
                 reverse = isinstance(a,dict) and type(a.get("reverse")) is int and a["reverse"]==1
                 if not isinstance(a,dict) or set(a)!=set(fields+["reverse"] if reverse else fields) or any(type(v) not in (int,float) for v in a.values()):
                     raise ValueError(f"invalid direct action at {turn}")
-                orders[i] = g.decode(i,("R " if reverse else "D ")+" ".join(str(a[key]) for key in fields))
+                if explicit and reverse:
+                    raise ValueError("reverse with ERS")
+                orders[i] = g.decode(i,("R " if reverse else "E " if explicit else "D ")+" ".join(str(a[key]) for key in fields))
                 continue
             if not isinstance(a, dict) or a.keys() - {"v", "left", "boost", "pit","pedal","q"}:
                 raise ValueError(f"invalid action at {turn}")

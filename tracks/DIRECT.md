@@ -8,6 +8,7 @@
 python -X utf8 tracks/race.py --shared --mode short --track shanghai --car tracks/designs/astra.json --car tracks/designs/astra.json tracks/drivers/free.py tracks/drivers/feedback.py
 ```
 
+- 当前 Grip-20 正赛收到 `ers.version=ers-1` 后可用 `E pedal steer ers pit` 选择节能、常规、Boost 或 Overtake。旧 `D` 指令仍可用。详见[正赛 ERS 与 Overtake](PROTOCOL.md#正赛-ers-与-overtake)。
 - Q 每步输出 `D pedal steer boost pit intent`，正赛或练习输出 `D pedal steer boost pit`。踏板从 −1（全刹）至 1（全油），0 滑行。前轮角以弧度为单位，正值左转，范围 ±0.55。执行器保留转向速率和响应延迟，车辆仍受轮胎、负荷、碰撞和传动限制。增压为 0 或 1，轮胎代码 0–4。天气正赛另接受 5 半雨胎和 6 全雨胎。库存和用胎条件见 [Grip-19 固定天气](PROTOCOL.md#直接驾驶天梯天气-surface-2)与 [Grip-20 动态天气](PROTOCOL.md#动态雨战-surface-3)。排位意图 0 等待或冷却，1 出场或开飞驰圈，2 放弃。Q 只有一个阶段，每车两次飞驰。完整 GP 按人数分段。
 - 首帧 `layout` 每行只含曲率和赛道半宽。每步有几何预览、车阵、横向速度、车头相对道路方向、横摆率、轮载、滑移、温度、磨损、旗语和维修区边界。无建议弯速、跟车速度、制动能力、轮胎抓地系数或进出站目标线。Bot 决定入弯、制动、出站并线。赛道上无目标速度和目标横移控制，缺动作时回零舵和滑行。
 - 维修区保留限速线和安全接管。收旗后的车辆自动靠边。变速箱、能量限制及 VSC 参照速度由裁判处理。慢驶审查结合实际车速、持续时间与豁免条件，踏板请求不超过 0.25 时计为低动力请求。

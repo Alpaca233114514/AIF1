@@ -67,6 +67,30 @@ Grip-20 新杯赛和日常天梯按[赛制抽签](GRIP20.md#动态天气)，排�
 
 `D pedal steer boost pit` 中 5 选 INTER，6 选 WET，4 取消。首步可直接选胎。每车另有 4 套半雨胎和 3 套全雨胎，库存见 `car.available_sets`。装胎后抓地仍随当前积水、温度、速度和剩余胎纹变化。正赛回放头和赛后账本的 `surface` 包含 `version="surface-3"`、`weather`（`dry`、`showers` 或 `rain`）和 `seed`。选手观测不含天气类别、种子或抽签凭据。
 
+## 正赛 ERS 与 Overtake
+
+Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头提供 `ers.version = "ers-1"`。排位、单车冲刺和历史录像维持原协议。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测和激活机制。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 当前针对回旋镖项目，以下参数均为 AIF1 的本地规则。计算预算不变。
+
+发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗、温度保护和赛事放电额度，超车资格不会充电。
+
+| ers | 动作 | 满电时电机请求上限 |
+|---|---|---|
+| 0 | 节能 | 不放电，保留制动回收 |
+| 1 | 常规 | 同速 Boost 上限的 60% |
+| 2 | Boost | 290 km/h 及以下为车辆调校功率，之后线性递减到 340 km/h 时为零 |
+| 3 | Overtake | 有资格时保持调校功率的 155% 到 337 km/h，随后线性递减到 350 km/h 时为零。无资格回退到 2 |
+
+检测时差在 [1000, 2000) 毫秒时，改为获得追击资格（上界见 `ers.chase_ms`），激活和清除时机与超车资格相同。此时 `car.chase_available` 为真，2 档请求上限为调校功率的 115%，310 km/h 后线性降至 345 km/h 时为零。两种资格不叠加。相差至少两秒时无辅助。
+
+直道低阻翼开启、踏板大于 0.7、电量和额度均为正且低于对应截止车速时，追击增压与超车档分别额外降低 9% 和 30% 空阻。普通增压和常规档不享受这项减阻。
+
+旧 `D` 的 boost 0 对应节能，1 自动选择有资格时的 3 或无资格时的 2。旧车手无需改动即可参赛。接受新规则的比赛可能跑出不同结果。无 ERS 标记的旧回放保留原 15 步窗口和电机曲线。
+
+- 每站检测线取最后一弯入弯检查点 `ers.detection_m`，激活线为起终点 `ers.activation_m`。按实际进度插值到微秒，同一步内按时间排序。首次过检测线前无资格。与上一辆有效赛车相差严格大于零且小于 `ers.gap_ms`（1000 毫秒）时，下一次完成圈时激活，保持到下一次完成圈重新判定。超车后仍能使用。倒车重复过线不刷新。物理相邻的套圈车也参与检测。
+- VSC、降雨或赛道平均积水达到 0.10 时清除资格和待激活记录。进站、倒车、黄旗及退出比赛的赛车也清除自身资格。恢复后重新检测。主动低阻翼和自然尾流仍独立计算。
+- `car.detection_distance` 为到检测线的米数，`car.overtake_available` 表示当前资格，`car.overtake_active` 表示上一步确实使用了超车放电。兼容字段 `attack_ticks` 在新规则下用 1/0 表示资格，`overtake` 保留实际释放状态。电量与容量为 `energy_kj`、`energy_capacity_kj`（800 kJ），实际放电与回收均值为 `deployment_kw`、`regen_kw`。
+- 示例见 [ERS 车手](drivers/ers_passer.py)。[十站对照脚本](ers_probe.py) 使用同车、同停站计划，分别跑旧规则和新版。该比较同时包含车手部署决策的改变。
+
 ## grip-19 规则周期
 
 单圈 sprint-8、constructor-7，多圈 spec-gp-11、constructor-gp-11，短赛后缀 -short12。沿用动作、赛道边界、处罚和计算预算。2026-12-17 从 Arena 首页复核，链接仍为回旋镖项目。以下参数是 AIF1 本地实验值。
