@@ -1,5 +1,6 @@
 """Multi-lap races on the same track samples and constructor powertrain as Game."""
 from math import floor
+from sys import float_info
 import json
 import legacy_physics
 import pit
@@ -16,6 +17,7 @@ VERSION = "constructor-gp-11"
 REVIEW_VERSION = 3
 CONTACT_RULES = {2:"contact-5", REVIEW_VERSION:"contact-6"}
 CONDUCT = CONTACT_RULES[REVIEW_VERSION]
+Q_TYRE_RULE = "q-tyre-1"
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
@@ -156,16 +158,23 @@ class GrandPrix(Game):
             return None
         if not isinstance(q_tyres, (list, tuple)) or len(q_tyres) != n:
             raise ValueError("q_tyres length mismatch")
+
+        def valid(x, limit=float_info.max):
+            return type(x) in (int, float) and 0 <= x <= limit
+
+        def wheels(values, limit=float_info.max):
+            return isinstance(values, list) and len(values) == 4 and all(valid(v, limit) for v in values)
+
         clean = []
         for snap in q_tyres:
             if snap is None:
                 clean.append(None)
                 continue
-            if (not isinstance(snap, dict) or snap.get("kind") not in (1, 2, 3)
-                    or not isinstance(snap.get("life"), list) or len(snap["life"]) != 4
-                    or not isinstance(snap.get("overrun"), list) or len(snap["overrun"]) != 4
-                    or not isinstance(snap.get("damage"), list) or len(snap["damage"]) != 4
-                    or not isinstance(snap.get("distance"), (int, float)) or snap["distance"] < 0):
+            if (not isinstance(snap, dict) or type(snap.get("kind")) is not int or snap["kind"] not in (1, 2, 3)
+                    or not wheels(snap.get("life"), 1.)
+                    or not wheels(snap.get("overrun"))
+                    or not wheels(snap.get("damage"), .10)
+                    or not valid(snap.get("distance"))):
                 raise ValueError("invalid q_tyre snapshot")
             clean.append(dict(kind=int(snap["kind"]),
                               life=[float(x) for x in snap["life"]],
@@ -182,7 +191,7 @@ class GrandPrix(Game):
                     **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),
-                    **(dict(q_tyre_rule=dict(version="q-tyre-1",tyres=self.q_tyres)) if self.q_tyres else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
+                    **(dict(q_tyre_rule=dict(version=Q_TYRE_RULE,tyres=self.q_tyres)) if self.q_tyres else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
                                   **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
@@ -202,6 +211,11 @@ class GrandPrix(Game):
             if self.control.penalties is not None:
                 fields += ("penalty_s",)
             self.cached = dict(cars=[{k:c[k] for k in fields} for c in self.cars],control=self.control.state())
+            if not self.turn and self.q_tyres:
+                for i, car in enumerate(self.cached["cars"]):
+                    snap = self.starting_snapshot(i)
+                    if snap is not None:
+                        car["compound"] = NAMES[snap["kind"]-1]
             self.encoded_cars = None
             if self.stewards:
                 for i,(car,p) in enumerate(zip(self.cached["cars"],self.pits)):
@@ -219,6 +233,14 @@ class GrandPrix(Game):
         if getattr(self.control, "space", None):
             obs["right_of_way"] = self.control.space.observe(self.control,i)
         c,p,t = self.cars[i],self.pits[i],self.rubber[i]
+        locked = self.q_tyre_locked[i]
+        if not self.turn and self.q_tyres:
+            # 首步只预览，选雨胎仍可豁免。 Preview without consuming a tyre set.
+            snap = self.starting_snapshot(i)
+            locked = snap is not None
+            if locked:
+                t = self.make_tyre(snap["kind"])
+                self.apply_snapshot(t, snap)
         gate = obs["nextCheckpoint"]
         if gate:
             gate["distance"] += self.length*c["completed"]
@@ -228,6 +250,10 @@ class GrandPrix(Game):
                               entry_distance=(c["completed"]+1)*self.length+self.entry-c["s"],
                               speed_limit=self.cap,transit=self.transit,box=self.boxes[i]))
         direct = getattr(self,"direct",False)
+        if self.q_tyres:
+            state["starting_tyre_locked"] = locked
+            if not self.turn and locked:
+                state.update(compound=t.name, wear=round(1. - min(t.life), 4))
         if not direct:
             state["traffic_speed"] = 96.
             if c["lane"]=="TRACK":
@@ -290,6 +316,22 @@ class GrandPrix(Game):
     def make_tyre(self,kind):
         return Tyres(kind,balanced=self.balanced,range_top=self.range_top)
 
+    def starting_snapshot(self, i, choice=0):
+        if not self.q_tyres or choice in (5, 6):
+            return None
+        film = getattr(self, "film", None)
+        if (film and (any(film.rain) or film.average >= .1)) or getattr(self, "weather", None) == "lasting":
+            return None
+        return self.q_tyres[i]
+
+    @staticmethod
+    def apply_snapshot(tyre, snap):
+        tyre.life = snap["life"][:]
+        tyre.overrun = snap["overrun"][:]
+        tyre.damage = snap["damage"][:]
+        tyre.distance = snap["distance"]
+        tyre.refresh()
+
     def fit(self,i,kind):
         c = self.cars[i]
         self.stock[i][kind-1] -= 1
@@ -325,19 +367,11 @@ class GrandPrix(Game):
             if self.stewards and p["phase"]=="COMMITTED":
                 continue
             if self.turn==0:
-                snap = self.q_tyres[i] if self.q_tyres else None
-                film = getattr(self, "film", None)
-                wet_start = bool(choice in (5, 6)
-                                 or (film and (any(film.rain) or film.average >= .1))
-                                 or getattr(self, "weather", None) == "lasting")
-                if snap is not None and not wet_start:
+                snap = self.starting_snapshot(i, choice)
+                if snap is not None:
                     self.fit(i, snap["kind"])
                     t = self.rubber[i]
-                    t.life = snap["life"][:]
-                    t.overrun = snap["overrun"][:]
-                    t.damage = snap["damage"][:]
-                    t.distance = snap["distance"]
-                    t.refresh()
+                    self.apply_snapshot(t, snap)
                     c["wear"] = round(1. - min(t.life), 4)
                     self.q_tyre_locked[i] = True
                 else:

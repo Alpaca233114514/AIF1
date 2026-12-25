@@ -6,12 +6,11 @@ from random import Random
 from arena import core
 from game import PLAY_TRACKS, RIGID, VEHICLE_MODEL, physics_for
 from direct import ALLOWANCE, ENERGY, DirectQ, VERSION as DIRECT
+from grand_prix import Q_TYRE_RULE
 from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
-Q_TYRE_RULE = "q-tyre-1"
 
-
-def locked_q_tyres(report):
+def locked_q_tyres(report, *, legacy_grid=False):
     """经典 FIA F1 排位赛前排锁胎规则：前 min(10, n//2) 名用排位最速圈旧胎起步。"""
     grid = report["grid"]
     n = len(grid)
@@ -19,8 +18,10 @@ def locked_q_tyres(report):
         return None
     lock_n = min(10, n // 2)
     entries = report["entries"]
-    tyres = [entries[entry].get("best_tyre") if pos < lock_n else None
-             for pos, entry in enumerate(grid)]
+    # 先定资格，再按罚退后的席位装胎。 Grid drops must not transfer a tyre lock.
+    ranked = grid if legacy_grid else report.get("raw", grid)
+    locked = set(ranked[:lock_n])
+    tyres = [entries[entry].get("best_tyre") if entry in locked else None for entry in grid]
     return tyres if any(tyres) else None
 
 

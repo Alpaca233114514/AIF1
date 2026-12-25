@@ -144,8 +144,6 @@ class DirectRace(Direct,GrandPrix):
                      chase_available=self.ers.chase(self,i),
                      overtake_active=c["overtake"],
                      detection_distance=self.ers.detection_distance(c["s"], self.length))
-        if self.q_tyres:
-            obs["car"]["starting_tyre_locked"] = self.q_tyre_locked[i]
         if self.blue_pairs:
             # Neither the shared public frame nor other drivers' state is modified.
             obs["non_contact_mask"] = self.blue_pairs.mask[i]

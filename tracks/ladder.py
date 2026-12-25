@@ -767,12 +767,16 @@ def audit_grid(event,race,read):
         raise ValueError("共享排位阵容或重置状态不符")
     cars = dict(zip(race["names"],race["header"]["designs"]))
     sessions = iter(report["sessions"])
+    tyre_formats = set()
 
     def run(stage,entrants,fallback):
         session = next(sessions,None)
         if not session:
             raise ValueError("排位阶段缺失")
         replay = read(session["file"])
+        q = replay["result"]["stats"]["qualifying"]
+        marked = "tyre_snapshot" in replay["header"]["qualifying"]
+        tyre_formats.add((marked, "best_tyres" in q))
         # Both weather ladders were introduced after short Q switched to countback.
         if replay["header"].get("vehicle_model")!=race["header"].get("vehicle_model"):
             raise ValueError("qualifying uses a different vehicle model")
@@ -790,10 +794,15 @@ def audit_grid(event,race,read):
         start = [expected["entries"][i]["allowance_kj"] for i in expected["grid"]]
         if event["energy_rule"]!=ENERGY or race["header"].get("energy_rule")!=dict(version=ENERGY,start_kj=start):
             raise ValueError("race energy does not match qualifying")
-    if "q_tyre_rule" in race["header"]:
-        locked = weekend.locked_q_tyres(expected)
-        if race["header"]["q_tyre_rule"] != dict(version=weekend.Q_TYRE_RULE, tyres=locked):
-            raise ValueError("race starting tyres do not match qualifying")
+    if len(tyre_formats) != 1:
+        raise ValueError("inconsistent qualifying tyre rules")
+    marked, snapshots = tyre_formats.pop()
+    if not snapshots and (marked or race["header"].get("ers",{}).get("version") == "ers-2"):
+        raise ValueError("missing qualifying tyre snapshots")
+    locked = weekend.locked_q_tyres(expected, legacy_grid=not marked)
+    rule = dict(version=weekend.Q_TYRE_RULE, tyres=locked) if locked else None
+    if race["header"].get("q_tyre_rule") != rule:
+        raise ValueError("race starting tyres do not match qualifying")
     if report!=expected or [names[i] for i in expected["grid"]]!=race["names"]:
         raise ValueError("共享排位发车顺序不符")
     by_team = {c["team"]:c for c in event["cars"]}
