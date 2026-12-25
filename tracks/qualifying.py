@@ -1,6 +1,6 @@
 """Timed shared qualifying. Uses GrandPrix traffic, gates and pit handoff."""
-from game import GRIP19
-from grand_prix import GrandPrix
+from game import GRIP19, VEHICLE_MODEL
+from grand_prix import GrandPrix, Q_TYRE_RULE
 from race_control import running
 import pit
 
@@ -60,6 +60,8 @@ class Qualifying(GrandPrix):
         self.queue = []
         self.next_release = 0
         self.lap_log = [[] for _ in self.cars]
+        self.record_tyres = self.rigid and self.vehicle_model == VEHICLE_MODEL
+        self.best_tyres = [None] * n
         self.intent = [1]*n
         self.order, self.best = rank_laps(self.lap_log, self.fallback, countback=self.countback)
         self.shadow = []
@@ -71,6 +73,7 @@ class Qualifying(GrandPrix):
     def header(self):
         return dict(super().header(), qualifying=dict(format=FORMAT, stage=self.stage,
                     seconds=self.deadline//10, attempts=self.attempts, fallback=self.fallback,
+                    **({"tyre_snapshot":Q_TYRE_RULE} if self.record_tyres else {}),
                     **({"release_ms":self.release_ticks*100} if self.release_ticks != 20 else {}),
                     **({"tie_break":COUNTBACK} if self.countback else {})))
 
@@ -139,8 +142,20 @@ class Qualifying(GrandPrix):
         c = self.cars[i]
         start = c["flying_us"]
         if start is not None:
+            prev_best = self.best[i]
+            ms = (end_us-start+500)//1000
+            deleted = c["invalid"]
             self.lap_log[i].append(dict(start_us=start, end_us=end_us,
-                ms=(end_us-start+500)//1000, deleted=c["invalid"]))
+                ms=ms, deleted=deleted))
+            if self.record_tyres and not deleted and (prev_best is None or ms < prev_best):
+                t = self.rubber[i]
+                self.best_tyres[i] = dict(
+                    kind=t.kind,
+                    life=[round(x, 6) for x in t.life],
+                    overrun=[round(x, 6) for x in t.overrun],
+                    damage=[round(x, 6) for x in t.damage],
+                    distance=round(t.distance, 3),
+                )
             c.update(flying_us=None, invalid=None)
             self.order, self.best = rank_laps(self.lap_log, self.fallback, countback=self.countback)
         if c["lane"]!="TRACK":
@@ -205,8 +220,11 @@ class Qualifying(GrandPrix):
 
     def result(self):
         result = super().result()
-        result["stats"]["qualifying"] = dict(order=self.order, best_ms=self.best,
-            attempts=self.lap_log, shadow=self.shadow)
+        q = dict(order=self.order, best_ms=self.best,
+                 attempts=self.lap_log, shadow=self.shadow)
+        if self.record_tyres:
+            q["best_tyres"] = self.best_tyres
+        result["stats"]["qualifying"] = q
         result["score"] = [0 if ms is None else len(self.cars)-self.order.index(i)
                            for i,ms in enumerate(self.best)]
         return result

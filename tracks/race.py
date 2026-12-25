@@ -360,7 +360,7 @@ def main():
     else:
         grid, carry = None, None
         if args.shared:
-            from weekend import qualify as shared_qualify
+            from weekend import locked_q_tyres, qualify as shared_qualify
             grid = shared_qualify(args.track,args.mode,commands,names,designs,args.draw,save,direct=direct,energy=args.energy,physics=args.physics,
                                   aero_model=AERO_TRIAL if args.aero_trial else None)
             order = grid["grid"]
@@ -395,6 +395,10 @@ def main():
             race = partial(race,allowance=[grid["entries"][i]["allowance_kj"] for i in order])
         if args.shared and args.aero_trial:
             race = partial(race, aero_model=AERO_TRIAL)
+        if args.shared and direct and args.physics == RIGID:
+            q_tyres = locked_q_tyres(grid)
+            if q_tyres is not None:
+                race = partial(race, q_tyres=q_tyres)
         result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)
         if grid:
             result["qualifying"] = grid

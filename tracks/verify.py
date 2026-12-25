@@ -8,7 +8,7 @@ from pathlib import Path
 from arena import recording
 
 from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS, RIGID
-from grand_prix import GrandPrix, CONTACT_RULES, CONDUCT
+from grand_prix import GrandPrix, CONTACT_RULES, CONDUCT, Q_TYRE_RULE
 from race_control import SPRINT, CONSTRUCTOR
 
 
@@ -124,6 +124,13 @@ def _verify(doc, expand):
             # Replays recorded before pair protection retain solid lapped traffic.
             energy["blue_collision"] = h.get("blue_collision")
             energy["legacy_ers"] = "ers" not in h
+            if "ers" in h:
+                energy["ers_version"] = h["ers"].get("version", "ers-1")
+        if "q_tyre_rule" in h:
+            rule = h["q_tyre_rule"]
+            if not isinstance(rule, dict) or rule.get("version") != Q_TYRE_RULE:
+                raise ValueError("unsupported q_tyre_rule")
+            energy["q_tyres"] = rule.get("tyres")
         if "lap_recharge_kj" in h:
             if not direct:
                 raise ValueError("invalid lap recharge")
@@ -159,7 +166,13 @@ def _verify(doc, expand):
         g.control.legacy_contact_flags=True
     if not g.balanced and g.sporting and g.control and "flag_passes" not in h:
         g.control.pass_at_crossing=False
-    if g.header() != h or g.frame() != doc["frames"][0]:
+    header = g.header()
+    if "qualifying" in h and "tyre_snapshot" not in h["qualifying"]:
+        # 过渡版本只写结果。 Unmarked Q replays predate the header, not always the snapshots.
+        header["qualifying"].pop("tyre_snapshot", None)
+        if "best_tyres" not in result["stats"]["qualifying"]:
+            g.record_tyres = False
+    if header != h or g.frame() != doc["frames"][0]:
         raise ValueError("wrong rules or starting state")
     snapshots = iter(doc["frames"])
     start = next(snapshots)

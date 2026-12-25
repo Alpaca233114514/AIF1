@@ -43,16 +43,19 @@ class ERSTests(unittest.TestCase):
         for track in PLAY_TRACKS:
             g = DirectRace(2,0,track=track,mode="gp")
             self.assertTrue(0 < g.ers.line < g.length)
+            self.assertEqual(g.ers.version, "ers-2")
+            self.assertEqual(len(g.ers.lines), 2)
             obs = json.loads(g.encode(0))
             self.assertEqual(obs["ers"],g.header()["ers"])
             self.assertEqual(obs["car"]["energy_capacity_kj"],800)
             self.assertFalse(obs["car"]["overtake_available"])
-            self.assertEqual(obs["car"]["detection_distance"],(g.ers.line-g.cars[0]["s"])%g.length)
+            self.assertEqual(obs["car"]["detection_distance"],
+                             g.ers.detection_distance(g.cars[0]["s"], g.length))
             g.decode(0, ERSPasser(obs).command(obs))
 
     def test_detection_and_expiry(self):
         for dt,expected in ((9,True),(10,False),(11,False)):
-            g = race()
+            g = race(ers_version="ers-1")
             cross(g,100,[(0,g.ers.line,.5)])
             cross(g,100+dt,[(1,g.ers.line,.5)])
             self.assertFalse(g.ers.available(g,1))
@@ -64,7 +67,7 @@ class ERSTests(unittest.TestCase):
 
     def test_chase_window(self):
         for dt,expected in ((9,False),(10,True),(19,True),(20,False)):
-            g = race()
+            g = race(ers_version="ers-1")
             cross(g,100,[(0,g.ers.line,.5)])
             cross(g,100+dt,[(1,g.ers.line,.5)])
             self.assertFalse(g.ers.chase(g,1))
@@ -76,13 +79,50 @@ class ERSTests(unittest.TestCase):
             self.assertFalse(any(g.ers.chasing+g.ers.next_chase))
 
     def test_timing_order_and_interpolation(self):
-        g = race(3)
+        g = race(3, ers_version="ers-1")
         line = g.ers.line
         cross(g,100,[(0,line,.9),(1,line,.2)])
         cross(g,110,[(2,line,.8)])
         self.assertEqual(g.ers.pending,[True,False,True])
         cross(g,111,[(1,line,.9)])
         self.assertFalse(g.ers.pending[1])
+
+    def test_ers2_multizone_pit_safe_and_fia_bonus(self):
+        g = race(3, allowance=[12800., 12800., 12800.])
+        z0, z1 = g.ers.lines
+        # 首 25 秒静音期不激活。 First 25 seconds stay inactive.
+        cross(g, 100, [(0, z0, .5)])
+        cross(g, 105, [(1, z0, .5)])
+        self.assertFalse(g.ers.available(g, 1))
+        self.assertEqual(g.cars[1]["allowance_kj"], 12800.)
+        # 25 秒后过第二区段：P1 在 1.5s 内得 Chase (+200 kJ)，不直接充电池。
+        g.cars[1]["energy_kj"] = 400.
+        cross(g, 300, [(0, z1, .5)])
+        cross(g, 315, [(1, z1, .5)])
+        self.assertTrue(g.ers.chase(g, 1))
+        self.assertFalse(g.ers.available(g, 1))
+        self.assertEqual(g.cars[1]["allowance_kj"], 13000.)
+        self.assertEqual(g.cars[1]["energy_kj"], 400.)
+        # 同圈下一区段前车 P1 进站不应清空 P0 记录；P2 对仍在赛道上的 P0 判定 <1s 得 Overtake (+500 kJ)。
+        g.cars[0]["completed"] = g.cars[1]["completed"] = g.cars[2]["completed"] = 1
+        cross(g, 500, [(0, g.length + z0, .5)])
+        cross(g, 504, [(1, g.length + z0, .5)])
+        g.cars[1]["lane"] = "PIT"
+        cross(g, 508, [(2, g.length + z0, .5)])
+        self.assertTrue(g.ers.available(g, 2))
+        self.assertEqual(g.cars[2]["allowance_kj"], 13300.)
+        # 同圈再过下一区段不重复发奖。 Same-lap re-crossing does not double-award.
+        cross(g, 600, [(0, g.length + z1, .5)])
+        cross(g, 605, [(2, g.length + z1, .5)])
+        self.assertEqual(g.cars[2]["allowance_kj"], 13300.)
+        # 升级测试：新圈先拿 Chase (+200)，同圈第二区段追进 <1s 升级 Overtake 只补差额 +300。
+        g.cars[0]["completed"] = g.cars[2]["completed"] = 2
+        cross(g, 800, [(0, 2 * g.length + z0, .5)])
+        cross(g, 815, [(2, 2 * g.length + z0, .5)])
+        self.assertEqual(g.cars[2]["allowance_kj"], 13500.)
+        cross(g, 900, [(0, 2 * g.length + z1, .5)])
+        cross(g, 905, [(2, 2 * g.length + z1, .5)])
+        self.assertEqual(g.cars[2]["allowance_kj"], 13800.)
 
     def test_disable_and_rearm(self):
         g = WeatherRace(2,0,track="monza",mode="short",weather="dry",weather_seed=0)
@@ -136,8 +176,9 @@ class ERSTests(unittest.TestCase):
         self.assertLess(run("E 1 0 2",speed=50)[0],run("E 1 0 3",speed=50)[0])
 
     def test_replay(self):
-        for old in (True,False):
-            g = race(legacy_ers=old)
+        for kw in (dict(legacy_ers=True), dict(ers_version="ers-1"), dict(ers_version="ers-2")):
+            old = kw.get("legacy_ers", False)
+            g = race(**kw)
             g.sample_stride = 0
             rec = Recorder(g,["A","B"],actions_only=True)
             while not g.done:
