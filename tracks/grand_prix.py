@@ -50,6 +50,7 @@ class GrandPrix(Game):
         self.mode = mode
         self.replay_stride = ruleset.replay_stride
         self.finish_review = self.physics in DIRECT_VERSIONS and not legacy_finish_review
+        self.finish_required = self.strategy
         # 原版 Grip-18 已按领跑车计时。 Original Grip-18 used this clock before the replay marker.
         self.leader_clock = mode=="gp" and (self.balanced or (self.finish_review and not legacy_clock))
         self.current_pits = self.physics in PIT_VERSIONS and not (legacy_guidance or legacy_pits)
@@ -191,6 +192,7 @@ class GrandPrix(Game):
                     **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),
+                    **(dict(finish_required=1) if self.finish_required else {}),
                     **(dict(q_tyre_rule=dict(version=Q_TYRE_RULE,tyres=self.q_tyres)) if self.q_tyres else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
@@ -570,7 +572,7 @@ class GrandPrix(Game):
             not self.leader_clock and self.mode == "gp" and when-c["last_lap"] >= 7200 and c["completed"] == leader_laps)
 
     def retire(self,i,reason="driver_retired"):
-        # A process withdrawal is distinct from a classified mechanical stop.
+        # 旧回放区分进程退出和机械停车。 Legacy races could classify mechanical stops.
         if self.balanced and running(self.cars[i]):
             self.withdrawn.add(i)
             self.cars[i]["classified"] = False
@@ -630,7 +632,9 @@ class GrandPrix(Game):
 
     def classify(self):
         for i,c in enumerate(self.cars):
-            c["classified"] = (i not in self.withdrawn and self.winner is not None and c["flag"]!="BLACK" and self.tyre_eligible(c)
+            c["classified"] = (self.winner is not None and i not in self.withdrawn and c["flag"]!="BLACK"
+                               and (not self.finish_required or (c["finish"] is not None and c["flag"]!="RETIRED"))
+                               and self.tyre_eligible(c)
                                and c["completed"]>=floor(.9*self.winner))
 
     def confirm_finish(self,deadline,crossings):

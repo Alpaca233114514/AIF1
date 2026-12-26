@@ -154,6 +154,8 @@ def _verify(doc, expand):
                  classic=h.get("rules") not in ("constructor-4","sprint-5","sprint-6","constructor-5","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),
                  penalties=h.get("rules") in ("constructor-5","sprint-6","constructor-6","sprint-7",CONSTRUCTOR,SPRINT),
                  ghost=h.get("rules") in ("sprint-3", "constructor-2"))
+    if g.multi and "finish_required" not in h:
+        g.finish_required = False
     if g.multi and "pit_accounting" not in h:
         g.live_pit_penalties = False
     if g.multi and getattr(g.control,"space",None) and "pair_review" not in h:

@@ -936,7 +936,8 @@ def audit(events,*,weather_key=None,weather_policy=None):
                 raise ValueError("正赛旗语不符")
             if (None if race["result"]["bots"][i]["dead"] else time_s)!=c["finish"]:
                 raise ValueError("正赛成绩不符")
-        if points([c.copy() for c in event["cars"]],mode)!=event["cars"]:
+        legacy = "finish_required" not in race["header"]
+        if points([c.copy() for c in event["cars"]],mode,legacy_classification=legacy)!=event["cars"]:
             raise ValueError("积分不符")
     return dict(events=len(events),replays=count,ticks=ticks)
 

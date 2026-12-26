@@ -46,6 +46,7 @@ class Qualifying(GrandPrix):
         super().__init__(n, seed, designs, track=track, mode="short" if stage=="Q" else "gp", physics=physics,
                          legacy_limits=legacy_limits,legacy_finish_review=legacy_finish_review,legacy_clock=legacy_clock,
                          aero_model=aero_model,legacy_blue=True)
+        self.finish_required = False
         self.countback = stage=="Q" and getattr(self,"direct",False) and not legacy_timing
         # 旧回放没有放行间隔。 Preserve the original queue for unmarked replays.
         spaced = self.countback and self.rigid and not legacy_release
