@@ -95,7 +95,8 @@ def _verify(doc, expand):
         q = h["qualifying"]
         g = (DirectQ if direct else Qualifying)(*args,**energy,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
                        aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
-                       legacy_release="release_ms" not in q,legacy_clock="leader_clock" not in h,
+                       legacy_release="release_ms" not in q and "starting_tyres" not in q,
+                       legacy_tyres="starting_tyres" not in q,legacy_clock="leader_clock" not in h,
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
     elif "mode" in h:
         factory = DirectRace if direct else GrandPrix

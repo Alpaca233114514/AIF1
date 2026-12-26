@@ -11,7 +11,7 @@ from qualifying import FORMAT, STAGES, Qualifying, stage_plan
 
 
 def locked_q_tyres(report, *, legacy_grid=False):
-    """经典 FIA F1 排位赛前排锁胎规则：前 min(10, n//2) 名用排位最速圈旧胎起步。"""
+    """仅复核旧回放。 Reconstruct legacy qualifying tyre locks for replay audit."""
     grid = report["grid"]
     n = len(grid)
     if n < 4:
