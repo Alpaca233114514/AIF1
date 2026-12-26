@@ -1,46 +1,17 @@
-function mountDemo({tracks,races}) {
-  const root = document.querySelector('aif1-arena').shadowRoot
-  const observer = new MutationObserver(attach)
-  observer.observe(root,{childList:true,subtree:true})
-  attach()
-
-  function attach() {
-    const slot = root.querySelector('.rk-garage .garage-head')?.parentElement
-    const menu = slot?.querySelector('.garage-head .rk-seg')
-    if (!menu || slot.querySelector('.eng')) return
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = '数据分析'
-    const panel = document.createElement('div')
-    panel.className = 'eng'
-    const bp = slot.querySelector('.blueprint')
-    const tools = slot.querySelector('.garage-tools')
-    const label = slot.querySelector('.garage-head small')
-    const original = label.textContent
-    function toggle(on) {
-      panel.hidden = !on
-      bp.style.display = tools.style.display = on?'none':''
-      label.textContent = on?'v9 · 排位赛':original
-      button.setAttribute('aria-pressed',String(on))
-      if (on) for (const tab of menu.children) if (tab!==button) tab.setAttribute('aria-pressed','false')
-    }
-    for (const tab of menu.children) tab.addEventListener('click',()=>toggle(false))
-    menu.append(button)
-    button.onclick = ()=>toggle(true)
-    bp.after(panel)
-    toggle(true)
-    render(panel)
-    slot.style.scrollMarginTop = '86px'
-    requestAnimationFrame(()=>slot.scrollIntoView({block:'start'}))
-  }
+function mountDemo({team,tracks,races,warnings,assumptions}) {
+  document.querySelector('h1').textContent = 'AIF1 / '+team+' · 赛段诊断'
+  const notes = assumptions.map((v,i)=>v==null?'':(i?'基准':'目标')+'缺省版本按 v'+v+' 处理').filter(Boolean)
+  document.querySelector('summary').textContent = '数据说明 · '+warnings.length+' 条提示 '+notes.join(' / ')
+  document.querySelector('pre').textContent = warnings.join('\n') || '未跳过异常记录'
+  render(document.querySelector('.eng'))
 
   function render(panel) {
-    const plus = v=>Math.abs(v)<.005?'0.00':(v>0?'+':'')+v.toFixed(2)
-    const clock = t=>Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0')
-    const avg = key=>(races.reduce((sum,r)=>sum+r[key],0)/races.length).toFixed(2)
-    const cards = [['参赛场次',races.length],['平均发车位',avg('grid')],['平均最终名次',avg('place')],
-      ['完赛率',(100*races.filter(r=>r.status==='完赛').length/races.length).toFixed(1)+'%'],
-      ['累计罚时',races.reduce((sum,r)=>sum+r.penalty_sec,0)+' s']]
+    const plus = v=>Math.abs(v)<.0005?'0.000':(v>0?'+':'')+v.toFixed(3)
+    const clock = t=>Math.floor(t/60)+':'+(t%60).toFixed(3).padStart(6,'0')
+    const cards = [['可比场次',races.length],['赛道',Object.keys(tracks).length],
+      ['可确认落后段',races.flatMap(r=>r.sectors).filter(s=>s.label==='可确认用时落后').length],
+      ['疑似丢时段',races.flatMap(r=>r.sectors).filter(s=>s.label==='疑似丢时').length]]
+    const verdict = s=>s.label+(s.flags.length?' · '+s.flags.join('、'):'')
     panel.innerHTML = `<style>
       .eng{--good:light-dark(#087661,#61d3b3);--bad:light-dark(#bc3821,#ff7966);--hot:var(--accent);font-size:14px;line-height:1.5;border-top:1px solid var(--line)}
       .eng .stats,.eng .plots,.eng .bar,.eng .legend,.eng .detail{display:flex;align-items:center}
@@ -73,9 +44,9 @@ function mountDemo({tracks,races}) {
       .eng .section{font-weight:700;padding:14px 22px 10px}
       .eng .section small{font-weight:400;color:var(--muted);margin-left:10px}
       .eng .eng-matrix{padding:0 22px 12px;border-bottom:1px solid var(--line)}
-      .eng .row{display:grid;grid-template-columns:65px repeat(20,minmax(0,1fr)) 67px;gap:4px;align-items:center;margin:4px 0}
+      .eng .row{display:grid;grid-template-columns:72px repeat(20,minmax(0,1fr)) 80px;gap:4px;align-items:center;margin:4px 0}
       .eng .row button{font:12px var(--mono);min-height:27px;background:color-mix(in srgb,var(--tone) var(--alpha),var(--paper));border:0;border-radius:4px;padding:0;color:var(--ink)}
-      .eng button{cursor:pointer}
+      .eng svg{display:block;width:100%}.eng button{cursor:pointer}
       .eng .row button:first-child{background:transparent;text-align:left;font-size:13px;font-family:inherit}
       .eng .row button:first-child[aria-pressed=true]{color:var(--hot);font-weight:700}
       .eng .row button[data-current]{outline:1px solid var(--ink)}
@@ -95,7 +66,7 @@ function mountDemo({tracks,races}) {
         .eng .section,.eng .focus,.eng .eng-matrix{padding-inline:12px}
         .eng .section small{display:block;margin:4px 0 0}
         .eng .focus{gap:6px}.eng .focus button{display:block;padding:7px}.eng .focus b{display:block;margin:3px 0;font-size:15px}
-        .eng .focus small{display:block;font-size:10px;margin:3px 0}.eng .row{grid-template-columns:42px repeat(20,minmax(0,1fr)) 41px;gap:2px}
+        .eng .focus small{display:block;font-size:10px;margin:3px 0}.eng .row{grid-template-columns:42px repeat(20,minmax(0,1fr)) 55px;gap:2px}
         .eng .row b{font-size:11px}.eng .axis{font-size:9px}.eng .axis span:nth-child(odd):not(:first-child){visibility:hidden}.eng .row button:first-child{font-size:11px}
         .eng .trace svg{font-size:19px}.eng .detail b{font-size:15px}
       }
@@ -116,15 +87,14 @@ function mountDemo({tracks,races}) {
     <div class="stats">${cards.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
     <div class="bar"><strong>赛道诊断</strong><select aria-label="赛道"></select><select aria-label="比赛"></select><span class="meta"></span></div>
     <div class="body"></div>
-    <div class="note">本地 Demo · 29 场排位数据。每场取自己和最快对手各自的最快非起步圈，按 0.5 秒采样估算。全圈等距划分 20 段，灰色表示差距小于 0.025 秒。</div>`
+    <div class="note">基准取${races[0].baseline?"相同条件下指定版本最快圈":"当场最快有效对手圈"}，均排除起步圈。20 个等距赛段按回放插值，正值为落后，灰色差距小于 0.025 秒。可确认仅指采样用时差，不能据此认定驾驶程序有问题。</div>`
     const [track,event] = panel.querySelectorAll('select')
     for (const [key,t] of Object.entries(tracks)) track.add(new Option(t.name,key))
-    track.value = 'spa'
     track.onchange = ()=>{
       selected = null
       event.replaceChildren()
       races.forEach((r,i)=>{
-        if (r.track===track.value) event.add(new Option(`第 ${races.length-i} 场 · ${({dry:'晴天',rain:'雨天',showers:'阵雨'})[r.weather]||r.weather}`,i))
+        if (r.track===track.value) event.add(new Option(`第 ${i+1} 场 · ${r.id} · v${r.version??"?"} · ${({dry:'晴天',rain:'雨天',showers:'阵雨'})[r.weather]||r.weather||"未知天气"}`,i))
       })
       event.onchange()
     }
@@ -132,16 +102,13 @@ function mountDemo({tracks,races}) {
     event.onchange = ()=>{
       const r = races[event.value], t = tracks[r.track], {mine,ref} = r
       const body = panel.querySelector('.body')
-      panel.querySelector('.meta').textContent = `P${r.grid} → P${r.place}　${r.status} · 进站 ${r.stops} 次 · 罚时 ${r.penalty_sec} s`
-      if (!mine) {body.innerHTML='<div class="note">本场没有完整飞驰圈，请切换比赛。</div>';return}
-      const comparable = races.filter(row=>row.track===r.track && row.weather===r.weather && row.mine)
-      function sectors(row) {
-        const delta=row.mine.time.map((v,i)=>v-row.ref.time[i])
-        return Array.from({length:20},(_,i)=>delta[i*10+10]-delta[i*10])
-      }
+      panel.querySelector('.meta').textContent = `参照 ${ref.name}　发车 P${r.grid} · 名次 ${r.place??"—"} · ${r.status??"—"} · 进站 ${r.stops??"—"} · 罚时 ${r.penalty_sec??"—"} s`
+      const comparable = races.filter(row=>row===r || (r.weather && r.version!=null &&
+        row.version===r.version && JSON.stringify(row.group)===JSON.stringify(r.group)))
+      const sectors = row=>row.sectors.map(s=>s.gap)
       const diff = mine.time.map((v,i)=>v-ref.time[i])
       const gaps = sectors(r)
-      const top = gaps.map((gap,i)=>({gap,i})).filter(a=>a.gap>0).sort((a,b)=>b.gap-a.gap).slice(0,3)
+      const top = gaps.map((gap,i)=>({gap,i})).filter(a=>a.gap>=.025).sort((a,b)=>b.gap-a.gap).slice(0,3)
       selected ??= top[0]?.i ?? 0
       const sectorName = j=>'S'+String(j+1).padStart(2,'0')
       const range = j=>Math.round(t.length*j/20)+'–'+Math.round(t.length*(j+1)/20)+' m'
@@ -161,7 +128,7 @@ function mountDemo({tracks,races}) {
         <p>单圈差距　<b style="color:${color(diff[200])}">${plus(diff[200])} s</b></p></div>
         <div class="trace"><div class="legend"><strong>速度 · km/h</strong>
         <span style="color:var(--hot)">━ 自己 L${mine.number}　${clock(mine.seconds)}</span>
-        <span style="color:var(--good)">━ 最快对手 L${ref.number}　${clock(ref.seconds)}</span></div>
+        <span style="color:var(--good)">━ 基准 L${ref.number}　${clock(ref.seconds)}</span></div>
         <svg viewBox="0 0 620 240" preserveAspectRatio="none">
         ${[0,100,200,300,400].map(v=>`<path stroke="var(--line)" d="M38 ${y(v)}h560"/><text x="29" y="${y(v)+5}" text-anchor="end" fill="var(--muted)">${v}</text>`).join('')}
         ${[0,1,2,3,4].map(i=>`<text x="${x(i*50)}" y="228" text-anchor="middle" fill="var(--muted)">${Math.round(t.length*i/4)}m</text>`).join('')}
@@ -170,15 +137,15 @@ function mountDemo({tracks,races}) {
         <polyline points="${line(mine)}" fill="none" stroke="var(--hot)" stroke-width="2.5"/>
         <line y2="203" stroke="var(--ink)" stroke-dasharray="4 4"/>
         <circle r="5" fill="var(--hot)"/><circle r="4" fill="var(--good)"/></svg>
-        <div class="split">${gaps.map((v,i)=>`<button type="button" style="--tone:${color(v)}" title="第 ${i+1} 段　${plus(v)} s"></button>`).join('')}</div></div></div>
+        <div class="split">${gaps.map((v,i)=>`<button type="button" style="--tone:${color(v)}" title="${verdict(r.sectors[i])} · 第 ${i+1} 段　${plus(v)} s"></button>`).join('')}</div></div></div>
         <div class="detail"></div>
-        <div class="section">本场丢时最多的赛段<small>选择赛段，查看速度差和跨场表现</small></div>
-        <div class="focus">${top.map(({i,gap})=>`<button type="button" data-j="${i}"><strong>${sectorName(i)}</strong><small>${range(i)}</small><b>${plus(gap)} s</b></button>`).join('')}</div>
-        <div class="section">同赛道 · 同天气<small>${matrix.length} 场　各段相对当场最快对手的用时差（秒）</small></div>
+        <div class="section">${top.length?"本场丢时最多的赛段":"本场无明显丢时"}<small>选择赛段，查看速度差和跨场表现</small></div>
+        <div class="focus">${top.map(({i,gap})=>`<button type="button" data-j="${i}"><strong>${sectorName(i)}</strong><small>${range(i)} · ${r.sectors[i].label}</small><b>${plus(gap)} s</b></button>`).join('')}</div>
+        <div class="section">同版本 · 同赛道与天气<small>${matrix.length} 场　各段相对所选基准的用时差（秒）</small></div>
         <div class="eng-matrix">
-          <div class="row axis"><span>场次</span>${gaps.map((v,i)=>`<span>${i+1}</span>`).join('')}<span>全圈</span></div>${matrix.map(({id,values})=>`<div class="row" data-id="${id}">
-          <button type="button" aria-pressed="${id===+event.value}">第${races.length-id}场</button>
-          ${values.map((v,i)=>`<button type="button" data-j="${i}" title="${sectorName(i)} · ${range(i)} · ${plus(v)} s" style="--tone:${color(v)};--alpha:${Math.min(70,12+Math.abs(v)*70)}%">${plus(v).replace(/^([+-])0[.]/,'$1.')}</button>`).join('')}
+          <div class="row axis"><span>场次</span>${gaps.map((v,i)=>`<span>${i+1}</span>`).join('')}<span>全圈</span></div>${matrix.map(({id,values,row})=>`<div class="row" data-id="${id}">
+          <button type="button" aria-pressed="${id===+event.value}">第${id+1}场</button>
+          ${values.map((v,i)=>`<button type="button" data-j="${i}" title="${verdict(row.sectors[i])} · ${sectorName(i)} · ${range(i)} · ${plus(v)} s" style="--tone:${color(v)};--alpha:${Math.min(70,12+Math.abs(v)*70)}%">${((v>0?'+':'')+v.toFixed(2)).replace(/^([+-])0[.]/,'$1.')}</button>`).join('')}
           <b>${plus(values.reduce((a,b)=>a+b,0))}</b></div>`).join('')}</div>`
       const svg=body.querySelector('.trace svg')
       const map=body.querySelector('.map')
@@ -196,7 +163,7 @@ function mountDemo({tracks,races}) {
         })
         const lost=matrix.filter(m=>m.values[j]>=.025).length
         detail.innerHTML=`<strong>${sectorName(j)}　${range(j)}</strong>
-          <span>本段 <b style="color:${color(gaps[j])}">${plus(gaps[j])} s</b></span>
+          <span>${verdict(r.sectors[j])}</span><span>本段 <b style="color:${color(gaps[j])}">${plus(gaps[j])} s</b></span>
           <span>${Math.round(i*t.length/200)} m 处　<b style="color:var(--hot)">${mine.speed[i]}</b> / <b style="color:var(--good)">${ref.speed[i]}</b> km/h</span>
           <span>同天气 <strong>${lost} / ${matrix.length}</strong> 场落后</span>`
       }
