@@ -17,6 +17,7 @@ import {bindTyres,arenaTyres} from './tyre-wear.js'
 import {motion,rig,place,powerStatus,pitGhost,prepareGhostCars,releaseCar,showGuide} from './motion.js'
 import {bindDetail,updateDetail,bindRearLights,updateRearLights} from './car-detail.js'
 import {paintAtlas,wrapTexture,alignRaceWrap,separateWrapUV,racePaint,finishSill,unwrapRaceCar} from './paint.js'
+import {fantasque,drawFantasque} from './fantasque.js'
 import {autumn,drawWrap} from './autumn.js'
 
 async function asset(file,signal) {
@@ -84,6 +85,11 @@ async function sidePanel(src,signal) {
 function makeCar(base,color,design,atlas,map,contact,original) {
   const car=base.clone()
   const paint=original?null:racePaint(base.getObjectByName('BODY_1').material,map,color)
+  if(map?.userData.fantasque){
+    paint.clearcoat=.35
+    paint.roughness=.38
+    paint.metalness=.10
+  }
   car.traverse(o=>{
     if(!o.isMesh)return
     o.castShadow=o.receiveShadow=true
@@ -252,7 +258,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
     const maps=new Map(),numbered=new Set()
-    let hasArt=false,numbersCar,autumnCar
+    let hasArt=false,numbersCar,autumnCar,fantasqueCar
     if(liveries.length) {
       const unique=new Map(liveries.map(t=>[t.key,t]))
       for(const [key,t] of unique){
@@ -271,6 +277,10 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       try {
         signal.throwIfAborted()
         base.updateMatrixWorld(true)
+        if(liveries.some(t=>t.layout==='fantasque')){
+          fantasqueCar=base.clone()
+          unwrapRaceCar(fantasqueCar,fantasque)
+        }
         if(liveries.some(t=>t.layout==='autumn')){
           // Only split seams on the optional car. Stock meshes stay shared.
           autumnCar=base.clone()
@@ -279,7 +289,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         let i=0
         for(const t of unique.values()){
           const img=images[i++]
-          if(t.layout!=='autumn'){
+          if(t.layout!=='autumn'&&t.layout!=='fantasque'){
             if(img)hasArt=true
             else numbered.add(t.key)
             if(img&&t.baked){
@@ -291,7 +301,9 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
             }else maps.set(t.key,paintAtlas({...t,numbered:!img},img,.5))
             continue
           }
-          const map=new T.CanvasTexture(drawWrap(img,{panel:true,scale:.5}))
+          const ship=t.layout==='fantasque'
+          const map=new T.CanvasTexture(ship?drawFantasque(t,img,.5):drawWrap(img,{panel:true,scale:.5}))
+          if(ship)map.userData.fantasque=true
           map.colorSpace=T.SRGBColorSpace
           map.flipY=false
           map.anisotropy=8
@@ -314,7 +326,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     cars=replay.names.map((name,i)=>{
       const t=liveries[i]
       const original=originals.get(t?.key)
-      const chassis=original??(t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base)
+      const chassis=original??(t?.layout==='fantasque'?fantasqueCar:t?.layout==='autumn'?autumnCar:numbered.has(t?.key)?numbersCar:base)
       const car=makeCar(chassis,colors[i],replay.designs?.[i],atlas,maps.get(t?.key)??null,contact,!!original)
       const compounds=replay.poseKeys?.includes('compound')
       if(compounds||replay.physics==='grip-20')bindTyres(car,i,compounds&&compoundColor,k=>stateAt(k,i,0))

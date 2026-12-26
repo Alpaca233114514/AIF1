@@ -11,6 +11,7 @@ function wrap(no,label,name,palette,credit=fish){
 }
 
 export const personal={
+  'irreel':{...wrap('45','LE FANTASQUE','Irréel','ff7410 101015 fff3d8 8e1018 101015','renellis-dev'),layout:'fantasque',variant:'b'},
   adachi:{...wrap('00','adachi','安达与岛村','22243f 181932 ee4559 ffc56c fff5da','soyo174'),blend:true,layout:'autumn'},
   yakumo:{...wrap('08','YAKUMO','Yakumo','6649ce 281957 c75ae2 8acbff ffffff','Subitto'),layout:'s01'},
   saigyouji:{...wrap('09','SAIGYOUJI','Saigyouji','417cdb 15254a 60acff b5ddff e0efff','Subitto'),layout:'s01'},

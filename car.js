@@ -4,6 +4,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {paintAtlas,wrapTexture,racePaint,separateWrapUV,alignRaceWrap,unwrapRaceCar} from './paint.js'
 import {autumn,drawWrap,edition,panelRect} from './itasha/autumn.js'
+import {fantasque,drawFantasque} from './itasha/fantasque.js'
 import {teams,personal} from './liveries.js'
 
 export {teams}
@@ -53,7 +54,8 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
       const active=panels.map(o=>o.geometry)
       try{
         panels.forEach((o,i)=>{o.geometry=original[i]})
-        if(mode==='autumn')unwrapRaceCar(car,autumn)
+        if(mode==='fantasque')unwrapRaceCar(car,fantasque)
+        else if(mode==='autumn')unwrapRaceCar(car,autumn)
         else{
           separateWrapUV(shell)
           alignRaceWrap(shell,mode==='numbers')
@@ -104,14 +106,15 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
     }
     try{
       if(id!==revision)return false
-      const numbered=!!team&&!special&&!img
-      const mode=!team?null:special?'autumn':numbered?'numbers':'art'
+      const ship=team?.layout==='fantasque'
+      const numbered=!!team&&!special&&!ship&&!img
+      const mode=!team?null:ship?'fantasque':special?'autumn':numbered?'numbers':'art'
       const next=geometry(mode)
       let map=null,panel=false
-      if(special){
+      if(special||ship){
         // The garage's own WebP already includes the frame and portrait crop.
         panel=blob?.type==='image/webp'&&img?.width===panelRect[2]&&img.height===panelRect[3]
-        map=new T.CanvasTexture(drawWrap(img,{panel:custom?.panel||panel}))
+        map=new T.CanvasTexture(ship?drawFantasque(team,img):drawWrap(img,{panel:custom?.panel||panel}))
         map.colorSpace=T.SRGBColorSpace
         map.flipY=false
         map.anisotropy=8
@@ -125,6 +128,11 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
       const previous=paint.map
       // Keep a stable material reference for the real-time reflection pass.
       paint.copy(map?racePaint(blank,map):blank)
+      if(ship){
+        paint.clearcoat=.35
+        paint.roughness=.38
+        paint.metalness=.10
+      }
       if(special){
         paint.vertexColors=false
         paint.clearcoat=.22
