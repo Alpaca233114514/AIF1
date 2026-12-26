@@ -18,6 +18,7 @@ def stage_plan(n, mode):
 
 COUNTBACK = "second-lap-1"
 RELEASE_TICKS = 110
+SHORT_RELEASE = {8: RELEASE_TICKS, 12: 100}
 
 
 def rank_laps(laps, fallback, *, countback=False):
@@ -38,7 +39,7 @@ def rank_laps(laps, fallback, *, countback=False):
 class Qualifying(GrandPrix):
     def __init__(self, n, seed, designs=None, *, track, stage, fallback=None, physics=GRIP19,
                  legacy_limits=False, legacy_finish_review=False, aero_model=None, legacy_timing=False, legacy_clock=True,
-                 legacy_release=False):
+                 legacy_release=False, legacy_tyres=False):
         if stage not in STAGES or (stage != "Q" and stage != stage_plan(n, "gp")[0]):
             raise ValueError("人数与排位阶段不符")
         seconds, self.cut = STAGES[stage]
@@ -47,8 +48,8 @@ class Qualifying(GrandPrix):
                          aero_model=aero_model,legacy_blue=True)
         self.countback = stage=="Q" and getattr(self,"direct",False) and not legacy_timing
         # 旧回放没有放行间隔。 Preserve the original queue for unmarked replays.
-        spaced = self.countback and self.rigid and n == 8 and not legacy_release
-        self.release_ticks = RELEASE_TICKS if spaced else 20
+        spaced = self.countback and self.rigid and not legacy_release
+        self.release_ticks = SHORT_RELEASE.get(n, 20) if spaced else 20
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):
@@ -60,7 +61,9 @@ class Qualifying(GrandPrix):
         self.queue = []
         self.next_release = 0
         self.lap_log = [[] for _ in self.cars]
-        self.record_tyres = self.rigid and self.vehicle_model == VEHICLE_MODEL
+        current = self.rigid and self.vehicle_model == VEHICLE_MODEL
+        self.free_start = current and not legacy_tyres and not legacy_release
+        self.record_tyres = current and legacy_tyres
         self.best_tyres = [None] * n
         self.intent = [1]*n
         self.order, self.best = rank_laps(self.lap_log, self.fallback, countback=self.countback)
@@ -73,6 +76,7 @@ class Qualifying(GrandPrix):
     def header(self):
         return dict(super().header(), qualifying=dict(format=FORMAT, stage=self.stage,
                     seconds=self.deadline//10, attempts=self.attempts, fallback=self.fallback,
+                    **({"starting_tyres":"free"} if self.free_start else {}),
                     **({"tyre_snapshot":Q_TYRE_RULE} if self.record_tyres else {}),
                     **({"release_ms":self.release_ticks*100} if self.release_ticks != 20 else {}),
                     **({"tie_break":COUNTBACK} if self.countback else {})))

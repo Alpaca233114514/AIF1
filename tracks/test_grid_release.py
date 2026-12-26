@@ -25,18 +25,26 @@ class ReleaseTests(unittest.TestCase):
                          [i*RELEASE_TICKS for i in range(8)])
 
     def test_replay_release_interval(self):
-        for legacy in (True, False):
-            game = DirectQ(8, 0, track="monza", stage="Q", legacy_release=legacy)
+        for n, legacy in ((8, True), (8, False), (12, True), (12, False)):
+            game = DirectQ(n, 0, track="monza", stage="Q", legacy_release=legacy, legacy_tyres=legacy)
             game.sample_stride = 0
-            rec = Recorder(game, list("abcdefgh"), actions_only=True)
-            bots = [Driver(game.observe(i)) for i in range(8)]
+            rec = Recorder(game, [str(i) for i in range(n)], actions_only=True)
+            bots = [Driver(game.observe(i)) for i in range(n)]
             while not game.done:
                 moves = {i:game.decode(i, bot.command(game.observe(i)))
                          for i,bot in enumerate(bots) if game.driver_active(i)}
                 rec.append(game.step(moves), game.turn, game.done)
             rec.doc["result"] = game.result()
+            ticks = 20 if legacy else (110 if n == 8 else 100)
+            self.assertEqual([c["release_turn"] for c in game.cars], [i*ticks for i in range(n)])
+            q = rec.doc["header"]["qualifying"]
+            self.assertEqual(q.get("release_ms", 2000), ticks*100)
             self.assertEqual(verify(rec.doc), game.turn)
-            rec.doc["header"]["qualifying"]["release_ms"] = 8000
+            if not legacy:
+                del q["release_ms"]
+                with self.assertRaises(ValueError):
+                    verify(rec.doc)
+            q["release_ms"] = 11000 if n == 12 else 10000
             with self.assertRaises(ValueError):
                 verify(rec.doc)
 
@@ -46,6 +54,8 @@ class ReleaseTests(unittest.TestCase):
             (DirectQ, 8, "Q", {"physics": "grip-19"}),
             (DirectQ, 8, "Q", {"legacy_timing": True}),
             (DirectQ, 8, "Q3", {}),
+            (DirectQ, 12, "Q2", {}),
+            (DirectQ, 12, "Q", {"physics": "grip-19"}),
             (DirectQ, 7, "Q", {}),
             (DirectQ, 22, "Q", {}),
             (Qualifying, 8, "Q", {}),

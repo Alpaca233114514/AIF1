@@ -27,8 +27,48 @@ class QTyreLockTests(unittest.TestCase):
             with self.subTest(key=key,value=value), self.assertRaises(ValueError):
                 DirectRace._validate_q_tyres([dict(sample_snap(), **{key:value})], 1)
 
+    def test_free_start_weekend(self):
+        for n, mode in ((8, "short"), (12, "short"), (12, "gp")):
+            names = [str(i) for i in range(n)]
+            designs = [PRESETS[0]] * n
+            docs = {}
+
+            def run(stage, entrants, fallback):
+                size = len(entrants)
+                g = DirectQ(size, 0, designs[:size], track="monza", stage=stage, fallback=fallback)
+                self.assertEqual(g.header()["qualifying"]["starting_tyres"], "free")
+                self.assertNotIn("tyre_snapshot", g.header()["qualifying"])
+                result = dict(g.result(), match_wall_exceeded=False,
+                              bots=[dict(faults=[]) for _ in entrants])
+                q = result["stats"]["qualifying"]
+                self.assertNotIn("best_tyres", q)
+                q["best_ms"] = [81000+i for i in range(size)]
+                docs[stage] = dict(header=g.header(), names=[names[i] for i in entrants], result=result)
+                return docs[stage], stage
+
+            report = weekend("monza", mode, names, designs, 0, run, direct=True, physics=RIGID)
+            self.assertIsNone(locked_q_tyres(report))
+            grid = [names[i] for i in report["grid"]]
+            event = dict(qualifying=report, track="monza", distance=mode, cars=[
+                dict(team=r["driver"], qualifying=r["best_ms"]/1000, q_faults=0, q_file=r["file"],
+                     cached=False, grid=grid.index(r["driver"])+1) for r in report["entries"]])
+            game = DirectRace(n, 0, designs, track="monza", mode=mode)
+            race = dict(names=grid, header=game.header())
+            self.assertNotIn("q_tyre_rule", race["header"])
+            audit_grid(event, race, docs.get)
+            game.step({i:game.decode(i, f"D 0 0 0 {3-i%3}") for i in range(n)})
+            self.assertEqual([t.kind for t in game.rubber], [3-i%3 for i in range(n)])
+            self.assertFalse(any(game.q_tyre_locked))
+            race["header"]["q_tyre_rule"] = dict(version=Q_TYRE_RULE, tyres=[sample_snap()]*n)
+            with self.assertRaises(ValueError):
+                audit_grid(event, race, docs.get)
+            del race["header"]["q_tyre_rule"]
+            del next(iter(docs.values()))["header"]["qualifying"]["starting_tyres"]
+            with self.assertRaises(ValueError):
+                audit_grid(event, race, docs.get)
+
     def test_qualifying_replay_generations(self):
-        g = DirectQ(2, 0, track="monza", stage="Q", physics=RIGID)
+        g = DirectQ(2, 0, track="monza", stage="Q", physics=RIGID, legacy_tyres=True)
         g.sample_stride = 0
         rec = Recorder(g, ["A", "B"], actions_only=True)
         while not g.done:
@@ -52,7 +92,7 @@ class QTyreLockTests(unittest.TestCase):
         names = list("ABCD")
         designs = [PRESETS[0]]*4
         def run(stage, entrants, fallback):
-            g = DirectQ(4, 0, designs, track="monza", stage=stage, fallback=fallback, physics=RIGID)
+            g = DirectQ(4, 0, designs, track="monza", stage=stage, fallback=fallback, physics=RIGID, legacy_tyres=True)
             result = g.result()
             result.update(match_wall_exceeded=False,bots=[dict(faults=[]) for _ in names])
             result["stats"]["qualifying"].update(best_ms=[81000+i for i in range(4)],
@@ -84,7 +124,7 @@ class QTyreLockTests(unittest.TestCase):
             audit_grid(event,race,lambda _:old_q)
 
     def test_qualifying_captures_best_valid_tyre_only(self):
-        g = DirectQ(2, 0, [PRESETS[0]] * 2, track="monza", stage="Q", physics=RIGID)
+        g = DirectQ(2, 0, [PRESETS[0]] * 2, track="monza", stage="Q", physics=RIGID, legacy_tyres=True)
         for i, c in enumerate(g.cars):
             c["lane"] = "TRACK"
         g.fit(0, 1)
