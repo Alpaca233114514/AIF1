@@ -14,6 +14,7 @@ import time
 import uuid
 
 from arena import core
+from ers import DUAL_ZONE_VERSIONS
 from constructor import FIELDS, Machine
 from game import (Game, IDS, CIRCUITS, ROOT, GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_3,
                   VEHICLE_4, VEHICLE_5, VEHICLE_6, PREVIOUS_VEHICLE, COUPLED_MODELS, carry_over, physics_for)
@@ -797,7 +798,7 @@ def audit_grid(event,race,read):
     if len(tyre_formats) != 1:
         raise ValueError("inconsistent qualifying tyre rules")
     free, marked, snapshots = tyre_formats.pop()
-    if not free and not snapshots and (marked or race["header"].get("ers",{}).get("version") == "ers-2"):
+    if not free and not snapshots and (marked or race["header"].get("ers",{}).get("version") in DUAL_ZONE_VERSIONS):
         raise ValueError("missing qualifying tyre snapshots")
     locked = weekend.locked_q_tyres(expected, legacy_grid=not marked) if snapshots else None
     rule = dict(version=weekend.Q_TYRE_RULE, tyres=locked) if locked else None

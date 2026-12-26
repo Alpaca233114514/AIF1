@@ -43,7 +43,7 @@ class ERSTests(unittest.TestCase):
         for track in PLAY_TRACKS:
             g = DirectRace(2,0,track=track,mode="gp")
             self.assertTrue(0 < g.ers.line < g.length)
-            self.assertEqual(g.ers.version, "ers-2")
+            self.assertEqual(g.ers.version, "ers-3")
             self.assertEqual(len(g.ers.lines), 2)
             obs = json.loads(g.encode(0))
             self.assertEqual(obs["ers"],g.header()["ers"])
@@ -175,8 +175,40 @@ class ERSTests(unittest.TestCase):
         self.assertEqual(run("E 1 0 2",speed=96),off)
         self.assertLess(run("E 1 0 2",speed=50)[0],run("E 1 0 3",speed=50)[0])
 
+    def test_overtake_tuning_and_legacy_physics(self):
+        def sample(version, mode, *, speed=280., chase=False, eligible=True):
+            g = race(1, ers_version=version)
+            g.cars[0].update(v=speed/3.6, energy_kj=800.)
+            g.ers.eligible[0] = eligible and not chase
+            g.ers.chasing[0] = chase
+            g.step({0:g.decode(0, f"E 1 0 {mode} 2")})
+            self.assertTrue(g.cars[0]["straight"])
+            grid = g.engine.grid
+            m, y = grid.machines[0], grid.outputs[0]
+            return y.motor/(m.motor*m.deploy), y.drag
+
+        current = race().ers.header()
+        previous = race(ers_version="ers-2").ers.header()
+        self.assertEqual(current, dict(previous, version="ers-3"))
+        for mode in (0, 1, 2):
+            self.assertEqual(sample(None, mode), sample("ers-2", mode))
+        self.assertEqual(sample(None, 3, eligible=False), sample(None, 2))
+        chase = sample(None, 2, chase=True)
+        self.assertEqual(chase, sample("ers-2", 2, chase=True))
+        self.assertAlmostEqual(chase[0], 1.15)
+        boost_drag = sample(None, 2)[1]
+        # 物理子步内速度已分化。 Allow for speed changes between aero samples.
+        self.assertAlmostEqual(chase[1]/boost_drag, .91, delta=.003)
+        for version, power, drag in ((None, 1.25, .85), ("ers-2", 1.55, .70), ("ers-1", 1.55, .70)):
+            with self.subTest(version=version):
+                motor, resistance = sample(version, 3)
+                self.assertAlmostEqual(motor, power)
+                self.assertAlmostEqual(resistance/boost_drag, drag, delta=.005)
+                self.assertAlmostEqual(sample(version, 3, speed=337)[0], power)
+                self.assertAlmostEqual(sample(version, 3, speed=343)[0], power*7/13)
+
     def test_replay(self):
-        for kw in (dict(legacy_ers=True), dict(ers_version="ers-1"), dict(ers_version="ers-2")):
+        for kw in (dict(legacy_ers=True), dict(ers_version="ers-1"), dict(ers_version="ers-2"), {}):
             old = kw.get("legacy_ers", False)
             g = race(**kw)
             g.sample_stride = 0

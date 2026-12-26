@@ -24,11 +24,12 @@ inline bool coupled_axle(const Body& b, const double (&load)[4], double speed) {
     return true;
 }
 
-// 0/1 保留旧回放语义，新部署档位编码为 2–5。 Preserve legacy inputs and ABI.
+// 4 保留旧超车档。 Keep the original Overtake curve for ers-1 and ers-2.
 inline double deployment(const Input& a) {
     if (a.boost == 1.) return a.attack ? 1.65 : clamp((96.-a.speed)/24.,0.,1.);
     double kmh = a.speed*3.6;
     if (a.boost == 4.) return 1.55*clamp((350.-kmh)/13.,0.,1.);
+    if (a.boost == 6.) return 1.25*clamp((350.-kmh)/13.,0.,1.);
     if (a.boost == 5.) return 1.15*clamp((345.-kmh)/35.,0.,1.);
     double cap = clamp((340.-kmh)/50.,0.,1.);
     return a.boost == 2. ? .6*cap : cap;

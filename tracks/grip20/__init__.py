@@ -3,6 +3,7 @@ from ctypes import byref, memmove, sizeof
 
 from contacts import Motion
 from dynamics import CAPACITY, SUBSTEPS, clamp
+from ers import VERSION as ERS_VERSION
 import gearbox
 from steering import WHEELBASE
 from suspension import TRACK
@@ -94,10 +95,12 @@ class Grid:
         a.straight, a.attack, a.boost = c["straight"], c["attack_ticks"], boost
         if getattr(g,"ers",None):
             mode = g.ers.mode(g,i,cmd) if boost else 0
-            # 1 留给历史物理。 Values 2–5 select ERS without changing the native layout.
+            # 旧录像保留 4 档编码。 Code 6 changes only the Overtake tune, not the native layout.
             a.boost = mode+1 if mode else 0
             if mode == 2 and g.ers.chase(g,i):
                 a.boost = 5
+            elif mode == 3 and g.ers.version == ERS_VERSION:
+                a.boost = 6
             a.attack = mode == 3
         a.vsc = g.control.vsc
         a.derate = clamp((c.get("temperature",80.)-108.)*.018, 0., .45)

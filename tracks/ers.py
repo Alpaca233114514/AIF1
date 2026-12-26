@@ -2,7 +2,8 @@
 from race_control import running
 
 LEGACY_VERSION = "ers-1"
-VERSION = "ers-2"
+VERSION = "ers-3"
+DUAL_ZONE_VERSIONS = ("ers-2", VERSION)
 GAP_MS = 1000
 CHASE_MS = 2000
 FIRST_ACTIVE_TURN = 250
@@ -12,17 +13,17 @@ CHASE_BONUS_KJ = 200.0
 
 class RaceERS:
     def __init__(self, game, version=VERSION):
-        if version not in (LEGACY_VERSION, VERSION):
+        if version not in (LEGACY_VERSION, *DUAL_ZONE_VERSIONS):
             raise ValueError(f"unsupported ERS version: {version}")
         self.version = version
         self.line = game.checkpoints[-3]["s"]
-        if version == VERSION:
+        if version in DUAL_ZONE_VERSIONS:
             mid = round(game.length * 0.5, 2)
             self.lines = sorted(set((mid, self.line)))
         else:
             self.lines = [self.line]
         n = len(game.cars)
-        self.seen = [(-1, -1)] * n if version == VERSION else [-1] * n
+        self.seen = [(-1, -1)] * n if version in DUAL_ZONE_VERSIONS else [-1] * n
         self.pending = [False] * n
         self.eligible = [False] * n
         self.chasing = [False] * n
@@ -34,7 +35,7 @@ class RaceERS:
     def header(self):
         base = dict(version=self.version, detection_m=self.line, activation_m=0,
                     gap_ms=GAP_MS, chase_ms=CHASE_MS)
-        if self.version == VERSION:
+        if self.version in DUAL_ZONE_VERSIONS:
             base.update(detection_zones=self.lines, first_active_turn=FIRST_ACTIVE_TURN,
                         overtake_bonus_kj=OVERTAKE_BONUS_KJ, chase_bonus_kj=CHASE_BONUS_KJ)
         return base
