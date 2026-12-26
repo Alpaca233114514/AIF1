@@ -1309,17 +1309,21 @@
       .filter(Boolean).join(' · ')
     section.querySelector('h2').textContent = title
     // 以裁判得分为准，保留同分并列。 Keep referee order and ties.
-    const order = names.map((_, i) => i).sort((a, b) => score[b] - score[a])
-    const rows = order.map(i => {
+    const results = names.map((name, i) => {
       const car = stats.cars[i]
       const dq = car.flag === 'BLACK' || car.status === 'DSQ'
-      const out = car.flag === 'RETIRED' || car.retired || car.classified === false
+      const out = car.flag === 'RETIRED' || car.retired || car.status === 'DNF' || car.classified === false
       const raw = car.classified ? car.lap_start ?? car.finish : car.finish
       const time = car.adjusted_time ?? (Number.isFinite(raw) ? raw + (car.penalty_s || 0) + (car.finish_adjustment_s || 0) : null)
       const ranked = !dq && !out && Number.isFinite(time)
-      return [ranked ? order.findIndex(j => score[j] === score[i]) + 1 : '—', names[i],
+      return {score:score[i], ranked, cells:[name,
         car.completed, car.stops, hasTime(car.best_lap) ? clock(car.best_lap) : null,
-        ranked ? clock(time) : dq ? 'DSQ' : car.classified === false && car.finish != null ? 'NC' : 'DNF']
+        ranked ? clock(time) : dq ? 'DSQ' : car.classified === false && car.finish != null ? 'NC' : 'DNF']}
+    })
+    results.sort((a,b) => Number(b.ranked)-Number(a.ranked) || b.score-a.score)
+    const rows = results.map(r => {
+      const place = r.ranked ? results.findIndex(other => other.score === r.score) + 1 : '—'
+      return [place, ...r.cells]
     })
     const content = node('div')
     table(content, title, [['名次'], ['车手'], ['圈数','detail'], ['进站'], ['最快圈','optional'], ['最终成绩','score']], rows)
@@ -2158,8 +2162,9 @@
       hud.guideSpeed=v
       pace.textContent=Math.max(0,Math.round(v*3.6))
       if (hud.tower) hud.tower.update(get,at,i,t,pos)
+      else if (['BLACK','RETIRED'].includes(get('flag'))) pos.textContent='—'
       else if (at===frames.length-1 && replay.score) {
-        pos.textContent='P'+(1+replay.score.filter(score=>score>replay.score[i]).length)
+        pos.textContent='P'+(1+replay.score.filter((score,j)=>score>replay.score[i]&&!['BLACK','RETIRED'].includes(get('flag',j))).length)
       } else pos.textContent='P'+(replayOrder(replay,at,get).indexOf(i)+1)
       const draw=get('deployment_kw'),regen=get('regen_kw'),energy=get('energy_kj')
       const state=get('overtake')?'超车释放':regen>2?'制动回收':draw>1?'电力增压':get('straight')?'直道减阻':'常规'

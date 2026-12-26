@@ -227,11 +227,32 @@ export function drawTrackMap(mini,track,box){
   return toMap
 }
 
+export function raceOrder(cars,gp,atEnd,length,checkpoints){
+  function progress(c){
+    if(gp){
+      if(atEnd)return (c.completed+1)*10000-raceTime(c)
+      const distance=c.ghost&&c.finish?c.completed*length:c.s
+      return distance-(c.finish?raceTime(c):0)*.00001
+    }
+    if(c.finish)return length+301-raceTime(c)
+    return atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
+  }
+  const scores=cars.map(c=>c.flag==='BLACK'||c.flag==='RETIRED'||(gp&&atEnd&&!c.classified)
+    ? -Infinity : progress(c))
+  const ranking=cars.map((_,i)=>i).sort((i,j)=>scores[j]-scores[i])
+  const ranks=[]
+  ranking.forEach((i,j)=>{
+    const prev=ranking[j-1]
+    ranks[i]=scores[i]===-Infinity?null:j&&scores[i]===scores[prev]?ranks[prev]:j+1
+  })
+  return {ranking,ranks,progress}
+}
+
 export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,atEnd,compoundColor}){
   const board=$('#board'),leader=cars[ranking[0]]
   const car=cars[focus]
   write($('#driverName'),names[focus])
-  write($('#position'),pad(rank(focus)))
+  write($('#position'),rank(focus)==null?'—':pad(rank(focus)))
   write($('#field'),'/ '+pad(cars.length))
   if(board.childElementCount!==cars.length){
     board.replaceChildren(...cars.map(()=>{
@@ -259,7 +280,7 @@ export function standings({cars,names,carColors,ranking,rank,focus,progress,gp,a
       row.title='跟随 '+names[i]
     }
     row.style.setProperty('--car-color',carColors[i])
-    write(cells[0],rank(i))
+    write(cells[0],rank(i)??'—')
     write(cells[1],names[i].slice(0,14))
     write(cells[2],gp?c.compound[0]:'')
     cells[2].style.color=compoundColor[c.compound]||''

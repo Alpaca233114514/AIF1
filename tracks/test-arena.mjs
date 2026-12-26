@@ -35,7 +35,8 @@ try {
       ],playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
-    result:{names:teams,score:[2,2,0],stats:{track:'shanghai',cars:[{finish:82},{finish:82},{flag:'BLACK'}]}},
+    result:{names:[...teams,'DNF'],score:[2,2,0,3],stats:{track:'shanghai',cars:[
+      {finish:82},{finish:82},{flag:'BLACK'},{flag:'RETIRED',classified:true,lap_start:80}]}},
     layouts:{shanghai:{length:400,path:[[0,0],[100,0],[100,100],[0,100]],guide:[[0,2,25],[0,0,25],[0,1,25],[0,2,25]]}},
     myId:'B',links:{submit:'javascript:alert(1)'}
   }
@@ -76,7 +77,8 @@ try {
   await expectFeed(503,()=>page.goto(origin))
   await expectFeed(200,()=>visit('重试'))
   await pick('#race tbody').waitFor()
-  assert.deepEqual(await pick('#race tbody td:first-child').allTextContents(),['1','1','—'])
+  assert.deepEqual(await pick('#race tbody td:first-child').allTextContents(),['1','1','—','—'])
+  assert.deepEqual(await pick('#race tbody td:last-child').allTextContents().then(values=>values.slice(2)),['DNF','DSQ'])
   assert.equal(await pick('#rank').isVisible(),false)
   await visit('排位总榜')
   await pick('#rows tbody').waitFor()
