@@ -41,6 +41,7 @@ MODULES = {
     "hud.js": ROOT / "hud.js",
     "paint.js": ROOT.parent / "paint.js",
     "autumn.js": ROOT.parent / "itasha" / "autumn.js",
+    "fantasque.js": ROOT.parent / "itasha" / "fantasque.js",
     "arena-3d.js": ROOT / "arena-3d.js",
 }
 GARAGE = {"legacy.js": ROOT.parent / "legacy.js", "liveries.js": ROOT.parent / "liveries.js",
@@ -108,6 +109,7 @@ def credits():
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
         "Yakumo 08 and Saigyouji 09 by Subitto, original S01 models. See docs/s01.md.\n"
         "Adachi 00 livery by soyo174. 安達としまむら ©Moke Yuzuhara/Hitoma Iruma 2020.\n"
+        "Irréel 45 by renellis-dev, procedural artwork.\n"
         "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")
