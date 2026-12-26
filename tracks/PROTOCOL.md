@@ -4,9 +4,9 @@
 
 > AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 车手指令](DIRECT.md)。排位赛和正赛使用同一套调校。旧目标速度与横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。
 
-[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈基础回收额度设为 1000 kJ（ers-2 的追击奖励另计），`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
+[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈基础回收额度设为 1000 kJ（双区 ERS 的追击奖励另计），`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
 
-[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车基础放电额度为 12,800 kJ（ers-2 的追击奖励另计）。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
+[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车基础放电额度为 12,800 kJ（双区 ERS 的追击奖励另计）。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
 
 [胎纹排水试验](TREAD.md)使用 `--tread` 运行全程湿地短赛。5 为半雨胎，6 为全雨胎，各两套，4 取消预约。采用固定天气观测，回放另标 `tread=grooves-1`。试验沿用原计算预算，不参与天梯抽签和计分。
 
@@ -69,24 +69,24 @@ Grip-20 新杯赛和日常天梯按[赛制抽签](GRIP20.md#动态天气)，排�
 
 ## 正赛 ERS 与 Overtake
 
-Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头默认提供 `ers.version = "ers-2"`（历史录像中的 `"ers-1"` 与无 ERS 标记均按原规则逐帧复算）。排位和单车冲刺不启用正赛 ERS。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测和激活机制。[技术规则 C5.2.10](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_19_-_2026-06-25.pdf#page=66) 允许在规定条件下每圈额外回收最多 0.5 MJ。双检测区即时激活、25 秒静默期、Chase 奖励和放电额度奖励均为 AIF1 自定。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 在 2026-12-22 复核时针对回旋镖项目。以下参数均为 AIF1 的本地规则，计算预算不变。
+Grip-20 的 `vehicle-7` 直接驾驶正赛（短赛和 GP）在观测和回放头默认提供 `ers.version = "ers-3"`。旧录像的 `ers-1`、`ers-2` 与无 ERS 标记均按原规则逐帧复算。排位和单车冲刺不启用正赛 ERS。接入时先检查 `obs.get("ers")`。本节参考 [FIA 2026 运动规则 B7.2](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf) 的检测和激活机制。[技术规则 C5.2.10](https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_19_-_2026-06-25.pdf#page=66) 允许在规定条件下每圈额外回收最多 0.5 MJ。双检测区即时激活、25 秒静默期、Chase 奖励和放电额度奖励均为 AIF1 自定。[Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 在 2026-12-26 复核时针对回旋镖项目。以下参数均为 AIF1 的本地规则，计算预算不变。
 
-发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗和温度保护，超车资格不会直接给电池充电。普通榜只启用检测与电机档位，不发额外额度。启用 `--energy` 时增加放电额度 `allowance_kj`，启用 `--recharge` 时增加本圈回收额度 `recharge_left_kj`。两者互斥。`ers-2` 每圈首次获得 Overtake 资格时增加 500 kJ，仅获 Chase 资格时增加 200 kJ，同圈升级仅补差额 300 kJ，每圈封顶 500 kJ。
+发送 `E pedal steer ers pit`，例如 `E 1 0 3 0`。踏板、前轮角和轮胎参数与 `D` 一致。倒车仍用 `R`。四档共用同一电池、回收、损耗和温度保护，超车资格不会直接给电池充电。普通榜只启用检测与电机档位，不发额外额度。启用 `--energy` 时增加放电额度 `allowance_kj`，启用 `--recharge` 时增加本圈回收额度 `recharge_left_kj`。两者互斥。`ers-2` 和 `ers-3` 每圈首次获得 Overtake 资格时增加 500 kJ，仅获 Chase 资格时增加 200 kJ，同圈升级仅补差额 300 kJ，每圈封顶 500 kJ。
 
 | ers | 动作 | 满电时电机请求上限 |
 |---|---|---|
 | 0 | 节能 | 不放电，保留制动回收 |
 | 1 | 常规 | 同速 Boost 上限的 60% |
 | 2 | Boost | 290 km/h 及以下为车辆调校功率，之后线性递减到 340 km/h 时为零 |
-| 3 | Overtake | 有资格时保持调校功率的 155% 到 337 km/h，随后线性递减到 350 km/h 时为零。无资格回退到 2 |
+| 3 | Overtake | 有资格时保持调校功率的 125% 到 337 km/h，随后线性递减到 350 km/h 时为零。无资格回退到 2 |
 
 检测时差在 [1000, 2000) 毫秒时，改为获得追击资格（上界见 `ers.chase_ms`），激活和清除时机与超车资格相同。此时 `car.chase_available` 为真，2 档请求上限为调校功率的 115%，310 km/h 后线性降至 345 km/h 时为零。两种资格不叠加。相差至少两秒时无辅助。
 
-直道低阻翼开启、踏板大于 0.7、电量和额度均为正且低于对应截止车速时，追击增压与超车档分别额外降低 9% 和 30% 空阻。普通增压和常规档不享受这项减阻。
+直道低阻翼开启、踏板大于 0.7、电量和额度均为正且低于对应截止车速时，追击增压与超车档分别额外降低 9% 和 15% 空阻。普通增压和常规档不享受这项减阻。旧录像 `ers-1`、`ers-2` 的超车档仍按 155% 电机请求和 30% 额外减阻复算。
 
 旧 `D` 的 boost 0 对应节能，1 自动选择有资格时的 3 或无资格时的 2。旧车手无需改动即可参赛。接受新规则的比赛可能跑出不同结果。无 ERS 标记的旧回放保留原 15 步窗口和电机曲线。
 
-- `ers-2` 每站设两处检测区段 `ers.detection_zones`（赛道中点与最后一弯入弯检查点 `ers.detection_m`），发车满 `ers.first_active_turn`（250 步，即 25 秒）后启用。按实际进度插值到微秒，同一步内按时间排序；仅与前一辆仍在赛道正常绿旗行驶的赛车比较时差，跳过已进站、黄旗或退赛车辆。时差严格大于零且小于 `ers.gap_ms`（1000 毫秒）时立即激活 `Overtake` 资格，处于 `[1000, 2000)` 毫秒时激活 `Chase` 资格，并维持至下一次通过检测区段重新判定。`ers-1` 旧回放继续按末弯单点检测、过起终点次圈激活复算。
+- `ers-2` 和 `ers-3` 每站设两处检测区段 `ers.detection_zones`（赛道中点与最后一弯入弯检查点 `ers.detection_m`），发车满 `ers.first_active_turn`（250 步，即 25 秒）后启用。按实际进度插值到微秒，同一步内按时间排序；仅与前一辆仍在赛道正常绿旗行驶的赛车比较时差，跳过已进站、黄旗或退赛车辆。时差严格大于零且小于 `ers.gap_ms`（1000 毫秒）时立即激活 `Overtake` 资格，处于 `[1000, 2000)` 毫秒时激活 `Chase` 资格，并维持至下一次通过检测区段重新判定。`ers-1` 旧回放继续按末弯单点检测、过起终点次圈激活复算。
 - VSC、降雨或赛道平均积水达到 0.10 时清除资格和检测记录。进站、倒车、黄旗及退出比赛的赛车也清除自身资格。恢复后重新检测。主动低阻翼和自然尾流仍独立计算。
 - `car.detection_distance` 为到下一个前方检测线的米数，`car.overtake_available` 表示当前资格，`car.overtake_active` 表示上一步确实使用了超车放电。兼容字段 `attack_ticks` 在新规则下用 1/0 表示资格，`overtake` 保留实际释放状态。电量与容量为 `energy_kj`、`energy_capacity_kj`（800 kJ），实际放电与回收均值为 `deployment_kw`、`regen_kw`。
 - 示例见 [ERS 车手](drivers/ers_passer.py)。[十站对照脚本](ers_probe.py) 使用同车、同停站计划，分别跑旧规则和新版。该比较同时包含车手部署决策的改变。
