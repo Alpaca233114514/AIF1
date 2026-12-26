@@ -185,6 +185,8 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 
 ## GP 多圈协议 · constructor-gp-11 / spec-gp-11
 
+2026-12-26 核对 [Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md)，该页未规定 AIF1 退赛排名。Grip-19 和 Grip-20 新短赛及大奖赛回放头带 `finish_required: 1`。车辆必须有效冲线、满足用胎要求、完成至少胜者圈数的 90%（向下取整）且未被取消资格，才有名次。退赛为 DNF，`classified=false`、`place=null`、积分为零，不按退赛时间排名。无该标记的历史回放及其积分按原规则复核。计算预算、排位和单圈计分不变。
+
 2026-12-17 再次核对下列官方入口，官方规则页针对回旋镖项目。AIF1 本地完整 GP 的 grip-18 集成版与启用该修复的 grip-17 回放头含 `leader_clock: 1`。到两小时时，以仍在比赛的领跑车辆（含维修区）锁定全场终点，跑完当前圈再跑一圈，不超原定圈数。恰在两小时时过线即开始最后一圈。待执行的通过维修区或罚停处罚按末段规则折算。早期 grip-18 已按领跑者计时，缺少该标记的 grip-17 及更早版本按逐车方式复算。短赛不变。
 
 2026-12-16 复核 [Arena 首页](https://arena.meowllm.top/rank/) 所链 [agents.md](https://arena.meowllm.top/rank/agents.md) 后，保留 AIF1 的本地时限和动作格式。新 grip-17 多圈回放头带 `finish_review: 1`。同一步的黑旗优先于越界警告和停车退赛。若最先冲线的车辆在该步判罚后被取消资格，以首个仍符合条件的领跑者过线时刻触发收旗。此前过线的套圈车继续下一圈。旧回放缺少该字段时按原顺序复算。

@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises'
 import {gunzipSync} from 'node:zlib'
 import {Box3,Ray,Triangle,Vector3 as V,Group,Mesh,ShaderLib,MeshStandardMaterial} from 'three'
 import {showGuide,pitGuide,pitGhost,prepareGhostCars,releaseCar,motion,rig,place,powerStatus,interventions,sportingFlags,defaultDriver} from './motion.js'
-import {gridColors,liveResults,pitStatus,startingGrid,mapState} from './hud.js'
+import {gridColors,liveResults,pitStatus,startingGrid,mapState,raceOrder} from './hud.js'
 import {shadowAtlas} from './shadows.js'
 import {seatDriver,bindDriver} from './arena-driver.mjs'
 import {makeModel} from './model.mjs'
@@ -20,6 +20,19 @@ import './test-camera.mjs'
   assert.deepEqual(mapState({flag:'RETIRED',reason:'race_time_limit'},true,true),['时间到','out'])
   assert.deepEqual(mapState({flag:'BLACK_WHITE',reason:'slow_driving'},true),['慢驶警告','warn'])
   assert.deepEqual(mapState({finish:90,classified:true},true,true),['完赛','done'])
+  const field=[
+    {flag:'RETIRED',completed:11,s:11990,lap_start:1100,classified:false},
+    {flag:'CHEQUERED',completed:11,s:11000,finish:1210,lap_start:1210,classified:true},
+    {flag:'BLACK',completed:12,s:12000},
+    {flag:'CHEQUERED',completed:12,s:12000,finish:1200,lap_start:1200,classified:true}
+  ]
+  for(const atEnd of [false,true]){
+    const {ranking,ranks}=raceOrder(field,true,atEnd,1000)
+    assert.deepEqual(ranking,[3,1,0,2])
+    assert.deepEqual(ranks,[null,2,null,1])
+  }
+  assert.deepEqual(raceOrder([field[0],field[2]],true,true,1000).ranks,[null,null])
+  assert.deepEqual(raceOrder([field[1],field[1],field[0]],true,true,1000).ranks,[1,1,null])
   assert.match(pitStatus({lane:'SERVICE',pit:{wait:99},pending_penalties:[{id:3,type:'STOP_AND_GO',status:'SERVING'}]}),/SG #3.*9.9s/)
   assert.match(pitStatus({pit:{},pending_penalties:[{id:1,type:'DRIVE_THROUGH',status:'PENDING',crossings_remaining:0}]}),/下次有效过线/)
   const path=Array.from({length:100},()=>[0,0])

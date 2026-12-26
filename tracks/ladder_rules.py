@@ -25,19 +25,22 @@ def qualifying_grid(results,track_index):
     return sorted((t for t in order if results[t]["finish"] is not None),key=key)
 
 
-def classification_key(car, ruleset):
+def classification_key(car, ruleset, *, legacy_classification=False):
     if not ruleset.multi and (car.get("classified") or "lap_start" in car):
         raise ValueError("单圈成绩不能包含多圈分类或过线记录")
     if car.get("retired") or car.get("status") in ("DSQ", "DNS"):
         return None
     if ruleset.multi:
+        if not legacy_classification and (car.get("status")=="DNF" or car.get("flag")=="RETIRED"
+                                          or ("finish" in car and car["finish"] is None)):
+            return None
         return (-car["completed"], adjusted_time(car)) if car.get("classified") else None
     return adjusted_time(car)
 
 
-def points(cars,mode="sprint"):
+def points(cars,mode="sprint",*,legacy_classification=False):
     ruleset = race_format(mode)
-    keys = [classification_key(c, ruleset) for c in cars]
+    keys = [classification_key(c, ruleset, legacy_classification=legacy_classification) for c in cars]
     counts = Counter(k for k in keys if k is not None)
     awards = {}
     pos = 0

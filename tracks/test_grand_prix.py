@@ -97,6 +97,8 @@ class GrandPrixTests(unittest.TestCase):
         doc = dict(header=g.header(),names=["Driver"],actions=[tick["actions"]],stride=10,
                    frames=[first],result=result)
         self.assertEqual(verify(doc),1)
+        self.assertEqual(doc["header"].pop("finish_required"),1)
+        self.assertEqual(verify(doc),1)
         doc["actions"][0][0]["pit"]=1
         with self.assertRaises(ValueError):
             verify(doc)

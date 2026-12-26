@@ -1,4 +1,4 @@
-import {clock,initViewerHUD,mountStrategy,mountTyres,section,drawTrackMap,compoundColor,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults} from 'hud'
+import {clock,initViewerHUD,mountStrategy,mountTyres,section,drawTrackMap,compoundColor,standings,startingGrid,sectors as colors,describeTrack,gridColors,mapDot,selectDot,drawMinimap,raceTime,penaltyLabel,pitStatus,resultLabel,liveResults,raceOrder} from 'hud'
 import {cameras,chaseView,tyreView,following,pose,freeOffset,markDriver} from 'camera'
 import {director,frameAt,filmView} from 'director'
 import {shadowAtlas} from 'shadows'
@@ -409,14 +409,7 @@ guideButton.onclick=()=>{
 let boardState
 function refreshBoard(a,idx,focus,atEnd,gp,checkpoints){
   flags(idx,focus)
-  const progress=c=>c.flag==='BLACK'?-Infinity:gp?(atEnd?(c.classified?(c.completed+1)*10000-raceTime(c):0):c.ghost&&c.finish?c.completed*track.length-raceTime(c)*.00001:c.s-(c.finish||0)*.00001):c.finish?track.length+301-raceTime(c):atEnd&&checkpoints?(checkpoints[c.passed-1]?.s??0):c.s
-  const scores=a.map(progress)
-  const ranking=a.map((c,i)=>i).sort((i,j)=>scores[j]-scores[i])
-  const ranks=[]
-  ranking.forEach((i,j)=>{
-    const prev=ranking[j-1]
-    ranks[i]=j&&scores[i]===scores[prev]?ranks[prev]:j+1
-  })
+  const {ranking,ranks,progress}=raceOrder(a,gp,atEnd,track.length,checkpoints)
   standings({cars:a,names:replay.names,carColors,ranking,rank:i=>ranks[i],focus,progress,gp,atEnd,compoundColor})
   tyrePanel.update(a[focus])
   if(gp)showStints(focus,replay.frames[idx].turn)
@@ -492,7 +485,7 @@ function render(take){
     }
     const request=split&&gp&&a[i].lane==='TRACK'&&!atEnd?a[i].pit?.request:0
     const strategy=request?'　预约 '+['','软','中','硬'][request]+'胎':''
-    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　#'+boardState.ranks[i]+'\n'+info+strategy+'\n'+cp
+    if(split&&i<2)$('#dash'+i).textContent='P'+(i+1)+'　'+speed+' km/h　'+(boardState.ranks[i]?'#'+boardState.ranks[i]:'—')+'\n'+info+strategy+'\n'+cp
     if(chosen){
       speedometer(speed,power,a[i],b[i],fraction)
       $('#distance').textContent=info

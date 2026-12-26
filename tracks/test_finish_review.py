@@ -1,6 +1,8 @@
 import unittest
 
 from grand_prix import GrandPrix
+from direct import DirectRace
+from ladder_rules import points
 from race_control import running
 
 
@@ -17,6 +19,56 @@ class FinishReviewTests(unittest.TestCase):
     def drive(self, g):
         g.step({i: dict(v=c["v"], left=c["left"])
                 for i, c in enumerate(g.cars) if running(c)})
+
+    def test_late_retirement_cannot_take_a_lapped_finishers_place(self):
+        for mode in ("short", "gp"):
+            with self.subTest(mode=mode):
+                g = GrandPrix(4, 0, track="shanghai", mode=mode)
+                g.winner = g.laps
+                for c, laps, when in zip(g.cars, (g.laps, g.laps-1, g.laps-1, g.laps-2),
+                                         (1200., 1120., 1210., 1130.)):
+                    c.update(completed=laps, lap_start=when, used=["MEDIUM", "HARD"])
+                for seat in (0, 2):
+                    g.cars[seat].update(flag="CHEQUERED", finish=g.cars[seat]["lap_start"])
+                g.cars[1].update(flag="RETIRED", reason="wheel_loss")
+                g.cars[3].update(flag="RETIRED", reason="stopped")
+                g.classify()
+                result = g.result()
+                self.assertEqual([c["classified"] for c in g.cars], [True, False, True, False])
+                self.assertEqual(result["score"][1::2], [0, 0])
+                cars = result["stats"]["cars"]
+                points(cars, mode)
+                self.assertEqual([c["place"] for c in cars], [1, None, 2, None])
+                self.assertEqual([c["points"] for c in cars[1::2]], [0, 0])
+
+    def test_retirement_after_winner_on_final_step(self):
+        g = self.race([(12, 1., 40., 0.), (12, 150., 0., 0.)])
+        g.control.stationary[1] = g.control.slow[1] = 99
+        self.drive(g)
+        self.assertEqual(g.cars[1]["flag"], "RETIRED")
+        self.assertFalse(g.cars[1]["classified"])
+        self.assertEqual(g.result()["score"][1], 0)
+
+    def test_grip20_last_crossing_only_counts_under_legacy_rules(self):
+        g = DirectRace(2, 0, track="shanghai", mode="short")
+        self.assertEqual(g.header()["finish_required"], 1)
+        g.winner = 12
+        retired, finisher = g.cars
+        for c in g.cars:
+            c.update(completed=10, used=["MEDIUM", "HARD"])
+        retired.update(flag="RETIRED", reason="rollover", lap_start=1100.)
+        finisher.update(flag="CHEQUERED", lap_start=1201., finish=1201.)
+        g.classify()
+        self.assertFalse(retired["classified"])
+        self.assertTrue(finisher["classified"])
+        g.finish_required = False
+        g.classify()
+        self.assertTrue(retired["classified"])
+        rows = [dict(retired, status="DNF"), dict(finisher, status="OK")]
+        points(rows, "short", legacy_classification=True)
+        self.assertEqual([c["place"] for c in rows], [1, 2])
+        points(rows, "short")
+        self.assertEqual([c["place"] for c in rows], [None, 1])
 
     def test_monaco_leader_clock(self):
         for leader in (0,1):
