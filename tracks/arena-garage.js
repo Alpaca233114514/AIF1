@@ -108,6 +108,7 @@ function car(t) {
         <path d="M507 315L815 185H845V318Z" fill="var(--dark)"/>
         <path d="M521 320L786 190L807 190L556 320Z" fill="var(--flash)"/>
         ${t.layout==='s01'?'<svg x="522" y="183" width="302" height="151" viewBox="0 0 4096 1280" preserveAspectRatio="none" overflow="hidden"><image width="4096" height="4096"/></svg>':
+          t.layout==='lc26'?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="3072"/></svg>':
           t.baked?'<svg x="522" y="183" width="302" height="151" viewBox="1420 376 1420 710" overflow="hidden"><image width="3072" height="2048"/></svg>':
           t.src?'<image x="522" y="183" width="302" height="151" preserveAspectRatio="xMidYMid slice"/>':
           `<text x="660" y="277" fill="var(--ink)" stroke="var(--base)" stroke-width="2" paint-order="stroke" font-size="82" font-style="italic" font-weight="900">${t.no}</text>`}
@@ -242,7 +243,7 @@ async function studioPage(){
   const bytes=Uint8Array.from(atob(template),c=>c.charCodeAt(0))
   const panels=offline?art:Object.fromEntries(Object.entries(art).map(([k,v])=>[k,new URL(v,import.meta.url).href]))
   const config='<script id="arena-panels" type="application/json">'+JSON.stringify(panels).replaceAll('<','\\u003c')+'</script>'
-  const keys=custom.filter(key=>personal[key].layout==='s01')
+  const keys=custom.filter(key=>personal[key].model)
   const urls=offline?null:Object.fromEntries(keys.map(key=>[key,new URL(key+'.glb',import.meta.url).href]))
   const models=offline?keys.map(key=>{
     const node=document.getElementById('aif1-'+key+'.glb').cloneNode(true)

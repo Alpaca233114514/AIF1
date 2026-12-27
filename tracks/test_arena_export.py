@@ -138,8 +138,11 @@ class ArenaExportTests(unittest.TestCase):
             studio = base64.b64decode(json.loads(module.removeprefix("export default "))).decode()
             self.assertTrue("<!-- arena-panels -->" in studio)
             manifest = (assets / "art.js").read_text("utf8")
-            for key, number in (('yakumo', '08'), ('saigyouji', '09')):
-                original = Path(__file__).resolve().parents[1] / 'assets' / number / 's01.glb'
+            root = Path(__file__).resolve().parents[1]
+            originals = {'yakumo': 'assets/08/s01.glb', 'saigyouji': 'assets/09/s01.glb',
+                         'duet': 'models/52-duet.glb', 'wink': 'models/53-wink.glb'}
+            for key, path in originals.items():
+                original = root / path
                 self.assertTrue((assets / f'{key}.glb').read_bytes() == original.read_bytes())
                 self.assertTrue(f'"{key}": "{key}.png"' in manifest)
                 self.assertTrue((assets / f'{key}.png').read_bytes().startswith(b'\x89PNG'))

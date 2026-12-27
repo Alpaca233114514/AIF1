@@ -146,7 +146,7 @@ export async function connectCollection({vehicle,redraw}){
       thumb.removeAttribute('src')
       $('#original').removeAttribute('src')
     }
-    $('#art span').textContent=t.layout==='s01'||art?.panel?'查看贴图':art?'查看原画':'选择原画'
+    $('#art span').textContent=t.model||art?.panel?'查看贴图':art?'查看原画':'选择原画'
     pressed($('#bare'),key===null)
     for(const [id,list] of cards)for(const el of list)pressed(el,id===key)
     reveal(key)
