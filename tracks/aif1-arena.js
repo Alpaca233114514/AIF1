@@ -2087,6 +2087,10 @@
     return replay.names.map((_,j)=>j).sort(compare)
   }
 
+  function writeText(el,text) {
+    if(el.textContent!==text)el.textContent=text
+  }
+
   function replayHUD(replay,layout,surface,tools,box,jump) {
     const read = key => {try {return localStorage.getItem('rk_aif1_'+key)} catch {}}
     const save = (key,value) => {try {localStorage.setItem('rk_aif1_'+key,value)} catch {}}
@@ -2160,23 +2164,24 @@
       }
       const v=mix('v',(b[i+1]-a[i+1])/(b[0]-a[0]))
       hud.guideSpeed=v
-      pace.textContent=Math.max(0,Math.round(v*3.6))
+      writeText(pace,String(Math.max(0,Math.round(v*3.6))))
       if (hud.tower) hud.tower.update(get,at,i,t,pos)
-      else if (['BLACK','RETIRED'].includes(get('flag'))) pos.textContent='—'
+      else if (['BLACK','RETIRED'].includes(get('flag'))) writeText(pos,'—')
       else if (at===frames.length-1 && replay.score) {
-        pos.textContent='P'+(1+replay.score.filter((score,j)=>score>replay.score[i]&&!['BLACK','RETIRED'].includes(get('flag',j))).length)
-      } else pos.textContent='P'+(replayOrder(replay,at,get).indexOf(i)+1)
+        writeText(pos,'P'+(1+replay.score.filter((score,j)=>score>replay.score[i]&&!['BLACK','RETIRED'].includes(get('flag',j))).length))
+      } else writeText(pos,'P'+(replayOrder(replay,at,get).indexOf(i)+1))
       const draw=get('deployment_kw'),regen=get('regen_kw'),energy=get('energy_kj')
       const state=get('overtake')?'超车释放':regen>2?'制动回收':draw>1?'电力增压':get('straight')?'直道减阻':'常规'
       const pct=energy>=800?100:Math.min(99,Math.max(0,Math.round(energy/8)))
-      charge.hidden=!Number.isFinite(energy)
+      const hideCharge=!Number.isFinite(energy)
+      if(charge.hidden!==hideCharge)charge.hidden=hideCharge
       if(!charge.hidden){
         charge.style.setProperty('--level',pct+'%')
         charge.style.setProperty('--tone',get('overtake')?'#ffce69':regen>2?'#6ff5ff':draw>1?'#ffce69':'#b6e6ff')
-        level.textContent='ERS '+pct+'%'
-        flow.textContent=state
+        writeText(level,'ERS '+pct+'%')
+        writeText(flow,state)
       }
-      lap.textContent=Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈'
+      writeText(lap,Math.min(get('lap')||1,replay.laps||1)+' / '+(replay.laps||1)+' 圈')
       const global=replay.flags?.[at]
       const local=get('race_flag')
       const lane=get('lane')
@@ -2196,11 +2201,13 @@
         const type=ticket.type==='DRIVE_THROUGH'?'DT':'SG'
         status.push(type+' #'+ticket.id+' · '+(ticket.status==='SERVING'?'服罚中':'可过线 '+ticket.crossings_remaining+' 次'))
       }
-      flag.hidden=!status.length
       const delta=get('vsc_delta')
       if (delta!=null && global?.startsWith('VSC')) status.push('Δ '+(delta>=0?'+':'')+delta.toFixed(2)+'s')
-      flag.textContent=status.join(' · ')
-      flag.dataset.state=penalty||ruling==='BLACK'?'penalty':status[0]==='绿旗'?'green':status[0]==='蓝旗'?'blue':'warn'
+      const hideFlag=status.length===0
+      if(flag.hidden!==hideFlag)flag.hidden=hideFlag
+      writeText(flag,status.join(' · '))
+      const tone=penalty||ruling==='BLACK'?'penalty':status[0]==='绿旗'?'green':status[0]==='蓝旗'?'blue':'warn'
+      if(flag.dataset.state!==tone)flag.dataset.state=tone
       if (panel.hidden) return
       const trace=replay.telemetry?.[at]?.[i]||[]
       const [gas,stop,newtons,loads,life,temp,why,kerb]=trace
@@ -2475,6 +2482,7 @@
       if (raf) {pause();return seek(now)}
       if (now >= duration) seek(0)
       last = performance.now()
+      lag = 0
       view.resetClock()
       play.textContent = 'Ⅱ'
       play.setAttribute('aria-label','暂停')
@@ -2554,7 +2562,8 @@
     },{signal})
     parent.append(box)
     theaterMode(box,controls,signal)
-    let now = 0, last = 0, raf = 0
+    let now = 0, last = 0, raf = 0, lag = 0
+    const endTime=' / '+clock(duration).slice(0,-2)
     function pause() {
       cancelAnimationFrame(raf)
       raf = 0
@@ -2563,10 +2572,14 @@
     }
     function tick(t) {
       if (!view.due(t)) {raf=requestAnimationFrame(tick);return}
-      const next=Math.min(duration,now+Math.max(0,t-last)*.001*rate)
+      // 偶发长帧最多缓冲 120 ms，随后逐步追平。 Spread a hitch over later frames without accumulating drift.
+      const dt=Math.max(0,t-last)
+      const buffered=Math.min(120,Math.max(0,lag+dt-Math.min(50,dt*1.1)))
+      const next=Math.min(duration,now+(dt+lag-buffered)*.001*rate)
+      lag=buffered
       if(next>=duration)pause()
       seek(next)
-      last = t
+      last = Math.max(last,t)
       if(raf)raf=requestAnimationFrame(tick)
     }
     function seek(t) {
@@ -2576,10 +2589,10 @@
         if (r && flash.textContent!==r.label) flash.textContent=r.label
       }
       now = t
-      step.textContent = '第 '+Math.round(t/(replay.dt || .1))+' 步'
+      writeText(step,'第 '+Math.round(t/(replay.dt || .1))+' 步')
       slider.value = t
       slider.style.setProperty('--progress',(duration?t/duration*100:0)+'%')
-      time.textContent = clock(t).slice(0,-2)+' / '+clock(duration).slice(0,-2)
+      writeText(time,clock(t).slice(0,-2)+endTime)
       let lo = 0, hi = frames.length-1
       while (hi-lo > 1) {
         const mid = (lo+hi)>>1

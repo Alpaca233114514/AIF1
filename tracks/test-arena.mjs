@@ -131,6 +131,36 @@ try {
   assert.equal(await pick('.wr-flash').isVisible(),false)
   const lineColor=()=>pick('.stage svg g[aria-label] path').evaluateAll(parts=>parts.filter(p=>p.getAttribute('d')).map(p=>p.getAttribute('stroke')))
   assert.deepEqual(await lineColor(),['#36ff9b'])
+  const pacing=await slider.evaluate(input=>{
+    const root=input.getRootNode(),raf=window.requestAnimationFrame,cancel=window.cancelAnimationFrame
+    const start=performance.now()
+    let callback
+    try {
+      performance.now=()=>start
+      window.requestAnimationFrame=fn=>{callback=fn;return 1}
+      window.cancelAnimationFrame=()=>{}
+      const play=root.querySelector('.stage [aria-label="播放"]')
+      play.click()
+      callback(start+20)
+      const before=+input.value
+      callback(start+160)
+      const hitch=+input.value
+      for(let i=1;i<=50;i++)callback(start+160+i*20)
+      const caught=+input.value
+      callback(start+1300)
+      play.click()
+      play.click()
+      callback(performance.now()+20)
+      play.click()
+      return {before,hitch,caught,resumed:+input.value}
+    } finally {
+      delete performance.now
+      window.requestAnimationFrame=raf
+      window.cancelAnimationFrame=cancel
+    }
+  })
+  assert.deepEqual(pacing,{before:.02,hitch:.07,caught:1.16,resumed:1.23})
+  await slider.fill('0')
   await pick('.stage .controls [aria-label="播放"]').click()
   await page.waitForFunction(()=>Number(document.querySelector('aif1-arena').shadowRoot.querySelector('.stage input').value)>0)
   await slider.fill('2')
