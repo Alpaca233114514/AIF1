@@ -122,6 +122,8 @@ class GrandPrix(Game):
         self.pits = [dict(request=0, line=0, wait=0, start=0.,release=False) for _ in self.cars]
         self.legacy_guidance = legacy_guidance
         self.stewards = PitControl(self) if self.physics in PIT_VERSIONS else None
+        # 接管前的出界仍计次，旧回放跳过入站这一步。 Unmarked replays skip the entry tick.
+        self.entry_limits = self.vehicle_model == VEHICLE_MODEL
         self.live_pit_penalties = self.physics in (GRIP19,RIGID) and penalties and not self.classic
         if experimental_limits and (not self.stewards or mode!="short" or not penalties):
             raise ValueError("experimental limits require grip-14 or later short with penalties")
@@ -189,6 +191,7 @@ class GrandPrix(Game):
                     **(dict(blue_review=1) if getattr(self.control,"blue",None) else {}),
                     **(dict(weaving_review=getattr(self.control.weaving,"version",1))
                        if getattr(self.control,"weaving",None) else {}),
+                    **(dict(entry_limits=1) if self.entry_limits else {}),
                     **(dict(pit_accounting=1) if self.live_pit_penalties else {}),
                     **(dict(leader_clock=1) if self.leader_clock and self.finish_review else {}),
                     **(dict(finish_review=1) if self.finish_review else {}),

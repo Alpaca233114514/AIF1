@@ -332,6 +332,11 @@ class SportingControl(RaceControl):
         self.limit_ticks[i] = first
         return self.turn>=first and (self.turn-first)%20==0
 
+    def left_before_entry(self,i,old,c):
+        # 接管前的出界仍属于赛道。 Driving into the pits does not erase a departure on the road.
+        trip = self.game.engine.grid.departures.get(i) if self.game.entry_limits else None
+        return trip is not None and trip[0]<old["s"]+self.entry_at[i]*(c["s"]-old["s"])
+
     def settle_yellow(self,i,c):
         entry = self.yellow_entries.pop(i,None)
         if not entry:
@@ -409,6 +414,10 @@ class SportingControl(RaceControl):
             if c.get("lane","TRACK")!="TRACK":
                 if i in self.entry_at:
                     self.review_passes(i,c,self.zone(old["s"]),getattr(g,"stewards",None))
+                    if self.left_before_entry(i,old,c):
+                        if self.check_limits(i,c,traces[i]):
+                            self.limit(i,c,solo)
+                        self.limit_ticks.pop(i,None)
                 if getattr(g,"stewards",None):
                     g.stewards.pass_zone(i,None,[])
                 if g.balanced and self.vsc:
