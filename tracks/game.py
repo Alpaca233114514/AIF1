@@ -118,6 +118,8 @@ class Game:
         self.endpoint_forces = self.vehicle_model in (VEHICLE_5,VEHICLE_6,VEHICLE_MODEL)
         self.rolling_cleanup = self.vehicle_model in (VEHICLE_6,VEHICLE_MODEL)
         self.front_conduction = self.vehicle_model==VEHICLE_MODEL
+        # 越界超越按交会点归责，旧回放按步初位置。 Unmarked replays use the position at the tick start.
+        self.gain_at_crossing = self.vehicle_model==VEHICLE_MODEL
         if self.rigid and (not self.axles or not getattr(self,"direct",False)):
             raise ValueError("Grip-20 requires direct driving and current rules")
         self.strategy = self.axles and physics in (GRIP19,RIGID)
@@ -211,6 +213,7 @@ class Game:
                        and not self.control.legacy_contact_flags else {}),
                     **(dict(telemetry=1) if self.record_telemetry else {}),
                     **(dict(flag_passes=3 if self.balanced else 2) if self.sporting and self.control and self.control.pass_at_crossing else {}),
+                    **(dict(gain_zones=1) if self.gain_at_crossing else {}),
                     **(dict(designs=[m.design for m in self.machines]) if self.machines else {}),
                     **(dict(carry=self.carry) if self.carry is not None else {}),
                     laps=1, sectors=self.track["sectors"], axes=self.track["axes"],
