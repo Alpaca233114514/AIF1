@@ -51,6 +51,8 @@ class Qualifying(GrandPrix):
         # 旧回放没有放行间隔。 Preserve the original queue for unmarked replays.
         spaced = self.countback and self.rigid and not legacy_release
         self.release_ticks = SHORT_RELEASE.get(n, 20) if spaced else 20
+        # 冲线后的出界归下一圈，旧回放仍按整步。 Unmarked replays judge the whole tick at once.
+        self.line_limits = current = self.rigid and self.vehicle_model == VEHICLE_MODEL
         self.stage = stage
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):
@@ -62,7 +64,6 @@ class Qualifying(GrandPrix):
         self.queue = []
         self.next_release = 0
         self.lap_log = [[] for _ in self.cars]
-        current = self.rigid and self.vehicle_model == VEHICLE_MODEL
         self.free_start = current and not legacy_tyres and not legacy_release
         self.record_tyres = current and legacy_tyres
         self.best_tyres = [None] * n
@@ -80,6 +81,7 @@ class Qualifying(GrandPrix):
                     **({"starting_tyres":"free"} if self.free_start else {}),
                     **({"tyre_snapshot":Q_TYRE_RULE} if self.record_tyres else {}),
                     **({"release_ms":self.release_ticks*100} if self.release_ticks != 20 else {}),
+                    **({"line_limits":1} if self.line_limits else {}),
                     **({"tie_break":COUNTBACK} if self.countback else {})))
 
     def public_frame(self):
@@ -170,6 +172,15 @@ class Qualifying(GrandPrix):
         else:
             c["lap_type"] = "COOL"
 
+    def departure(self, i):
+        return self.engine.grid.departures.get(i) if self.line_limits else None
+
+    def left_after_line(self, i):
+        # 冲线后才出界，只影响新开的一圈。 The finished lap keeps its time.
+        trip = self.departure(i)
+        return (trip is not None and any(seat==i for _,seat in self.crossings)
+                and trip[0]>self.cars[i]["completed"]*self.length)
+
     def complete_tick(self, previous, yellow, traces=None):
         super().complete_tick(previous, yellow, traces)
         self.review_traffic(previous, traces)
@@ -177,13 +188,18 @@ class Qualifying(GrandPrix):
             reasons = traces[i]["reasons"]
             if c["lane"]!="TRACK":
                 self.invalidate(i, "pit")
-            elif "gate" in reasons or "track_limits" in reasons:
-                self.invalidate(i, "gate" if "gate" in reasons else "track_limits")
+            elif "gate" in reasons:
+                self.invalidate(i, "gate")
+            elif "track_limits" in reasons and not self.left_after_line(i):
+                self.invalidate(i, "track_limits")
             if self.pits[i]["phase"]=="COMMITTED" and c["flying_us"] is None:
                 c["lap_type"] = "IN"
         for when,i in self.crossings:
             if running(self.cars[i]):
                 self.close_lap(i, round(when*1000000))
+                trip = self.departure(i)
+                if trip and trip[1]>self.cars[i]["completed"]*self.length:
+                    self.invalidate(i, "track_limits")
         for i,c in enumerate(self.cars):
             if not running(c):
                 continue
