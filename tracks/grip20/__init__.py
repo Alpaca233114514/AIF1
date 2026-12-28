@@ -47,6 +47,21 @@ def wheel_values(values, digits=3):
     return [round(v,digits) for v in values[:]]
 
 
+def departure(g, width, s, left, path):
+    """First and last stations fully outside the road, interpolated between substeps."""
+    first = last = None
+    margin = abs(left)-.5*width-g.half_width(s)
+    for end, y, _ in path:
+        after = abs(y)-.5*width-g.half_width(end)
+        if margin>0. or after>0.:
+            edge = s+(end-s)*margin/(margin-after) if (margin>0.)!=(after>0.) else None
+            if first is None:
+                first = s if margin>0. else edge
+            last = end if after>0. else edge
+        s, margin = end, after
+    return None if first is None else (first,last)
+
+
 class Grid:
     def __init__(self, g):
         if (SUBSTEPS, WHEELBASE, TRACK) != (4, 3.4, 1.62):
@@ -69,6 +84,7 @@ class Grid:
         self.hits = 0
         self.free_moves = None
         self.free_outside = None
+        self.departures = {}
         self.fragments = [{} for _ in range(n)]
         self.rows = None  # GrandPrix finalizes kerbs after Game.__init__.
         for i, car in enumerate(g.cars):
@@ -147,6 +163,7 @@ class Grid:
         self.hits = 0
         self.free_moves = None
         self.free_outside = None
+        self.departures = {}
         check = self.refined and len(states)>1
         if check:
             memmove(self.start_inputs,self.inputs,sizeof(self.inputs))
@@ -234,6 +251,7 @@ class Grid:
         if y.outside or (g.geometric_progress and self.hits and
                 any(abs(left)-.5*c["width"]>g.half_width(s) for s,left,_ in y.path)):
             reasons.add("track_limits")
+            self.departures[i] = departure(g,c["width"],a.s,a.left,y.path)
             if self.free_outside is None or i in self.free_outside:
                 trace["outside_free"] = True
         if y.impact>=0.:

@@ -98,6 +98,8 @@ def _verify(doc, expand):
                        legacy_release="release_ms" not in q and "starting_tyres" not in q,
                        legacy_tyres="starting_tyres" not in q,legacy_clock="leader_clock" not in h,
                        legacy_limits=legacy_limits,legacy_finish_review="finish_review" not in h)
+        if "line_limits" not in q:
+            g.line_limits = False
     elif "mode" in h:
         factory = DirectRace if direct else GrandPrix
         if "surface" in h:
