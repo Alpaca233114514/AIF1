@@ -320,8 +320,16 @@ class SportingControl(RaceControl):
         elif c["limits_count"]>3:
             self.warn(i,c,"track_limits")
 
+    def left_after_finish(self,i):
+        # 冲线即完赛，之后的出界不再影响比赛。 The race ends at the line, not at the end of the tick.
+        g,c = self.game,self.game.cars[i]
+        if not g.finish_limits or c["finish"] is None:
+            return False
+        trip = g.engine.grid.departures.get(i)
+        return trip is not None and trip[0]>c.get("completed",1)*g.length
+
     def check_limits(self,i,c,trace):
-        if "track_limits" not in trace["reasons"]:
+        if "track_limits" not in trace["reasons"] or self.left_after_finish(i):
             self.limit_ticks.pop(i,None)
             return False
         # A solver displacement grants a single, bounded recovery window.

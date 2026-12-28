@@ -53,7 +53,7 @@ class DuelReview:
         r = self.rc
         c = r.game.cars[i]
         if "track_limits" not in traces[i]["reasons"] or ("contact" in traces[i]["reasons"]
-                and not traces[i].get("outside_free")):
+                and not traces[i].get("outside_free")) or r.left_after_finish(i):
             return
         for j in r.active:
             other = r.game.cars[j]
