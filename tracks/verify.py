@@ -160,6 +160,8 @@ def _verify(doc, expand):
         g.finish_limits = False
     if g.multi and "finish_required" not in h:
         g.finish_required = False
+    if g.multi and "entry_limits" not in h:
+        g.entry_limits = False
     if g.multi and "pit_accounting" not in h:
         g.live_pit_penalties = False
     if g.multi and getattr(g.control,"space",None) and "pair_review" not in h:
