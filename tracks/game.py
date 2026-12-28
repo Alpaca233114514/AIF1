@@ -158,6 +158,8 @@ class Game:
         self.recovery = recovery and not self.classic
         self.physics = physics if self.recovery else None
         self.race_limits = self.physics in DIRECT_VERSIONS and not legacy_limits
+        # 冲线后的出界不再计罚，旧回放仍按整步。 Unmarked replays judge the whole tick at once.
+        self.finish_limits = self.vehicle_model==VEHICLE_MODEL
         self.max_ticks = 3000
         self.sporting = self.physics in SPORTING_VERSIONS
         self.aero_energy = self.physics in AERO_VERSIONS
@@ -203,6 +205,7 @@ class Game:
     def header(self):
         return dict(format="AIF1/1", rules=self.rules, track=self.track["id"], length=self.length, dt=DT,
                     **(dict(race_limits=1) if self.race_limits else {}),
+                    **(dict(finish_limits=1) if self.finish_limits else {}),
                     **(dict(dry_softest=self.range_top) if self.strategy else {}),
                     **(dict(physics=self.physics) if self.recovery else {}),
                     **(dict(vehicle_model=self.vehicle_model) if self.refined else {}),
