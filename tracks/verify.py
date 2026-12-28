@@ -175,6 +175,8 @@ def _verify(doc, expand):
         g.control.legacy_contact_flags=True
     if not g.balanced and g.sporting and g.control and "flag_passes" not in h:
         g.control.pass_at_crossing=False
+    if "gain_zones" not in h:
+        g.gain_at_crossing = False
     header = g.header()
     if "qualifying" in h and "tyre_snapshot" not in h["qualifying"]:
         # 过渡版本只写结果。 Unmarked Q replays predate the header, not always the snapshots.

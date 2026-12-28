@@ -452,7 +452,7 @@ class SportingControl(RaceControl):
                     g.stewards.event(i,"SHADOW_DOUBLE_YELLOW",candidate="DRIVE_THROUGH")
             if g.balanced:
                 self.yellow_speed(i,c,old,z)
-                if self.duels and not (z or self.vsc):
+                if self.duels and not (self.vsc or (z and not g.gain_at_crossing)):
                     self.duels.track_gain(i,traces)
             elif z and z["seat"]!=i:
                 start,slow=self.yellow_entries.setdefault(i,(old["v"],old["v"]))

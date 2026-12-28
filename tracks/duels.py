@@ -63,6 +63,12 @@ class DuelReview:
             if not on_track(other) and (other["finish"] is None or c["finish"] is None
                                         or c["finish"]>=other["finish"]):
                 continue
+            if r.game.gain_at_crossing:
+                # 与旗区超车同看交会点，一次超车只由一条规则处理。 The flag review owns passes made inside a zone.
+                old = r.previous[i]
+                before,after = r.gap(r.previous[j],old),r.gap(c,other)
+                if r.zone(old["s"]+before/(before+after)*(c["s"]-old["s"])):
+                    continue
             self.pending[i,j]=dict(start=r.turn,behind=True,deadline=None,clear=0,limits=True)
 
     def free_straight(self,i):
