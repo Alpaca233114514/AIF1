@@ -1,0 +1,11 @@
+--- a/tracks/grip20/impact.hpp
++++ b/tracks/grip20/impact.hpp
+@@ -86,7 +86,7 @@
+         double gap=side*r.offset(corner)-width;
+         if (gap<=0.) return;
+         double h=r.n.dot(box.c-r.p), dz=box.radius(r.n);
+-        if (h-dz>1.4 || h+dz<0.) return;
++        if (h+dz<0.) return;  // B: 护栏上方视为围网
+         // Correct along the centre's transverse axis, keeping timing fixed.
+         double amount=gap/max(.5,r.l.dot(end.l));
+         if (amount<=depth) return;
