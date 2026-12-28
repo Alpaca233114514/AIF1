@@ -1,0 +1,43 @@
+--- a/tracks/grip20/impact.hpp
++++ b/tracks/grip20/impact.hpp
+@@ -226,6 +226,11 @@
+             end.w=end.w+dw;
+         }
+         Road r=track.at(end.s);
++        // A: 位置分离不把车往路面里压。
++        if (separate.dot(r.n)<0.) {
++            double h=r.n.dot(end.p-r.p), before=h-separate.dot(r.n), low=min(before,m.height);
++            if (h<low) end.p=end.p+r.n*(low-h);
++        }
+         end.s=clamp(end.s+r.along(end.p),previous.s,previous.s+120.*H);
+         r=track.at(end.s);
+         end.left=r.offset(end.p);
+--- a/tracks/grip20/manifold.hpp
++++ b/tracks/grip20/manifold.hpp
+@@ -21,10 +21,14 @@
+     return best;
+ }
+ 
+-inline void shift(const Circuit& track,Body& b,Output& out,Vec distance,Vec push,const ContactMass& mass,int step) {
++inline void shift(const Circuit& track,Body& b,Output& out,Vec distance,Vec push,const ContactMass& mass,int step,double rest) {
+     Road r=track.at(b.s);
+     double previous=b.s;
++    double before=r.n.dot(b.p-r.p);
+     b.p=b.p+distance;
++    // A: 同上，剩余重叠交给上方的车抬起。
++    double low=min(before,rest), h=r.n.dot(b.p-r.p);
++    if (distance.dot(r.n)<0. && h<low) b.p=b.p+r.n*(low-h);
+     b.s=clamp(b.s+r.along(b.p),out.path3d[step-1].s,out.path3d[step-1].s+H*120.);
+     r=track.at(b.s);
+     b.left=track.coupled ? r.offset(b.p) : clamp(r.offset(b.p),-r.wall_r,r.wall_l);
+@@ -66,8 +70,8 @@
+             double fraction=first.inverse/(first.inverse+second.inverse);
+             Vec separate=n*min(.45,penetration+Skin);
+             worst=max(worst,penetration);
+-            shift(track,b[i],y[i],separate*fraction,n*impulse,first,step);
+-            shift(track,b[j],y[j],separate*(fraction-1.),n*(-impulse),second,step);
++            shift(track,b[i],y[i],separate*fraction,n*impulse,first,step,m[i].height);
++            shift(track,b[j],y[j],separate*(fraction-1.),n*(-impulse),second,step,m[j].height);
+             e.impulse+=impulse;
+         }
+         if (worst<.0005) break;
