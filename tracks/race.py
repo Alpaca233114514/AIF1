@@ -244,6 +244,8 @@ def main():
     entries.add_argument("--team", action="append", help="frozen team entry per seat")
     parser.add_argument("--db", type=Path, help="constructor ledger for --team")
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--actions-only", action="store_true",
+                        help="save actions and boundary frames for a headless short or GP race")
     formats = parser.add_mutually_exclusive_group()
     formats.add_argument("--weekend", action="store_true", help="legacy solo qualifying and hot start")
     formats.add_argument("--shared", action="store_true", help="timed qualifying and fresh short or GP race")
@@ -289,6 +291,8 @@ def main():
     parser.add_argument("--viewer", type=Path, default=viewer if viewer.is_file() else ROOT.parent/"AIF1-Tracks.html")
     parser.add_argument("players", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.actions_only and (args.mode=="sprint" or args.live or args.humans):
+        parser.error("--actions-only requires a headless short or GP race")
     if args.db and not args.team:
         parser.error("--db requires --team")
     if args.aero_trial and ((args.mode != "sprint" and not args.shared) or args.live or args.humans or not (args.car or args.team)):
@@ -395,7 +399,9 @@ def main():
             race = partial(race,allowance=[grid["entries"][i]["allowance_kj"] for i in order])
         if args.shared and args.aero_trial:
             race = partial(race, aero_model=AERO_TRIAL)
-        result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track), commands, names, seed)
+        recording = {"record": "actions"} if args.actions_only else {}
+        result, replay = core.run_match(partial(race, designs=designs, carry=carry,track=args.track),
+                                        commands, names, seed, **recording)
         if grid:
             result["qualifying"] = grid
         result["replay"] = str(save(replay))
