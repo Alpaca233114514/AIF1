@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from arena_export import export
 from discipline import incidents
-from ladder import Ladder, StaleWeekend, CIRCUITS, IDS
+from ladder import Ladder, CIRCUITS, IDS, now
 from rank_local import ledger
 from workshop import PRESETS, request
 
@@ -50,12 +50,12 @@ class DisciplineTests(unittest.TestCase):
             rows.append(dict(team=team,version=entry["version"],revision=entry["revision"],
                              grid=len(rows)+1,place=len(rows)+1,incidents=cases,qualifying=None,
                              status="OK",finish=None,slides=0))
-        event = dict(track=IDS[0],kind=CIRCUITS[IDS[0]],cars=rows,mode=mode)
+        event = dict(track=IDS[0],kind=CIRCUITS[IDS[0]],cars=rows,mode=mode,time=now())
         with self.league.db:
             return self.league.db.execute("INSERT INTO races(rules,series,data) VALUES(?,?,?)",
                 (self.league.race_rules(series),series,json.dumps(event))).lastrowid
 
-    def test_threshold_schedule_status_and_reversal(self):
+    def test_incidents_do_not_block_schedule_or_review(self):
         league = self.league
         self.race(True,series="cup")
         self.race(True,mode="trial")
@@ -65,15 +65,17 @@ class DisciplineTests(unittest.TestCase):
         race = self.race(True)
         args = SimpleNamespace(cmd="status",team="A",version_id=None)
         status = ledger(args,league,None,None)
-        self.assertEqual(status["state"],"suspended")
+        self.assertEqual(status["state"],"active")
         self.assertEqual(status["discipline"]["incidents"][0]["seconds"],5.5)
         plan = league.next_plan(league.events(),league.roster(),False)
-        self.assertEqual(set(plan["teams"]),{"B","C"})
-        with self.assertRaises(StaleWeekend):
-            league.weekend(dict(mode="placement",teams=["A","B"]),league.roster(),"",5)
+        self.assertEqual(set(plan["teams"]),{"A","B","C"})
+        self.assertEqual(status["discipline"]["collisions"],3)
         public = export(league.standings(),dict(events=league.events()))
         self.assertNotIn("print(1)",json.dumps(public))
-        self.assertTrue(next(e for e in public["board"]["standings"] if e["team"]=="A")["discipline"]["suspended"])
+        shown = next(e for e in public["board"]["standings"] if e["team"]=="A")["discipline"]
+        self.assertFalse(shown["suspended"])
+        self.assertEqual(shown["count_unit"], "race")
+        self.assertIsNone(shown["violation_limit"])
         with self.assertRaises(ValueError):
             league.revoke(race,"B",55,"invalid")
         for _ in range(2):
@@ -94,17 +96,18 @@ class DisciplineTests(unittest.TestCase):
         renamed.write_text("print(1)\n",encoding="utf8")
         with patch("ladder.preflight",return_value={}):
             league.register("A",renamed)
-        self.assertTrue(league.eligibility()["A"]["suspended"])
+        self.assertFalse(league.eligibility()["A"]["suspended"])
         renamed.write_text("print(2)",encoding="utf8")
         with patch("ladder.preflight",side_effect=ValueError("rejected")),self.assertRaises(ValueError):
             league.register("A",renamed)
-        self.assertTrue(league.eligibility()["A"]["suspended"])
+        self.assertFalse(league.eligibility()["A"]["suspended"])
         with patch("ladder.preflight",return_value={}) as check:
             league.register("A",renamed)
             self.assertFalse(league.eligibility()["A"]["suspended"])
+            self.assertEqual(league.eligibility()["A"]["violations"],5)
             league.register("A",self.file)
             self.assertEqual(check.call_count,2)
-        self.assertTrue(league.eligibility()["A"]["suspended"])
+        self.assertFalse(league.eligibility()["A"]["suspended"])
 
     def test_live_stewards_and_legacy_replay(self):
         from test_defense import race, MirrorDriver, inputs
@@ -129,10 +132,36 @@ class DisciplineTests(unittest.TestCase):
             car = dict(team="AB"[offender],grid=offender+1)
             self.assertEqual(evidence(car,dict(file=str(file)),self.league.folder),expected)
 
-    def test_window(self):
+    def test_parallel_window_and_expiry(self):
         for _ in range(3):
             self.race(True)
         for _ in range(8):
             self.race(clean=True)
         row = self.league.eligibility()["A"]
         self.assertEqual((row["races"],row["collisions"],row["suspended"]),(10,2,False))
+
+    def test_only_confirmed_cheating_suspends(self):
+        from discipline import account_discipline
+        hits=[dict(turn=i,reason="rear_end",collision=True) for i in (10,60,110)]
+        starts=[(dict(id=i,track="spa"),dict(version=i,incidents=hits)) for i in range(12)]
+        t=1798329600
+        row=account_discipline(starts,t)
+        self.assertEqual((row["violations"],row["collisions"],len(row["incidents"])),(10,10,30))
+        self.assertFalse(row["suspended"])
+        self.assertIsNone(row["violation_limit"])
+        for events in ([],starts):
+            hold=account_discipline(events,t+1,blocked=True)
+            self.assertTrue(hold["suspended"])
+            self.assertIsNone(hold["resume_at"])
+            self.assertTrue(account_discipline(events,t+365*86400,blocked=True)["suspended"])
+            self.assertFalse(account_discipline(events,t+2,blocked=False)["suspended"])
+
+    def test_disqualify_keeps_unaffected_ties_and_rejects_reserves(self):
+        from discipline import disqualify
+        cars=[dict(team=t,place=p) for t,p in zip("ABCDE",[1,2,2,4,None])]
+        cars[-1]["reserve"]=True
+        with self.assertRaises(ValueError):
+            disqualify(cars,["A","E"])
+        disqualify(cars,["A","B"])
+        self.assertEqual([c["place"] for c in cars],[None,None,1,2,None])
+        self.assertEqual((cars[0]["status"],cars[1]["points"]),("DSQ",0))

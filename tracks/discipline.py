@@ -1,17 +1,17 @@
 """Cross-race eligibility for settled short ladder races."""
-from collections import defaultdict
+from collections import defaultdict, deque
+import time
 import gzip
 import json
 from pathlib import Path
 
-WINDOW, LIMIT, CRASH_LIMIT = 10, 5, 3
+WINDOW = 10
 CONTACT = {"rear_end", "collision_loss", "unsafe_merge", "late_chop", "brake_check", "repeat_contact"}
 OFFENCES = CONTACT | {"second_block", "weaving", "no_space", "braking_move", "unsafe_block",
                       "yellow_pass", "vsc_pass", "yellow_speed", "vsc_delta", "blue_flag",
                       "no_return", "squeeze", "slow_driving", "pit_speed", "unsafe_pit_crossing",
                       "abandoned_entry", "pit_line", "track_limits"}
-NOTICE = ("当前 Bot 因多次违规或多次造成有责碰撞，已暂停参与天梯匹配。请查看判罚记录和回放，"
-          "修正驾驶逻辑或更换合规 Bot，重新提交并通过检查后即可恢复参赛。")
+NOTICE = "场外作弊经复核确认，涉事车当场取消资格，涉事 Bot 永久停用。请提交不同的新 Bot，通过体检并上线后恢复匹配。"
 
 
 def incidents(stats, seat):
@@ -54,11 +54,6 @@ def incidents(stats, seat):
     return rows
 
 
-def program(files):
-    return tuple(sorted(("driver.cpp" if name in ("driver.cc","driver.cxx") else name,
-                         text.replace("\r\n","\n").rstrip()) for name,text in files.items()))
-
-
 def evidence(car, event, folder):
     if "incidents" in car:
         return car["incidents"]
@@ -76,38 +71,44 @@ def evidence(car, event, folder):
     return incidents(doc["result"]["stats"],seat)
 
 
+def account_discipline(starts, now, *, blocked=False):
+    """Only a reviewed off-track decision can suspend an account. Incidents are descriptive."""
+    window = deque(starts, maxlen=WINDOW)
+    notice = NOTICE if blocked else ""
+    details = [dict(i,race=e["id"],track=e["track"],version=c["version"],seconds=i["turn"]/10)
+               for e,c in reversed(window) for i in c["incidents"]]
+    return dict(suspended=bool(blocked),triggers=["场外作弊"] if blocked else [],window=WINDOW,races=len(window),
+                violations=sum(bool(c["incidents"]) for _,c in window),
+                collisions=sum(any(i["collision"] for i in c["incidents"]) for _,c in window),
+                violation_limit=None,collision_limit=None,incidents=details,notice=notice,
+                resume_at=None,count_unit="race")
+
+
+def disqualify(cars, teams):
+    """Apply a confirmed ruling to a fresh copy of the original classification."""
+    teams = set(teams)
+    if not teams or not teams <= {c["team"] for c in cars if not c.get("reserve")}:
+        raise ValueError("裁决必须指定本场正式参赛车手")
+    removed = [c["place"] for c in cars if c["team"] in teams and c.get("place")]
+    for c in cars:
+        if c["team"] in teams:
+            c.update(place=None,points=0,status="DSQ",flag="BLACK",classified=False,reason="cheating")
+        elif c.get("place"):
+            c["place"] -= sum(p < c["place"] for p in removed)
+
+
 def statuses(league, events, roster):
-    current = {team: program(entry["files"]) for team,entry in roster.items()}
-    revisions = set()
-    for team,rev,raw in league.db.execute("SELECT team,id,data FROM entries WHERE rules=?", (league.rules,)):
-        if team in current and program(json.loads(raw)["files"]) == current[team]:
-            revisions.add((team,rev))
     revoked = set(league.db.execute("SELECT race,team,turn FROM ladder_revocations WHERE rules=?",
                                     (league.race_rules(),)))
-    rows = defaultdict(list)
-    races = defaultdict(int)
+    now = time.time()
+    starts = defaultdict(list)
     for event in reversed(events):
         if event.get("mode") == "trial":
             continue
         for car in event["cars"]:
             team = car["team"]
-            if (team,car.get("revision")) not in revisions or not car.get("grid") or races[team] >= WINDOW:
+            if team not in roster or not car.get("grid") or car.get("reserve") or len(starts[team])>=WINDOW:
                 continue
-            races[team] += 1
-            for item in evidence(car,event,league.folder):
-                if (event["id"],team,item["turn"]) not in revoked:
-                    rows[team].append(dict(item,race=event["id"],track=event["track"],
-                                           version=car["version"],seconds=item["turn"]/10))
-    out = {}
-    for team in roster:
-        count = len(rows[team])
-        crashes = sum(item["collision"] for item in rows[team])
-        triggers = []
-        if count >= LIMIT:
-            triggers.append("多次违规")
-        if crashes >= CRASH_LIMIT:
-            triggers.append("多次有责碰撞")
-        out[team] = dict(suspended=bool(triggers), triggers=triggers, window=WINDOW, races=races[team],
-                         violations=count, collisions=crashes, violation_limit=LIMIT,
-                         collision_limit=CRASH_LIMIT, incidents=rows[team], notice=NOTICE if triggers else "")
-    return out
+            rows = [i for i in evidence(car,event,league.folder) if (event["id"],team,i["turn"]) not in revoked]
+            starts[team].append((event,dict(car,incidents=rows)))
+    return {team:account_discipline(reversed(starts[team]),now) for team in roster}

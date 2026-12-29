@@ -83,9 +83,9 @@ python -X utf8 tracks/verify.py nova.json.gz
 
 ## 天梯参赛状态
 
-本地使用 `python -X utf8 rank_cli.py --local --f1 status --db demo.db --team Alpha`。提交、状态和个人信息返回 `state` 及 `discipline`。最近 10 场结算正赛达到 5 次违规或 3 次有责碰撞时，状态为 `suspended`。试跑和提交仍开放。详见[计数及复核规则](LADDER.md#暂停天梯匹配)。
+本地使用 `python -X utf8 rank_cli.py --local --f1 status --db demo.db --team Alpha`。提交、状态和个人信息返回 `state` 及 `discipline`。近 10 场场内违规记录用于复盘，不再自动停赛。详见[计数及复核规则](LADDER.md#暂停天梯匹配)。
 
-托管服务需在排赛端按不可变的选手标识和程序内容关联历次报名，不能以可修改的显示名为标识。本地账本中车队键是身份。结算时从裁判最终结果提取 `discipline.incidents(stats, seat)`，按正式场次去重，复核后重算。排赛前排除暂停程序。服务端可在榜单条目或 `my_entry.discipline` 返回与本地相同的结构，供「我的 Bot」展示。撤销仅由可信复核人员操作。静态页面和选手 CLI 无法单独改变远端排赛。
+托管服务需在排赛端按不可变的选手标识关联历次报名，不能以可修改的显示名为标识。本地账本中车队键是身份。结算时从裁判最终结果提取 `discipline.incidents(stats, seat)`，按正式场次去重，复核后重算。排赛前排除暂停账号。服务端可在榜单条目或 `my_entry.discipline` 返回与本地相同的结构，供「我的 Bot」展示。撤销仅由可信复核人员操作。静态页面和选手 CLI 无法单独改变远端排赛。
 
 ## Meow 服务端
 
