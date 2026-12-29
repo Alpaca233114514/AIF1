@@ -92,7 +92,7 @@ class Duel:
                 return sign, old.x, old.tick, False
         return None
 
-    def danger(self, defense, approach, car_width):
+    def danger(self, defense, approach, car_width, *, check_closing=False):
         """Separate a newly made cut from steering already in progress."""
         frames = self.frames
         if len(frames) < 4:
@@ -135,8 +135,17 @@ class Duel:
             if self.braking is not None and old.tick >= self.braking and len(frames) >= age+4:
                 before = frames[-age-4]
                 if abs(old.x-before.x) <= .25 and p.gap <= 25.:
-                    return "braking_move", dict(start=old.tick, braking=self.braking,
-                                                shift_m=round(move,4))
+                    fields = dict(start=old.tick, braking=self.braking, shift_m=round(move,4))
+                    if not check_closing:
+                        return "braking_move", fields
+                    # 前车入弯时，后车可能仍在远处减速。 Test body clearance, not line similarity.
+                    clearance = p.gap-p.half
+                    closing = max(0., old.closing, p.closing)
+                    horizon = 1.5 if evading else 1.
+                    if clearance <= max(1., horizon*closing):
+                        fields.update(clearance_m=round(clearance,4), closing_mps=round(closing,4),
+                                      evading=evading)
+                        return "braking_move", fields
             net = p.gap-p.half
             imminent = net <= 0. or (old.closing > 0. and net <= .65*old.closing)
             if imminent:
@@ -205,7 +214,7 @@ class DefenseReview:
             first.returned = True
         cover = pair.cover()
         approach = next_gate(g, a["s"], self.entries)-a["s"] <= 180.
-        event = pair.danger(first, approach, b["width"])
+        event = pair.danger(first, approach, b["width"], check_closing=getattr(g,"braking_review",False))
         if cover:
             sign, origin, start, triple = cover
             if first is None:

@@ -199,11 +199,13 @@ class DefenseTests(unittest.TestCase):
         for sign in (-1,1):
             for braking in (True,False):
                 q=Sequence()
-                q.hold(5,0.,2.8*sign)
-                q.hold(3,0.,2.8*sign,slow=braking)
+                # 0.65 < projected time to contact < 1.0 s. Isolate the braking rule.
+                approach = dict(gap=10., closing=5.5)
+                q.hold(5,0.,2.8*sign,**approach)
+                q.hold(3,0.,2.8*sign,slow=braking,**approach)
                 for dx in (.22,.51,.85,1.1,1.3):
-                    q.tick(dx*sign,2.8*sign,slow=braking)
-                q.hold(4,1.3*sign,2.8*sign)
+                    q.tick(dx*sign,2.8*sign,slow=braking,**approach)
+                q.hold(4,1.3*sign,2.8*sign,**approach)
                 self.assertEqual(q.calls(),[(0,"braking_move",10)] if braking else [])
         q=Sequence()
         for k in range(18):

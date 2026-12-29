@@ -48,6 +48,10 @@ class RigidContacts(Contacts):
             if self.gap(b,a)>=.5*(a["length"]+b["length"])-1.e-6:
                 if self.control.duels:
                     reason = self.control.duels.longitudinal(i,j,start,end,width)
+                    if reason=="contact" and getattr(g,"race_safety",False) and not touched.intersection((i,j)):
+                        parts = (event.part_a,event.part_b) if event.a==i else (event.part_b,event.part_a)
+                        if parts==(0,1) and self.control.duels.powered_rear_hit(i,j,start,end,width):
+                            reason = "rear_end"
                     if self.control.stewarding in ("contact-4","contact-5","contact-6") and abs(start)<width and a["v"]>b["v"]:
                         self.control.duels.rear_impact(i,j,moves[j].speed,actual[j].speed)
                     if j in touched and reason=="rear_end":

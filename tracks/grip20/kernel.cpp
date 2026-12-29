@@ -42,7 +42,7 @@ inline void limit_cut(Body& b, const Machine& m, const Circuit& track, Road& end
     double beyond = abs(b.left)-.5*m.width-end.width;
     if (beyond<=0.) return;
     out.outside = 1.;
-    double length = min(H*96.,sqrt(displacement.dot(displacement)));
+    double length = min(H*track.speed_guard,sqrt(displacement.dot(displacement)));
     if (distance<=length) return;
     double u = min(1.,beyond/.65);
     double height = end.n.dot(b.p-end.p);
@@ -62,9 +62,9 @@ inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road&
     double minimum = reverse ? -4. : 0.;
     if (forward<minimum) next.velocity = next.velocity-r.f*(forward-minimum);
     double v = planar_speed(next.velocity,r);
-    if (v>96.) {
+    if (v>track.speed_guard) {
         Vec vertical = r.n*next.velocity.dot(r.n);
-        next.velocity = vertical+(next.velocity-vertical)*(96./v);
+        next.velocity = vertical+(next.velocity-vertical)*(track.speed_guard/v);
     }
     if (holding && v<.18 && abs(next.omega.dot(r.n))<.1) {
         next.velocity = r.n*next.velocity.dot(r.n);
@@ -91,7 +91,7 @@ inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road&
     // driven. Keep the same absolute station guard as contacts and gates.
     double maximum = H*120.;
     if (!geometric) {
-        double length = min(H*96.,sqrt(displacement.dot(displacement)));
+        double length = min(H*track.speed_guard,sqrt(displacement.dot(displacement)));
         maximum = length/(abs(b.left)>r.bound ? 1. : .8);
     }
     // 不倒越已计时的门线。 Never reverse across a credited timing gate.
@@ -119,10 +119,10 @@ inline bool advance(Body& b, const Machine& m, const Circuit& track, const Road&
         b.p = end.position(b.left,end.n.dot(b.p-end.p));
     }
     b.speed = planar_speed(b.v,end);
-    if (b.speed>96.) {
+    if (b.speed>track.speed_guard) {
         Vec vertical = end.n*b.v.dot(end.n);
-        b.v = vertical+(b.v-vertical)*(96./b.speed);
-        b.speed = 96.;
+        b.v = vertical+(b.v-vertical)*(track.speed_guard/b.speed);
+        b.speed = track.speed_guard;
     }
     b.side = clamp(b.v.dot(end.l),-b.speed,b.speed);
     if (b.speed<1.e-6) b.speed = b.side = 0.;
@@ -280,7 +280,7 @@ EXPORT int grip20_layout(int sample, int machine, int rules, int input, int body
 
 EXPORT int grip20_step(const Sample* road, int count, double ds, const Rules* rules,
                        const Machine* machine, Input* controls, Body* bodies, Output* results, int n) {
-    Circuit track{road,count,ds,rules->coupled!=0.};
+    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.};
     if (n && controls[0].refined) wakes(controls,bodies,n);
     if (n>1 && rules->coupled) {
         for (int i=0;i<n;++i) if (controls[i].active)
@@ -311,7 +311,7 @@ EXPORT int grip20_step(const Sample* road, int count, double ds, const Rules* ru
 // the start snapshot. Every accumulator, wheel and wake advances exactly once.
 EXPORT int grip20_pairs(const Sample* road, int count, double ds, const Rules* rules, const Machine* m,
                         Input* a, Body* b, Output* y, int n, Impact* events) {
-    Circuit track{road,count,ds,rules->coupled!=0.};
+    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.};
     wakes(a,b,n);
     for (int i=0;i<n;++i) if (a[i].active && !begin(track,m[i],a[i],b[i],y[i])) return -i-1;
     int hits=0;

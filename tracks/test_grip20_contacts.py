@@ -1,5 +1,6 @@
 """Contact rulings after a longitudinal impulse in Grip-20."""
 from unittest import SkipTest, TestCase
+import json
 
 from arena import recording
 from contacts import Motion
@@ -26,6 +27,44 @@ class ContactReviewTests(TestCase):
             native.library()
         except native.CompilerUnavailable as exc:
             raise SkipTest(str(exc)) from exc
+
+    def test_powered_rear_hit_and_exclusions(self):
+        g = race()
+        r = g.control
+        g.cars[0].update(s=370.,v=64.,left=1.3)
+        g.cars[1].update(s=363.4,v=80.,left=.12)
+        r.begin(g.cars,range(2))
+        r.free_reasons = [set(),set()]
+        r.free_left = {0:.40,1:-.39}
+        r.duels.inputs.extend([(0.,.98)]*3)
+        hit = lambda: r.duels.powered_rear_hit(1,0,-1.18,-.79,1.99)
+        self.assertTrue(hit())
+        r.contacts.add((0,2))
+        self.assertFalse(hit())
+        r.contacts.clear()
+        r.free_left[1]=.12
+        self.assertFalse(hit())
+        r.free_left[1]=-.39
+        r.duels.inputs.append((0.,0.))
+        self.assertFalse(hit())
+
+    def test_shared_grid_keeps_own_sensors_and_braking(self):
+        g = race()
+        self.assertEqual(g.header()["race_safety"],1)
+        self.assertNotIn("race_safety",race(race_safety=False).header())
+        for turn in range(10):
+            before=[c["v"] for c in g.cars]
+            g.step({i:command(c,40. if turn<7 else 0.) for i,c in enumerate(g.cars)})
+            for i in range(2):
+                data=json.loads(g.encode(i))
+                self.assertEqual(data["cars"],g.observe(i)["cars"])
+                self.assertEqual(data["car"]["v"],g.cars[i]["v"])
+                for j,c in enumerate(g.cars):
+                    self.assertLessEqual(abs(data["cars"][j]["s"]-c["s"]),.050001)
+                    v=c["v"]
+                    expected=round(v-min(.5,max(0.,v-before[j])*.5),0)
+                    self.assertEqual(data["cars"][j]["v"],expected)
+                    self.assertEqual(g.public_frame()["cars"][j]["v"],v)
 
     def test_recovering_speed_after_a_rear_impact(self):
         for lead,laps in ((0,0),(0,1),(1,1)):

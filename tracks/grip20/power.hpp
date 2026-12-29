@@ -5,7 +5,7 @@ namespace grip20 {
 
 struct Rules {
     double shift_speed[8], shift_rpm, idle, shift_ms, capacity;
-    double cells_per_m, water[64][3], coupled, geometric_progress;
+    double cells_per_m, water[64][3], coupled, geometric_progress, open_speed;
 };
 
 struct Power {

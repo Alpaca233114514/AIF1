@@ -175,6 +175,8 @@ struct Circuit {
     int count;
     double ds;
     bool coupled=false;
+    // 异常保护沿用里程步长上界。 Keep the numerical guard at the station-rate bound.
+    double speed_guard=96.;
     Road at(double s) const {
         // Keep the lap index local, including where two roads cross in plan view.
         double u = s/ds;

@@ -114,6 +114,7 @@ class N19Tests(unittest.TestCase):
         # before the entry window, then compare with an isolated encounter.
         approach = []
         for tick in range(340):
+            g.control.previous = [c.copy() for c in g.cars]
             g.turn = 10500 + tick
             s = 15*g.length + g.entry - 450. - (339-tick)*3.
             g.cars[1].update(s=s, v=30., lap=15, completed=14)
@@ -132,6 +133,7 @@ class N19Tests(unittest.TestCase):
     def test_grand_prix_and_give_back(self):
         g = DirectRace(2, 0, grid(2), mode="gp", track="shanghai")
         start = g.observe(0)
+        g.control.previous = [c.copy() for c in g.cars]
         g.turn = 10
         g.cars[0].update(s=90., left=-2.5, v=60.)
         g.cars[1].update(s=75., left=1., v=48.)

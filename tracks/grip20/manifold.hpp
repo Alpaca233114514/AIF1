@@ -31,7 +31,7 @@ inline void shift(const Circuit& track,Body& b,Output& out,Vec distance,Vec push
     b.p=r.position(b.left,r.n.dot(b.p-r.p));
     b.v=b.v+push*mass.inverse;
     b.w=b.w+mass.spin(push);
-    speed_limit(b.v,r);
+    speed_limit(b.v,r,track.speed_guard);
     b.speed=planar(b.v,r);
     b.side=clamp(b.v.dot(r.l),-b.speed,b.speed);
     for (auto& w:b.wheel) w.z+=b.p.z-out.path3d[step].p.z;
