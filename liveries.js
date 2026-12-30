@@ -17,6 +17,7 @@ export const personal={
   saigyouji:{...wrap('09','SAIGYOUJI','Saigyouji','417cdb 15254a 60acff b5ddff e0efff','Subitto'),layout:'s01',model:'assets/09/s01.glb'},
   duet:{...wrap('52','NIGHTFALL','Nightfall','39214e 180f2b e72656 ffbe71 ffefdc','@wenhe-p'),layout:'lc26',model:'models/52-duet.glb'},
   wink:{...wrap('53','SAKURA','Sakura','ffdedf 520f32 c80c45 35adac fff7f7','@wenhe-p'),layout:'lc26',model:'models/53-wink.glb'},
+  lindverne:{...wrap('66','LINDVERNE','Lindverne','282638 17162a e12668 617ce5 e3bd73','@yumegrid'),layout:'lc26',model:'models/66-lindverne.glb'},
   bokuyaba:{...wrap('71','BOKUYABA','我心里危险的东西','312c46 191828 aa98c7 e5d9e9','Alpaca233114514'),blend:true},
   'bloom-into-you':{...wrap('72','BLOOM','终将成为你','45665e 253936 a9c7b2 f1b4ae','Alpaca233114514'),blend:true},
   botan:{...wrap('73','BOTAN','上伊那牡丹','914e62 592e43 e998a6 f5d0a3','Alpaca233114514'),blend:true},

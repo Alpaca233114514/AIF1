@@ -140,7 +140,8 @@ class ArenaExportTests(unittest.TestCase):
             manifest = (assets / "art.js").read_text("utf8")
             root = Path(__file__).resolve().parents[1]
             originals = {'yakumo': 'assets/08/s01.glb', 'saigyouji': 'assets/09/s01.glb',
-                         'duet': 'models/52-duet.glb', 'wink': 'models/53-wink.glb'}
+                         'duet': 'models/52-duet.glb', 'wink': 'models/53-wink.glb',
+                         'lindverne': 'models/66-lindverne.glb'}
             for key, path in originals.items():
                 original = root / path
                 self.assertTrue((assets / f'{key}.glb').read_bytes() == original.read_bytes())
