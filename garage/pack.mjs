@@ -41,11 +41,13 @@ async function boot(){
 }
 
 // 仅供缩略图和原画查看。 Preview only, never applied to the LC26 mesh.
-export async function s01Panels(){
+async function modelPanels(){
   const panels={}
   for(const [key,t] of Object.entries(personal)){
-    if(t.layout!=='s01')continue
-    const glb=await readFile('assets/'+t.no+'/s01.glb')
+    if(!t.model)continue
+    const glb=await readFile(t.model)
+    if(glb.toString('ascii',0,4)!=='glTF'||glb.readUInt32LE(4)!==2||glb.readUInt32LE(8)!==glb.length)
+      throw Error('Invalid or truncated GLB: '+key)
     const end=20+glb.readUInt32LE(12)
     const doc=JSON.parse(glb.toString('utf8',20,end))
     const paint=doc.materials.find(m=>m.name==='AIF1_Wrap')
@@ -54,15 +56,19 @@ export async function s01Panels(){
     const view=doc.bufferViews[image.bufferView]
     const start=end+8+(view.byteOffset||0)
     const png=glb.subarray(start,start+view.byteLength)
-    if(image.mimeType!=='image/png'||png.readUInt32BE(16)!==4096||png.readUInt32BE(20)!==4096)
-      throw Error('Unexpected S01 atlas: '+key)
+    // GLB may pad the PNG to a four-byte boundary. 末尾允许 0–3 字节对齐填充。
+    const trailer=png.subarray(-11).indexOf(Buffer.from('49454e44ae426082','hex'))
+    const size=t.layout==='s01'?4096:3072
+    if(image.mimeType!=='image/png'||png.length!==view.byteLength||png.toString('hex',0,8)!=='89504e470d0a1a0a'||
+       png.readUInt32BE(16)!==size||png.readUInt32BE(20)!==size||trailer<0)
+      throw Error('Unexpected model atlas: '+key)
     panels[key]=png.toString('base64')
   }
   return panels
 }
 
 export async function communityPanels(){
-  const panels=await s01Panels()
+  const panels=await modelPanels()
   const files=Object.fromEntries(Object.entries(panels).map(([key,data])=>[key+'.png',data]))
   for(const key of ['adachi','bokuyaba','bloom-into-you','botan','irreel','saki','404']){
     files[key+'.webp']=(await readFile('assets/community/'+key+'.webp')).toString('base64')
@@ -126,7 +132,7 @@ export async function buildGarage({autumn=false,cover,race=false,baked=false,are
   }
   if(!arena&&!autumn){
     for(const [key,t] of Object.entries(personal)){
-      if(t.layout==='s01')art.push(block(key+'.glb',await readFile('assets/'+t.no+'/s01.glb')))
+      if(t.model)art.push(block(key+'.glb',await readFile(t.model)))
     }
     for(const [file,data] of Object.entries(await communityPanels()))art.push(block('art-'+file.split('.')[0],Buffer.from(data,'base64')))
   }

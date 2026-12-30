@@ -94,6 +94,8 @@ def assets():
     yield "chassis.glb", (ROOT.parent / "assets/chassis-low.glb").read_bytes()
     for key, number in (("yakumo", "08"), ("saigyouji", "09")):
         yield key + ".glb", (ROOT.parent / "assets" / number / "s01.glb").read_bytes()
+    for key, number in (("duet", "52"), ("wink", "53"), ("lindverne", "66")):
+        yield key + ".glb", (ROOT.parent / "models" / f"{number}-{key}.glb").read_bytes()
     for track in json.loads((ROOT / "circuits.json").read_text("utf8")):
         yield track + ".json", (ROOT / (track + ".json")).read_bytes()
 
@@ -109,6 +111,8 @@ def credits():
         "AIF1 applies livery UVs, steering, suspension and wing animation.",
         "Yakumo 08 and Saigyouji 09 by Subitto, original S01 models. See docs/s01.md.\n"
         "Adachi 00 livery by soyo174. 安達としまむら ©Moke Yuzuhara/Hitoma Iruma 2020.\n"
+        "Nightfall 52 and Sakura 53 by @wenhe-p (https://github.com/wenhe-p), original GLBs from AIF1 PR #93.\n"
+        "Lindverne 66 by @yumegrid (https://github.com/yumegrid), original GLB from AIF1 PR #101.\n"
         "Irréel 45 by renellis-dev, procedural artwork.\n"
         "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),

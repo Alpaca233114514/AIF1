@@ -262,7 +262,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     if(liveries.length) {
       const unique=new Map(liveries.map(t=>[t.key,t]))
       for(const [key,t] of unique){
-        if(t.layout!=='s01')continue
+        if(!t.model)continue
         const bytes=await read(key+'.glb',signal)
         signal.throwIfAborted()
         const model=(await loader.parseAsync(bytes,'')).scene

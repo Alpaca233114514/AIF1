@@ -73,7 +73,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
     if(key!==null&&!special&&!Object.hasOwn(teams,key)&&!Object.hasOwn(personal,key))throw Error('Unknown livery')
     const team=special?autumnTeam:teams[key]??personal[key]
     const id=++revision
-    if(team?.layout==='s01'){
+    if(team?.model){
       if(!models.has(key)){
         const task=originalModel(key)
         models.set(key,task)
