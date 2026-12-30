@@ -1,8 +1,13 @@
+import contextlib
+import io
 import json
+from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
 
 from arena import budget, core
+import race
 from grand_prix import GrandPrix, race_class
 from race import Live
 from race_formats import FORMATS
@@ -33,6 +38,26 @@ class ScriptedDriver:
 
 
 class RecordingTests(unittest.TestCase):
+    def test_actions_only_cli(self):
+        for mode in ("short", "gp"):
+            for compact in (False, True):
+                argv = ["race.py", "--mode", mode, "--physics", "grip-19"]
+                if compact:
+                    argv.append("--actions-only")
+                with (patch.object(sys, "argv", argv), patch.object(race, "save", return_value=Path("replay.gz")),
+                      patch.object(core, "command_for", return_value=["stub"]),
+                      patch.object(core, "run_match", return_value=({"match_wall_exceeded": False, "bots": []}, {})) as run,
+                      contextlib.redirect_stdout(io.StringIO())):
+                    race.main()
+                self.assertEqual(run.call_args.kwargs, {"record": "actions"} if compact else {})
+
+    def test_actions_only_requires_headless_multi_lap(self):
+        for args in (["--mode", "sprint"], ["--mode", "short", "--live"], ["--mode", "gp", "--humans", "1"]):
+            with (patch.object(sys, "argv", ["race.py", "--actions-only", *args]),
+                  contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit)):
+                race.main()
+            self.assertIn("--actions-only requires", error.getvalue())
+
     @patch.object(core,"Bot",ScriptedDriver)
     def test_pit_accounting_replay_versions(self):
         for legacy in (True,False):

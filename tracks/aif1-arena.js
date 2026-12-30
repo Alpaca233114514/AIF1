@@ -1837,7 +1837,8 @@
       const d=discipline
       const report=card(d.suspended?'已暂停天梯匹配':'天梯参赛状态')
       const body=node('div',null,'rk-card-b')
-      body.append(node('p',`最近 ${d.window} 场内已结算 ${d.races} 场 · 违规 ${d.violations}/${d.violation_limit} 次 · 有责碰撞 ${d.collisions}/${d.collision_limit} 次`))
+      const unit=d.count_unit==='race'?'场':'次'
+      body.append(node('p',`最近 ${d.window} 场内已结算 ${d.races} 场 · 违规 ${d.violations} ${unit} · 有责碰撞 ${d.collisions} ${unit}`))
       if(d.suspended)body.append(node('strong',d.triggers.join('、')),node('p',d.notice))
       const reasons={rear_end:'追尾',unsafe_merge:'危险切线碰撞',collision_loss:'碰撞致损',repeat_contact:'重复碰撞',
         late_chop:'突然封线',brake_check:'危险制动',second_block:'二次防守',weaving:'反复封堵',no_space:'未留空间',

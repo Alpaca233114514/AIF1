@@ -25,8 +25,10 @@ class ReleaseTests(unittest.TestCase):
                          [i*RELEASE_TICKS for i in range(8)])
 
     def test_replay_release_interval(self):
-        for n, legacy in ((8, True), (8, False), (12, True), (12, False)):
-            game = DirectQ(n, 0, track="monza", stage="Q", legacy_release=legacy, legacy_tyres=legacy)
+        for n, ticks in ((8, 20), (8, 110), (12, 20), (12, 100), (12, 110)):
+            old = ticks == 20
+            previous = dict(legacy_spacing=True, legacy_speed=True, blue_collision=None) if ticks == 100 else {}
+            game = DirectQ(n, 0, track="monza", stage="Q", legacy_release=old, legacy_tyres=old, **previous)
             game.sample_stride = 0
             rec = Recorder(game, [str(i) for i in range(n)], actions_only=True)
             bots = [Driver(game.observe(i)) for i in range(n)]
@@ -35,16 +37,15 @@ class ReleaseTests(unittest.TestCase):
                          for i,bot in enumerate(bots) if game.driver_active(i)}
                 rec.append(game.step(moves), game.turn, game.done)
             rec.doc["result"] = game.result()
-            ticks = 20 if legacy else (110 if n == 8 else 100)
             self.assertEqual([c["release_turn"] for c in game.cars], [i*ticks for i in range(n)])
             q = rec.doc["header"]["qualifying"]
             self.assertEqual(q.get("release_ms", 2000), ticks*100)
             self.assertEqual(verify(rec.doc), game.turn)
-            if not legacy:
+            if not old:
                 del q["release_ms"]
                 with self.assertRaises(ValueError):
                     verify(rec.doc)
-            q["release_ms"] = 11000 if n == 12 else 10000
+            q["release_ms"] = 11000 if ticks == 100 else 10000
             with self.assertRaises(ValueError):
                 verify(rec.doc)
 

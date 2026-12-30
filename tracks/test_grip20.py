@@ -18,9 +18,9 @@ from verify import verify
 from workshop import PRESETS
 
 
-def straight(speed=0., grade=0., left=0., n=1, *, legacy=False, previous=False, preset=0, model=VEHICLE_MODEL):
+def straight(speed=0., grade=0., left=0., n=1, *, legacy=False, previous=False, preset=0, model=VEHICLE_MODEL, legacy_speed=False):
     game = DirectSprint(n,0,[PRESETS[preset]]*n,track="shanghai",physics=RIGID,penalties=False,
-                        legacy_rigid=legacy,legacy_vehicle=previous,vehicle_model=model)
+                        legacy_rigid=legacy,legacy_vehicle=previous,vehicle_model=model,legacy_speed=legacy_speed)
     for i,c in enumerate(game.cars):
         c.update(s=54.-8*i,left=left,v=speed)
         c["passed"] = sum(g["s"]<=c["s"] for g in game.checkpoints)
@@ -393,6 +393,51 @@ class VehicleTests(TestCase):
             self.assertLess(rear["v"],front["v"])
         self.assertEqual(sum("other" in r for r in g.control.reviews),1)
 
+    def test_straight_uses_power_and_drag_instead_of_96(self):
+        peaks = []
+        for legacy in (True,False):
+            g = straight(94.,preset=1,legacy_speed=legacy)
+            samples = []
+            for _ in range(250):
+                drive(g,1.,boost=1)
+                samples.append(g.cars[0]["v"])
+            peaks.append(max(samples))
+        self.assertEqual(peaks[0],96.)
+        self.assertGreater(peaks[1],96.1)
+        self.assertLess(peaks[1],100.)
+        g = straight(128.,preset=1)
+        drive(g)
+        self.assertLessEqual(max(p[2] for p in g.engine.grid.outputs[0].path),120.)
+
+    def test_fast_contact_keeps_post_impact_speed(self):
+        g = straight(100.,n=2,preset=1)
+        g.cars[1].update(s=48.2,v=108.)
+        drive(g)
+        self.assertEqual(g.engine.grid.hits,1)
+        front,rear = g.cars
+        self.assertGreater(front["v"],100.)
+        self.assertGreater(rear["v"],96.)
+        self.assertLess(front["v"]+rear["v"],208.)
+
+    def test_speed_rule_replay_compatibility(self):
+        for legacy in (True,False):
+            g = DirectRace(1,0,mode="short",legacy_speed=legacy)
+            log = recording.Recorder(g,["fixture"],actions_only=True)
+            g.sample_stride = log.stride
+            while not g.done and g.turn<200:
+                frame = g.step({0:g.decode(0,"D 0 0 0 2")})
+                log.append(frame,g.turn,g.done)
+            self.assertTrue(g.done)
+            log.doc["result"] = g.result()
+            self.assertEqual(log.doc["header"].get("speed_rule"),None if legacy else 2)
+            self.assertEqual(verify(log.doc),g.turn)
+            for bad in [1,True,2.,None]:
+                log.doc["header"]["speed_rule"] = bad
+                with self.assertRaisesRegex(ValueError,"speed rule"):
+                    verify(log.doc)
+        self.assertEqual(DirectQ(1,0,track="monza",stage="Q").header()["speed_rule"],2)
+        self.assertNotIn("speed_rule",straight(model=VEHICLE_5).header())
+
     def test_deployment_and_regeneration_limits(self):
         g = DirectRace(1,0,[PRESETS[0]],mode="short",physics=RIGID,allowance=[1.])
         c = g.cars[0]
@@ -476,10 +521,11 @@ class VehicleTests(TestCase):
     def test_qualifying_and_race_share_only_appropriate_reviews(self):
         q = DirectQ(2,0,track="shanghai",stage="Q",physics=RIGID)
         r = DirectRace(2,0,mode="gp",physics=RIGID)
-        for key,value in (("blue_review",1),("weaving_review",3),("pair_review",1),("blue_collision","blue-pair-air-1")):
+        for key,value in (("blue_review",1),("weaving_review",3),("pair_review",1),("braking_review",2)):
             self.assertNotIn(key,q.header())
             self.assertEqual(r.header()[key],value)
         for g in (q,r):
+            self.assertEqual(g.header()["blue_collision"],"blue-pair-air-1")
             self.assertTrue(g.header()["finish_review"])
             self.assertEqual(g.header()["physics"],RIGID)
             self.assertIsNotNone(g.control.duels)

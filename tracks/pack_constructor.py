@@ -13,7 +13,7 @@ files += ["tracks/"+name for name in (
     "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py","test_grip20_contacts.py",
     "test_grip20_gearbox.cpp","test_grip20_links.cpp","test_grip20_kerbs.py",
     "weaving.py","test_weaving.py","blocking_probe.py","BLOCKING.md",
-    "defense.py","road_space.py","test_defense.py","test_road_space.py","test_corner_space.py","DEFENSE.md","DRIVING-CODE.md",
+    "defense.py","road_space.py","test_defense.py","test_braking_review.py","test_grid_release.py","test_road_space.py","test_corner_space.py","DEFENSE.md","DRIVING-CODE.md",
     "nomination.py","nomination_probe.py","sport_probe.py","lock_probe.py","stint_probe.py","sport_report.py","test_sport_report.py","test_sport_format.py","SPORT-FORMAT.md",
     "energy_probe.py","energy_report.py","test_energy_weekend.py","ENERGY.md",
     "surface_lab.py","test_tread.py","wet_probe.py","tread_report.py","TREAD.md","surface.py","test_surface.py","multi_probe.py","multi_report.py","MULTI.md","test_countback.py",

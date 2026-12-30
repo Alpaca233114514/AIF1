@@ -211,12 +211,13 @@ class Qualifying(GrandPrix):
     def review_traffic(self, previous, traces):
         # 只保留复核线索，不据此判责。 Proximity and braking are leads, not proof.
         seen = {}
+        pairs = getattr(self,"blue_pairs",None)
         for i in self.control.active:
             car = previous[i]
             if car["lap_type"]!="FLY":
                 continue
             for j in self.control.active:
-                if i==j:
+                if i==j or (pairs and pairs.mask[i] & (1<<j)):
                     continue
                 front = previous[j]
                 gap = self.control.gap(front, car)

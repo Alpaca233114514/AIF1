@@ -145,7 +145,7 @@ inline int pairs(const Circuit& track,const Machine* m,const Input* a,Body* b,Ou
         Road road=track.at(car.s);
         Vec old=car.p;
         if (!wall(car,m[i],road,out,step-1,track,true)) continue;
-        speed_limit(car.v,road);
+        speed_limit(car.v,road,track.speed_guard);
         car.speed=planar(car.v,road);
         car.side=clamp(road.l.dot(car.v),-car.speed,car.speed);
         Vec previous=out.path3d[step-1].p;

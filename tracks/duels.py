@@ -121,6 +121,21 @@ class DuelReview:
         square = abs(start)<width and abs(lead_move)<.1 and b["v"]>=5
         return "rear_end" if square and a["v"]-b["v"]>=8 else "contact"
 
+    def powered_rear_hit(self,i,j,start,end,width):
+        # 首次前翼撞尾翼。 Do not infer fault from post-impact movement.
+        r = self.rc
+        a,b = r.previous[i],r.previous[j]
+        if (r.vsc or r.zone(b["s"]) or j in r.zones or not on_track(a) or not on_track(b)
+                or b["v"]<5 or a["v"]-b["v"]<12 or abs(start)>width-.5 or abs(end)>width-.5
+                or any({"contact","wall","off","slip","track_limits"} & r.free_reasons[k] for k in (i,j))
+                or any(i in pair or j in pair for pair in r.contacts)):
+            return False
+        # 排除前车突然单向切入。 Both cars must already be following the bend.
+        follow = r.free_left[i]-a["left"]
+        lead = r.free_left[j]-b["left"]
+        return (lead*follow>0 and abs(follow)>=.35*abs(lead)
+                and len(self.inputs)>=3 and min(row[i] for row in list(self.inputs)[-3:])>=.6)
+
     def open(self,i,j,reason):
         r = self.rc
         if reason in ("late_chop","brake_check"):

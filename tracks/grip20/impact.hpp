@@ -194,12 +194,12 @@ inline bool wall(Body& b,const Machine& m,const Road& end,Output& out,int step,c
 inline double planar(Vec v,const Road& road) {
     return sqrt(sq(v.dot(road.f))+sq(v.dot(road.l)));
 }
-inline void speed_limit(Vec& v,const Road& road) {
+inline void speed_limit(Vec& v,const Road& road,double guard) {
     v=v-road.f*min(0.,v.dot(road.f));
     double speed=planar(v,road);
-    if (speed>96.) {
+    if (speed>guard) {
         Vec vertical=road.n*v.dot(road.n);
-        v=vertical+(v-vertical)*(96./speed);
+        v=vertical+(v-vertical)*(guard/speed);
     }
 }
 
@@ -246,7 +246,7 @@ inline void apply(const Circuit& track,const Machine& m,Body& b,Output& out,
             end.left=edge;
         }
         end.p=r.position(end.left,r.n.dot(end.p-r.p));
-        speed_limit(end.v,r);
+        speed_limit(end.v,r,track.speed_guard);
         out.path[k-1][0]=end.s;
         out.path[k-1][1]=end.left;
         out.path[k-1][2]=planar(end.v,r);

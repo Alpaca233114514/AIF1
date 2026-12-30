@@ -22,6 +22,7 @@ def cross(g, turn, crossings):
         g.cars[i]["s"] = line+5*(1-fraction)
         if line % g.length == 0:
             g.cars[i]["completed"] += 1
+    g.control.previous = previous
     g.ers.update(g,previous)
 
 

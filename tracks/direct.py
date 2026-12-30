@@ -1,7 +1,7 @@
 """Direct control for local autonomous races. No target-speed or path commands."""
 from grand_prix import GrandPrix, REVIEW_VERSION
 from game import Game, DIRECT_VERSIONS, PHYSICS, PREVIOUS_VEHICLE, VEHICLE_MODEL
-from qualifying import Qualifying
+from qualifying import Qualifying, RELEASE_TICKS
 from blue_pairs import BluePairs
 from ers import RaceERS
 from dynamics import CAPACITY
@@ -17,12 +17,16 @@ class Direct:
     direct = True
     pit_codes = ("0","1","2","3","4")
 
-    def __init__(self,*args,physics=PHYSICS,allowance=None,legacy_rigid=False,legacy_vehicle=False,vehicle_model=VEHICLE_MODEL,**kwargs):
+    def __init__(self,*args,physics=PHYSICS,allowance=None,legacy_rigid=False,legacy_vehicle=False,vehicle_model=VEHICLE_MODEL,
+                 legacy_speed=False,**kwargs):
         self.vehicle_model = None if legacy_rigid else PREVIOUS_VEHICLE if legacy_vehicle else vehicle_model
         super().__init__(*args,physics=physics,**kwargs)
         if self.physics not in DIRECT_VERSIONS or (self.multi and not self.current_pits):
             raise ValueError("direct driving requires grip-17 or later and current pit rules")
 
+        self.open_speed = self.rigid and self.vehicle_model == VEHICLE_MODEL and not legacy_speed
+        if self.open_speed:
+            self.engine.grid.rules.open_speed = 1.
         self.allowance = None
         if allowance is not None:
             if (getattr(self,"mode",None)!="short" or self.laps!=12 or self.carry is not None
@@ -36,6 +40,8 @@ class Direct:
 
     def header(self):
         h = dict(super().header(),driving=VERSION)
+        if self.open_speed:
+            h["speed_rule"] = 2
         if self.allowance is not None:
             h["energy_rule"] = dict(version=ENERGY,start_kj=self.allowance[:])
         return h
@@ -104,7 +110,8 @@ class DirectSprint(Direct,Game):
 
 
 class DirectRace(Direct,GrandPrix):
-    def __init__(self,*args,recharge=False,legacy_ers=False,ers_version=None,blue_collision=_DEFAULT_BLUE,**kwargs):
+    def __init__(self,*args,recharge=False,legacy_ers=False,ers_version=None,blue_collision=_DEFAULT_BLUE,
+                 race_safety=None,braking_review=None,**kwargs):
         super().__init__(*args,**kwargs)
         if self.rigid and self.vehicle_model == VEHICLE_MODEL and not legacy_ers:
             self.ers = RaceERS(self) if ers_version is None else RaceERS(self, version=ers_version)
@@ -117,6 +124,13 @@ class DirectRace(Direct,GrandPrix):
         if (combined or blue_collision is not None) and (not eligible or blue_collision != BluePairs.version):
             raise ValueError("unsupported blue collision rule")
         self.blue_pairs = BluePairs(self) if blue_collision else None
+        self.race_safety = combined if race_safety is None else race_safety
+        if self.race_safety and not combined:
+            raise ValueError("race safety requires current contact review")
+        self.braking_review = self.race_safety if braking_review is None else braking_review
+        if self.braking_review and not self.race_safety:
+            raise ValueError("braking review requires race safety")
+        self._traffic_turn = -1
         self.recharge = recharge
         if recharge:
             if self.mode!="short" or self.laps!=12 or self.allowance is not None or self.carry is not None:
@@ -137,6 +151,18 @@ class DirectRace(Direct,GrandPrix):
 
     def _observe(self,i,*,include_preview):
         obs = super()._observe(i,include_preview=include_preview)
+        if self.race_safety:
+            # 只降低共享车阵的精度。 Keep own sensors, physics and replay frames exact.
+            if self._traffic_turn != self.turn:
+                previous = self.control.previous if self.turn else obs["cars"]
+                self._traffic = []
+                for row, prior in zip(obs["cars"],previous):
+                    # 减速立即反映，加速最多滞后 0.5 m/s。 Never smooth braking.
+                    v = row["v"]
+                    v -= min(.5,max(0.,v-prior["v"])*.5)
+                    self._traffic.append(dict(row,v=round(v,0),s=round(row["s"],1)))
+                self._traffic_turn = self.turn
+            obs["cars"] = self._traffic
         if self.ers:
             obs["ers"] = self.ers.header()
             c = obs["car"]
@@ -159,6 +185,10 @@ class DirectRace(Direct,GrandPrix):
 
     def header(self):
         h = super().header()
+        if self.race_safety:
+            h["race_safety"] = 1
+        if self.braking_review:
+            h["braking_review"] = 2
         if self.ers:
             h["ers"] = self.ers.header()
         if self.blue_pairs:
@@ -171,4 +201,29 @@ class DirectRace(Direct,GrandPrix):
 
 
 class DirectQ(Direct,Qualifying):
-    pass
+    def __init__(self,*args,blue_collision=_DEFAULT_BLUE,legacy_spacing=False,**kwargs):
+        super().__init__(*args,**kwargs)
+        eligible = self.free_start and not kwargs.get("legacy_timing") and len(self.cars) > 1
+        self.tokyo_spacing = eligible and self.countback and len(self.cars)==12 and not legacy_spacing
+        if self.tokyo_spacing:
+            self.release_ticks = RELEASE_TICKS
+        if blue_collision is _DEFAULT_BLUE:
+            blue_collision = BluePairs.version if eligible else None
+        if blue_collision is not None and (not eligible or blue_collision != BluePairs.version):
+            raise ValueError("unsupported qualifying collision rule")
+        self.blue_pairs = BluePairs(self) if blue_collision else None
+
+    def header(self):
+        h = super().header()
+        if self.tokyo_spacing:
+            h["qualifying"]["series"] = "tokyo-11"
+        if self.blue_pairs:
+            h["blue_collision"] = self.blue_pairs.version
+        return h
+
+    def _observe(self,i,*,include_preview):
+        obs = super()._observe(i,include_preview=include_preview)
+        if self.blue_pairs:
+            obs["non_contact_mask"] = self.blue_pairs.mask[i]
+            obs["blue_pass_mask"] = self.blue_pairs.passable[i]
+        return obs

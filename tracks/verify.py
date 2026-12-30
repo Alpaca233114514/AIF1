@@ -7,7 +7,7 @@ import zlib
 from pathlib import Path
 from arena import recording
 
-from game import Game, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS, RIGID
+from game import Game, VEHICLE_MODEL, PLAY_TRACKS, SPORTING_VERSIONS, SUSPENSION_VERSIONS, RIGID
 from grand_prix import GrandPrix, CONTACT_RULES, CONDUCT, Q_TYRE_RULE
 from race_control import SPRINT, CONSTRUCTOR
 
@@ -40,14 +40,14 @@ def driver_events(result, names, humans):
     return faults, retired
 
 
-def verify(doc, expand=False):
+def verify(doc, expand=False, *, observe_step=None):
     try:
-        return _verify(doc, expand)
+        return _verify(doc, expand, observe_step)
     except (KeyError, IndexError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError("malformed replay data") from exc
 
 
-def _verify(doc, expand):
+def _verify(doc, expand, observe_step=None):
     h = doc["header"]
     result = doc["result"]
     if (not isinstance(doc["names"], (list, tuple)) or not isinstance(doc["frames"], list)
@@ -64,6 +64,13 @@ def _verify(doc, expand):
     args = len(doc["names"]), PLAY_TRACKS.index(h["track"]), h.get("designs")
     physics = h.get("physics")
     review = h.get("weaving_review",1)
+    if "race_safety" in h and (type(h["race_safety"]) is not int or h["race_safety"] != 1
+                               or "qualifying" in h or "driving" not in h or "mode" not in h
+                               or physics != RIGID or h.get("stewarding") != CONDUCT):
+        raise ValueError("inconsistent race safety version")
+    if "braking_review" in h and (type(h["braking_review"]) is not int or h["braking_review"] != 2
+                                  or "race_safety" not in h):
+        raise ValueError("inconsistent braking review version")
     if type(review) is not int or (review != 1 and review not in CONTACT_RULES):
         raise ValueError("invalid defense review version")
     for version, rule in CONTACT_RULES.items():
@@ -89,10 +96,18 @@ def _verify(doc, expand):
             raise ValueError("invalid energy rule")
         energy = dict(allowance=rule["start_kj"])
     revision = dict(vehicle_model=h.get("vehicle_model")) if direct and physics==RIGID else {}
+    if "speed_rule" in h and (type(h["speed_rule"]) is not int or h["speed_rule"] != 2
+                              or revision.get("vehicle_model") != VEHICLE_MODEL):
+        raise ValueError("inconsistent speed rule")
+    if revision:
+        revision["legacy_speed"] = "speed_rule" not in h
     energy.update(revision)
     if "qualifying" in h:
         from qualifying import Qualifying
         q = h["qualifying"]
+        if direct:
+            energy["blue_collision"] = h.get("blue_collision")
+            energy["legacy_spacing"] = "series" not in q
         g = (DirectQ if direct else Qualifying)(*args,**energy,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
                        aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
                        legacy_release="release_ms" not in q and "starting_tyres" not in q,
@@ -127,6 +142,8 @@ def _verify(doc, expand):
             # Replays recorded before pair protection retain solid lapped traffic.
             energy["blue_collision"] = h.get("blue_collision")
             energy["legacy_ers"] = "ers" not in h
+            energy["race_safety"] = "race_safety" in h
+            energy["braking_review"] = "braking_review" in h
             if "ers" in h:
                 energy["ers_version"] = h["ers"].get("version", "ers-1")
         if "q_tyre_rule" in h:
@@ -241,6 +258,8 @@ def _verify(doc, expand):
                         raise ValueError(f"invalid pedal at {turn}")
                     orders[i]["pedal"] = pedal
         actual = g.step(orders)
+        if observe_step is not None:
+            observe_step(g)
         if expand:
             if issues:
                 actual["faults"] = issues

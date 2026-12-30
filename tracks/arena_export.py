@@ -319,7 +319,7 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
         if "discipline" in source:
             state = source["discipline"]
             entry["discipline"] = select(state, ("suspended triggers window races violations collisions "
-                                                  "violation_limit collision_limit notice").split())
+                                                  "violation_limit collision_limit count_unit notice").split())
             entry["discipline"]["incidents"] = [
                 select(item, "race track version turn seconds reason collision".split()) for item in state["incidents"]]
     if "reliability" in board:
