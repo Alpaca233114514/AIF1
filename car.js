@@ -58,7 +58,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
         else if(mode==='autumn')unwrapRaceCar(car,autumn)
         else{
           separateWrapUV(shell)
-          alignRaceWrap(shell,mode==='numbers')
+          alignRaceWrap(shell,mode==='numbers',mode==='art')
         }
         layouts.set(mode,panels.map(o=>o.geometry))
       }finally{
@@ -108,7 +108,7 @@ export async function createCar({glb,artwork=localArt,bakedWrap,loadModel}={}){
       if(id!==revision)return false
       const ship=team?.layout==='fantasque'
       const numbered=!!team&&!special&&!ship&&!img
-      const mode=!team?null:ship?'fantasque':special?'autumn':numbered?'numbers':'art'
+      const mode=!team?null:ship?'fantasque':special?'autumn':numbered?'numbers':team.decal?'decal':'art'
       const next=geometry(mode)
       let map=null,panel=false
       if(special||ship){

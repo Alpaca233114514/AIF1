@@ -262,7 +262,7 @@ function islands({index,attributes:{position:p}}){
 
 // The race chassis already separates the nose, wings and side panels.
 // Stock numbered atlases pack two side elevations into the artwork strip.
-export function alignRaceWrap(mesh,numbered){
+export function alignRaceWrap(mesh,numbered,projectArt=false){
   if(mesh.name!=='BODY_1')return
   const {attributes:{position:p,uv}}=mesh.geometry
   const {smoothstep,clamp,lerp}=T.MathUtils
@@ -289,6 +289,15 @@ export function alignRaceWrap(mesh,numbered){
     if(zone==='art'){
       // The two copies of a centreline vertex belong to opposite side panels.
       if(sign>0&&x===0)uv.setX(i,4260/3072-uv.getX(i))
+      if(projectArt){
+        // Match both axes in side elevation, keeping the original UV seams.
+        // 侧视等比投影，边缘渐变回原接缝。
+        const u=uv.getX(i)*3072,v=uv.getY(i)*2048
+        const edge=1-smoothstep(Math.abs(u-2130),450,710)
+        const weight=edge*smoothstep(v,376,530)*(1-smoothstep(v,940,1086))
+        uv.setXY(i,lerp(u,2130+(u-2130)*1.18,weight)/3072,
+          lerp(v,731+(.397-y)*1107,weight)/2048)
+      }
     }else if(zone==='spine'){
       const roof=Math.max(.748,.632+.37*smoothstep(z,-1.85,-.57))
       const drop=smoothstep(roof-y,.005,.084)
