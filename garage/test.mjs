@@ -59,6 +59,7 @@ try{
   const community=[
     ['duet','52','@wenhe-p'],['wink','53','@wenhe-p'],
     ['lindverne','66','@yumegrid'],
+    ['geminitwins','27','@sumimumu'],
     ['yakumo','08','Subitto'],['saigyouji','09','Subitto'],
     ['bokuyaba','71','Alpaca233114514'],['bloom-into-you','72','Alpaca233114514'],
     ['404','75','Alpaca233114514 · Codex'],['irreel','45','renellis-dev'],['botan','73','Alpaca233114514'],['saki','74','Alpaca233114514']
@@ -76,7 +77,7 @@ try{
       await selectCar(page,key)
       assert.equal(await page.textContent('#variant'),'社区车衣 · '+artist)
       const data=await download(page,'#download',no+'-'+key+'.glb')
-      if(['duet','wink','lindverne'].includes(key)){
+      if(['duet','wink','lindverne','geminitwins'].includes(key)){
         assert.ok(data.equals(await readFile('models/'+no+'-'+key+'.glb')),key)
         continue
       }
