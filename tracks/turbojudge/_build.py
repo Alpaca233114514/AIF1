@@ -33,6 +33,8 @@ def build(extended):
     # Match Grip-20 floating-point evaluation. Do not enable fast-math or contraction.
     args = ["-std=c++17", "-O3", "-ffp-contract=off", "-fno-fast-math", "-fno-math-errno",
             "-DNDEBUG", "-pthread", "-I" + str(include)]
+    # CPython ** uses libm pow. 编译器将平方折叠为乘法可能让轮胎抓地相差一个末位。
+    args.append("-fno-builtin-pow")
     plat = sysconfig.get_path("platinclude")
     if plat and Path(plat) != include:
         args.append("-I" + plat)

@@ -48,6 +48,13 @@ def check(reference, candidate, ticks):
             tape.append(commands)
             expected = reference.step(original)
             actual = candidate.step(native)
+            for seat, (left, right) in enumerate(zip(reference.rubber, candidate.rubber)):
+                if left.grip != right.grip:
+                    for wheel, (a, b) in enumerate(zip(left.grip, right.grip)):
+                        if a != b:
+                            raise AssertionError(f"grip differs after turn {turn}, seat {seat}, "
+                                                 f"wheel {wheel}: {a!r} != {b!r}")
+                    raise AssertionError(f"wheel count differs after turn {turn}, seat {seat}")
             if expected != actual or reference.done != candidate.done:
                 raise AssertionError(f"frame differs after turn {turn}")
             if reference.stewards.tickets != candidate.stewards.tickets:
