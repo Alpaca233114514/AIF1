@@ -10,8 +10,18 @@ import unittest
 from unittest.mock import patch
 
 from arena.core import find_compiler
-from bench_turbojudge import check, race
+from bench_turbojudge import _difference, check, race
 from turbojudge import accelerated, _rules
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_first_difference(self):
+        a = {"cars": [{"v": 1.0}, {"v": 2.0}]}
+        b = {"cars": [{"v": 1.0}, {"v": 2.0000000000000004}]}
+        self.assertEqual(_difference(a, b, "frame"), "frame.cars[1].v 2.0 != 2.0000000000000004")
+        self.assertIn("missing", _difference(a, {}, "frame"))
+        self.assertIn("missing", _difference({}, b, "frame"))
+        self.assertIn("lengths", _difference([0], [], "tickets"))
 
 
 class FallbackTests(unittest.TestCase):

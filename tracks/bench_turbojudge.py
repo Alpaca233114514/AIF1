@@ -21,6 +21,26 @@ def race(seats=4, mode="short", track="shanghai", weather="dry", seed=17, weathe
     return WeatherRace(seats, seed, mode=mode, weather=weather, weather_seed=weather_seed, **options)
 
 
+def _difference(a, b, path):
+    """Describe one mismatch without dumping an entire observation or replay."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key, value in a.items():
+            if key not in b:
+                return f"{path}.{key} missing from accelerated result"
+            if value != b[key]:
+                return _difference(value, b[key], f"{path}.{key}")
+        for key in b:
+            if key not in a:
+                return f"{path}.{key} missing from reference"
+    elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            return f"{path} lengths {len(a)} != {len(b)}"
+        for i, (x, y) in enumerate(zip(a, b)):
+            if x != y:
+                return _difference(x, y, f"{path}[{i}]")
+    return f"{path} {repr(a)[:80]} != {repr(b)[:80]}"
+
+
 def check(reference, candidate, ticks):
     """Drive once, feeding identical replies to both judges. Return the action tape."""
     drivers = {}
@@ -35,8 +55,11 @@ def check(reference, candidate, ticks):
                 if not reference.driver_active(seat):
                     continue
                 wire = reference.encode(seat)
-                if wire != candidate.encode(seat):
-                    raise AssertionError(f"observation differs at turn {turn}, seat {seat}")
+                other = candidate.encode(seat)
+                if wire != other:
+                    prefix = next((i for i, (x, y) in enumerate(zip(wire, other)) if x != y),
+                                  min(len(wire), len(other)))
+                    raise AssertionError(f"observation differs at turn {turn}, seat {seat}, offset {prefix}")
                 obs = json.loads(wire)
                 if seat not in drivers:
                     drivers[seat] = Driver(obs)
@@ -48,10 +71,19 @@ def check(reference, candidate, ticks):
             tape.append(commands)
             expected = reference.step(original)
             actual = candidate.step(native)
-            if expected != actual or reference.done != candidate.done:
-                raise AssertionError(f"frame differs after turn {turn}")
+            # Grip enters the next physics step before its rounded wire value can change.
+            tyres = zip(reference.rubber, candidate.rubber, strict=True)
+            for seat, (left, right) in enumerate(tyres):
+                if left.grip != right.grip:
+                    detail = _difference(left.grip, right.grip, f"rubber[{seat}].grip")
+                    raise AssertionError(f"after turn {turn}, {detail}")
+            if expected != actual:
+                raise AssertionError(f"after turn {turn}, " + _difference(expected, actual, "frame"))
+            if reference.done != candidate.done:
+                raise AssertionError(f"completion differs after turn {turn}")
             if reference.stewards.tickets != candidate.stewards.tickets:
-                raise AssertionError(f"penalty records differ after turn {turn}")
+                detail = _difference(reference.stewards.tickets, candidate.stewards.tickets, "tickets")
+                raise AssertionError(f"after turn {turn}, {detail}")
         if reference.result() != candidate.result():
             raise AssertionError("result differs")
     if reference.frame() != candidate.frame():

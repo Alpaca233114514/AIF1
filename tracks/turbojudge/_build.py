@@ -31,7 +31,9 @@ def build(extended):
     if not (include / "Python.h").is_file():
         raise RuntimeError("Missing Python.h. Install development headers matching this Python.")
     # Match Grip-20 floating-point evaluation. Do not enable fast-math or contraction.
-    args = ["-std=c++17", "-O3", "-ffp-contract=off", "-fno-fast-math", "-fno-math-errno",
+    # CPython's x**2 calls libm pow. GCC can fold pow(x, 2.0) to x*x at -O3,
+    # changing the last bit of tyre grip on glibc and the following frame.
+    args = ["-fno-builtin-pow", "-std=c++17", "-O3", "-ffp-contract=off", "-fno-fast-math", "-fno-math-errno",
             "-DNDEBUG", "-pthread", "-I" + str(include)]
     plat = sysconfig.get_path("platinclude")
     if plat and Path(plat) != include:
