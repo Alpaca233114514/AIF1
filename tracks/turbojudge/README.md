@@ -10,6 +10,8 @@
 
 ```sh
 python -X utf8 tracks/bench_turbojudge.py
+python -X utf8 tracks/bench_turbojudge.py --track bahrain --mode gp --weather rain --seats 12 --ticks 1200
+python -X utf8 tracks/bench_turbojudge.py --track nordschleife --mode Q --seats 12 --ticks 0 --repeat 1
 python -X utf8 tracks/bench_turbojudge.py --track monza --mode gp --weather rain --seats 12 --ticks 6500 --repeat 0
 python -X utf8 tracks/bench_turbojudge.py --track spa --mode Q --seats 12 --ticks 0 --repeat 0
 python -X utf8 -m unittest discover -s tracks -p test_turbojudge.py -v

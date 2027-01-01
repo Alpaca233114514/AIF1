@@ -52,6 +52,22 @@ class TurboJudgeTests(unittest.TestCase):
                 self.assertGreater(stats["decode_action"], 0)
                 self.assertGreater(stats["pit_integrate" if mode == "Q" else "fused_fast"], 0)
 
+    def test_new_circuit_rules(self):
+        for track, laps in (("bahrain", 12), ("nordschleife", 4)):
+            with self.subTest(track=track):
+                args = 12, "short", track, "dry"
+                reference, game = race(*args), race(*args)
+                with accelerated(game, strict=True):
+                    wire = game.encode(0)
+                    self.assertEqual(wire, reference.encode(0))
+                    obs = json.loads(wire)
+                    self.assertEqual(obs["total_laps"], laps)
+                    self.assertEqual(obs.get("optional_stop", False), laps == 4)
+                    self.assertEqual(len(obs["layout"]), reference.length // 2)
+                tape, stats = check(reference, race(*args), 60)
+                self.assertEqual(len(tape), 60)
+                self.assertGreater(stats["fused_fast"], 0)
+
     def test_fallback_keeps_methods(self):
         game = race()
         original = game.encode, game.decode, game.engine.step
