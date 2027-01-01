@@ -40,6 +40,8 @@
 
 带 `braking_review=2` 的正赛对减速后封线增加[车身净距与追近时间检查](DEFENSE.md)。旧回放按各自标记复算，历史积分不变。
 
+本地批测也可以在新建的 `WeatherRace` 或 `DirectQ` 实例上显式启用 [TurboJudge](turbojudge/README.md)。它复用 Grip-20 内核，对部分步骤和观测编码使用 C++ 实现。进程内驱动仅适用于可信代码，不提供隔离、每步 CPU 计时或超时裁决。`race.py`、天梯和回放复算的默认路径保持不变。
+
 本地批量评测可给 `tracks/race.py --mode short` 或 `--mode gp` 加 `--actions-only`。纯 AI 正赛只保存首尾帧和每步动作，减少内存和写盘开销。物理步长、车手观测、计时和判罚不变。默认录像格式保持原样。用 `python tracks/verify.py 文件.json.gz` 复算。需要完整帧时，用 `python tracks/verify.py --expand 文件.json.gz 新文件.json.gz` 展开到新文件。
 
 > AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 车手指令](DIRECT.md)。排位赛和正赛使用同一套调校。旧目标速度与横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。

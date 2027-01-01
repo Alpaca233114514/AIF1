@@ -4,6 +4,8 @@
 
 **[资格天梯与杯赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行，默认采用 [Grip-20](GRIP20.md)。九站赛历见[赛道目录](circuits.json)。
 
+**[TurboJudge 本地加速](turbojudge/README.md)** 用 `python -X utf8 tracks/bench_turbojudge.py` 运行公开样车的逐步对照和计时。需要 64 位 CPython 开发文件和 C++17 编译器，仅在本地显式启用。
+
 赛制背景见[八车四站赛制提案](FORMAT.md)。现行排位规则见[比赛周末](WEEKEND.md)。
 
 造车选手请先读 [CLI 手册](../CONSTRUCTOR.md)。`race.py` 和 `league.py` 支持逐座位的 `--car` 或 `--team`，传入 `--team` 时可用 `--db demo.db` 选择封存设计的账本。省略设计时使用统一规格。共享排位接正赛用 `race.py --shared --mode short` 或 `race.py --shared --mode gp`。周末赛和原有轮换发车位联赛分别计分。
