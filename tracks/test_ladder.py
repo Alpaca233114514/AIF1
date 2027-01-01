@@ -10,7 +10,7 @@ from pathlib import Path
 from game import CIRCUITS, IDS, ROOT, read_circuits
 from ladder import Ladder, VOID_COOLDOWN, admission, audit, main
 from weekend import VoidWeekend
-from ladder_rules import MODES, board, championship, points, schedule, qualifying_grid
+from ladder_rules import MODES, board, championship, composite_board, points, schedule, qualifying_grid
 from workshop import request, PRESETS
 
 
@@ -25,6 +25,100 @@ def event(teams,track,kind):
 
 
 class RatingTests(unittest.TestCase):
+    def test_composite_placement_ranks(self):
+        roster = entries(3)
+        catalog = {k:k for k in "abcd"}
+        def run(events):
+            return composite_board(events,roster,catalog,official_teams={"2"})
+        for r in run([]):
+            self.assertEqual((r["rating"],r["rank"],r["bt_rating"],r["gp_average"]),(0,0,0,0))
+            self.assertTrue(r["provisional"])
+        events = [event(roster,k,k) for k in "aaabbbcd"]
+        for sample in (events[:1], events[:7], events[:7]*2):
+            rows = run(sample)
+            self.assertEqual([r["rank"] for r in rows],[0,0,0])
+            self.assertTrue(all(r["provisional"] for r in rows))
+            self.assertGreater(rows[0]["rating"],80)
+        original = board(events,roster,catalog,False,official_teams={"2"})
+        ranked = run(events)
+        self.assertEqual([r["bt_rating"] for r in ranked],[r["rating"] for r in original])
+        self.assertEqual([r["rank"] for r in ranked],[1,2,3])
+        self.assertEqual([r["gp_average"] for r in ranked],[25,18,15])
+        self.assertEqual(ranked[1]["rating"],63.2)
+        self.assertEqual((ranked[0]["win_rate"],ranked[2]["podium_rate"]),(1,1))
+        roster["0"]["version"] = 2
+        r = run(events)[-1]
+        self.assertEqual((r["team"],r["rank"],r["races"],r["rating"]),("0",0,0,0))
+
+    def test_composite_classification_and_type_balance(self):
+        roster = entries(4)
+        ev = [event(roster,k,k) for k in "aaaaab"]
+        for race in ev:
+            a,b,c,d = race["cars"]
+            race["cars"].append(dict(team="past",version=1,place=None))
+            a["reserve"] = True
+            c["place"] = b["place"]
+            d["place"] = None
+        for car in ev[-1]["cars"]:
+            car["place"] = None
+        rows = composite_board(ev,roster,{"a":"a","b":"b"},official_teams=set())
+        self.assertEqual([r["gp_average"] for r in rows],[8.25,8.25,0,0])
+        self.assertEqual(rows[0]["gp_by_kind"],{"a":{"points":82.5,"races":5},"b":{"points":0,"races":1}})
+        self.assertEqual(rows[-1]["gp_by_kind"],{})
+        self.assertEqual(rows[0]["rating"],rows[1]["rating"])
+        self.assertEqual([r["rank"] for r in rows],[1,1,3,0])
+        self.assertEqual((rows[-1]["team"],rows[-1]["races"]),("0",0))
+        self.assertEqual(rows[0]["podiums"],5)
+
+    def test_placement_excludes_reserves_and_survives_opponent_updates(self):
+        roster = entries(9)
+        catalog = {k:k for k in "abcd"}
+        events = [event(list(roster)[:8],k,k) for k in catalog]
+        for e in events:
+            e["cars"][-1]["reserve"] = True
+        def rows():
+            return composite_board(events,roster,catalog,official_teams={"0"})
+        self.assertTrue(all(r["rank"] == 0 for r in rows()))
+        events[0]["cars"][-1]["reserve"] = False
+        for t in list(roster)[1:8]:
+            roster[t]["version"] = 2
+        events.append(event(["8","0"],"a","a"))
+        table = rows()
+        self.assertEqual((table[0]["team"],table[0]["rank"],table[0]["opponents"]),("0",1,8))
+        self.assertEqual((table[1]["team"],table[1]["rank"]),("8",0))
+        self.assertGreater(table[1]["rating"],table[0]["rating"])
+        self.assertTrue(all(r["provisional"] for r in table[1:]))
+
+    def test_official_ladder_pair_weights_and_anchor(self):
+        roster = entries(12)
+        race = event(roster,"spa","fast")
+        with patch("ladder_rules.bt.solve", return_value=dict.fromkeys(roster,0)) as solve:
+            board([race],roster,{},official_teams={"10","11"})
+        games = solve.call_args.args[0]
+        self.assertEqual(len(games),66+12)
+        self.assertEqual(games["0","1"],[1.,1.])
+        self.assertEqual(games["0",""],(1.,.5))
+        rows = board([race],roster,{},official_teams={"10","11"})
+        self.assertAlmostEqual(rows[-1]["rating"],-rows[-2]["rating"])
+        self.assertGreater(rows[0]["rating"],1000)
+        self.assertTrue(all(r["provisional"] and r["races"]==1 for r in rows))
+
+    def test_official_ladder_new_versions_ties_and_no_reference(self):
+        roster = entries(4)
+        events = [event(roster,k,"fast") for k in "abcd"]
+        for race in events:
+            for car in race["cars"][1:]:
+                car["place"] = None
+        roster["3"]["version"] = 2
+        rows = {r["team"]:r for r in board(events,roster,{},samples=5,official_teams={"1","3"})}
+        self.assertGreater(rows["0"]["rating"],0)
+        self.assertEqual(rows["0"]["bootstrap_95"],[rows["0"]["rating"]]*2)
+        self.assertEqual(rows["1"]["rating"],rows["2"]["rating"])
+        self.assertEqual(rows["1"]["rating"],0)
+        self.assertEqual((rows["3"]["races"],rows["3"]["rating"]),(0,0))
+        self.assertAlmostEqual(sum(r["rating"] for r in board(events,roster,{},official_teams={"3"})),0,delta=.02)
+        self.assertTrue(all(r["rating"]==0 for r in board([],roster,{},official_teams={"1"})))
+
     def test_even_and_retirement(self):
         roster = entries(3)
         self.assertTrue(all(r["rating"]==1500 for r in board([],roster,CIRCUITS)))
