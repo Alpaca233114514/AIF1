@@ -71,6 +71,26 @@ def _verify(doc, expand, observe_step=None):
     if "braking_review" in h and (type(h["braking_review"]) is not int or h["braking_review"] != 2
                                   or "race_safety" not in h):
         raise ValueError("inconsistent braking review version")
+    if "impact_review" in h and (type(h["impact_review"]) is not int or h["impact_review"] not in (1,2)
+                                 or "braking_review" not in h):
+        raise ValueError("inconsistent impact review version")
+    if "wing_damage" in h and (type(h["wing_damage"]) is not int or h["wing_damage"] != 2
+                               or h.get("impact_review") != 2):
+        raise ValueError("inconsistent wing damage version")
+    if "pit_impact" in h and (type(h["pit_impact"]) is not int or h["pit_impact"] != 1
+                              or h.get("wing_damage") != 2):
+        raise ValueError("inconsistent pit impact review")
+    for key in ("return_review","vsc_start","q_cool_pass"):
+        if key not in h:
+            continue
+        qualifying = key == "q_cool_pass"
+        if (type(h[key]) is not int or h[key] != 1 or qualifying != ("qualifying" in h)
+                or "driving" not in h or physics != RIGID
+                or not (h.get("blue_collision") if qualifying else h.get("pit_impact"))):
+            raise ValueError("inconsistent "+key)
+    if "service_review" in h and (type(h["service_review"]) is not int or h["service_review"] not in (1,2)
+                                  or h.get("wing_damage") != 2):
+        raise ValueError("inconsistent service review")
     if type(review) is not int or (review != 1 and review not in CONTACT_RULES):
         raise ValueError("invalid defense review version")
     for version, rule in CONTACT_RULES.items():
@@ -99,7 +119,11 @@ def _verify(doc, expand, observe_step=None):
     if "speed_rule" in h and (type(h["speed_rule"]) is not int or h["speed_rule"] != 2
                               or revision.get("vehicle_model") != VEHICLE_MODEL):
         raise ValueError("inconsistent speed rule")
+    if "spin_rule" in h and (type(h["spin_rule"]) is not int or h["spin_rule"] != 1
+                             or "speed_rule" not in h):
+        raise ValueError("inconsistent spin rule")
     if revision:
+        revision["legacy_spin"] = "spin_rule" not in h
         revision["legacy_speed"] = "speed_rule" not in h
     energy.update(revision)
     if "qualifying" in h:
@@ -108,6 +132,7 @@ def _verify(doc, expand, observe_step=None):
         if direct:
             energy["blue_collision"] = h.get("blue_collision")
             energy["legacy_spacing"] = "series" not in q
+            energy["q_cool_pass"] = "q_cool_pass" in h
         g = (DirectQ if direct else Qualifying)(*args,**energy,track=h["track"],stage=q["stage"],fallback=q["fallback"],physics=physics,
                        aero_model=h.get("aero_model"),legacy_timing="tie_break" not in q,
                        legacy_release="release_ms" not in q and "starting_tyres" not in q,
@@ -144,6 +169,12 @@ def _verify(doc, expand, observe_step=None):
             energy["legacy_ers"] = "ers" not in h
             energy["race_safety"] = "race_safety" in h
             energy["braking_review"] = "braking_review" in h
+            energy["impact_review"] = h.get("impact_review",0)
+            energy["wing_damage"] = "wing_damage" in h
+            energy["pit_impact"] = "pit_impact" in h
+            energy["return_review"] = "return_review" in h
+            energy["vsc_start"] = "vsc_start" in h
+            energy["service_review"] = h.get("service_review",0)
             if "ers" in h:
                 energy["ers_version"] = h["ers"].get("version", "ers-1")
         if "q_tyre_rule" in h:
@@ -232,6 +263,10 @@ def _verify(doc, expand, observe_step=None):
             if direct and a:
                 explicit = isinstance(a,dict) and "ers" in a
                 fields = ["pedal","steer","ers" if explicit else "boost","pit"] + (["q"] if "qualifying" in h else [])
+                if isinstance(a,dict) and "repair" in a:
+                    if "service_review" not in h or type(a["repair"]) is not int:
+                        raise ValueError("invalid replay repair")
+                    fields.append("repair")
                 reverse = isinstance(a,dict) and type(a.get("reverse")) is int and a["reverse"]==1
                 if not isinstance(a,dict) or set(a)!=set(fields+["reverse"] if reverse else fields) or any(type(v) not in (int,float) for v in a.values()):
                     raise ValueError(f"invalid direct action at {turn}")

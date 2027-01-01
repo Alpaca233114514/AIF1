@@ -376,7 +376,8 @@ export function sportingFlags(frame,prior,focus,name,signal,penalty,recent=[fram
       if(r.decision==='investigation'&&resolved.has(key))continue
       resolved.add(key)
       if(r.seat!==focus && r.other!==focus)continue
-      if(r.decision==='investigation')alerts.push(name(r.seat)+' / '+name(r.other)+'　碰撞调查中')
+      if(r.reason==='limit_recovery')alerts.push(name(r.seat)+'　低速回场 · 本次不重复计罚')
+      else if(r.decision==='investigation')alerts.push(name(r.seat)+' / '+name(r.other)+'　碰撞调查中')
       else if(r.decision==='returned')alerts.push(name(r.seat)+'　已还位给 '+name(r.other))
       else if(r.decision==='cancelled')alerts.push(name(r.seat)+'　还位指令解除')
       else if(r.decision==='racing_incident')alerts.push(name(r.seat)+' / '+name(r.other)+'　比赛接触 · 不处罚')
@@ -475,6 +476,7 @@ export function highlights(replay){
   }
   for(const e of replay.result?.stats?.pit_events||[]){
     const label=({APPROACH:'进站申请',CLEARED:'进站许可',DENIED:'拒绝进站',PENDING:'罚单',SERVING:'开始服罚',
+      REPAIR_PLAN:'维修计划 +'+(e.ticks*header.dt)+' 秒',REPAIRED:'维修完成',
       SERVED:'服罚完毕',HOLD:'出口等待',EXIT_LANE:'恢复实体',MERGING:'安全汇入'})[e.event]
     if(!label)continue
     const at=Math.max(0,e.turn*header.dt-1)

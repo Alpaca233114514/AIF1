@@ -1,5 +1,27 @@
 import assert from 'node:assert/strict'
-import {playbackBudget} from './fuhd.js'
+import {playbackBudget,replayResolution} from './fuhd.js'
+
+const resolution=replayResolution()
+let t=0
+const run=(n,ms)=>{for(let i=0;i<n;i++)resolution.sample(t+=ms)}
+const width=()=>Math.round(1920*resolution.ratio(1920,1080,2))
+run(120,1000/60)
+run(1,140)
+run(120,1000/60)
+assert.equal(width(),3840)
+run(100,33)
+assert.equal(width(),1966)
+assert.equal(resolution.ratio(1280,720,1),1)
+assert.equal(resolution.ratio(640,360,1),1)
+resolution.reset()
+run(1,3000)
+assert.equal(width(),1966)
+run(2400,1000/120)
+assert.equal(width(),3840)
+run(60,33)
+assert.ok(width()<3840)
+resolution.reset(true)
+assert.equal(width(),3840)
 
 const pixels=b=>Math.round(3840*b.ratio(3840,2160,2))
 for(const hz of [60,90,120,144,165]){

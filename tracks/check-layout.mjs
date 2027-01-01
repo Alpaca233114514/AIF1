@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {Vector3 as V} from 'three'
 
-export const additions={monza:5793,silverstone:5891,suzuka:5807,spa:7004,abudhabi:5281}
+export const additions={monza:5793,silverstone:5891,suzuka:5807,spa:7004,abudhabi:5281,bahrain:5412,nordschleife:20832}
 export function checkLayout({id,length:len,samples:rows}){
   const xyz=(a,i)=>new V().fromArray(a,i)
   let meters=0,turn=0

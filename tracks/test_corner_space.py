@@ -13,12 +13,12 @@ from verify import verify
 from workshop import PRESETS
 
 
-def public_bend(track, seat, speed, current):
+def public_bend(track, seat, speed, current, *, wing_damage=None):
     # The inside car tries to hold a smaller radius at unchanged speed.
     # Change only the speed for the control, and exchange seats for symmetry.
     station, sign, gap = {"monaco":(1077.,-1,3.4), "shanghai":(3129.,1,2.9)}[track]
     g = DirectRace(2,0,[PRESETS[0]]*2,track=track,mode="short",physics=RIGID,
-                   review_version=None if current else 2,blue_collision=BLUE_RULE)
+                   review_version=None if current else 2,blue_collision=BLUE_RULE,wing_damage=wing_damage)
     targets = {}
     for i,c in enumerate(g.cars):
         s = station+(0. if i==seat else 3.4)
@@ -123,10 +123,14 @@ class CornerSpaceTests(unittest.TestCase):
         for track in ("monaco","shanghai"):
             for seat in (0,1):
                 with self.subTest(track=track,seat=seat):
-                    g,hits = public_bend(track,seat,19.,True)
+                    # Match the physics when isolating the sporting decision.
+                    g,hits = public_bend(track,seat,19.,True,wing_damage=False)
+                    updated,new_hits = public_bend(track,seat,19.,True)
                     old,old_hits = public_bend(track,seat,19.,False)
                     self.assertTrue(hits)
                     self.assertEqual(old_hits,hits)
+                    self.assertEqual(new_hits[0],hits[0])
+                    self.assertEqual(updated.control.penalties,g.control.penalties)
                     self.assertFalse(any("context" in e for e in old.control.reviews))
                     for a,b in zip(old.cars,g.cars):
                         for field in ("s","left","v","yaw"):

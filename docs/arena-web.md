@@ -81,6 +81,8 @@ flowchart TD
 
 [组件](../tracks/aif1-arena.js)使用普通外部脚本。将 `aif1-arena.js` 与 `aif1-3d/` 目录并排部署，后者包含项目现有 Three.js 运行库、赛车底盘和八站赛道数据。服务器应将 `.js` 和 `.mjs` 作为 JavaScript 模块返回。下面的 `/rank/aif1/` 和 `/ep-aif1/` 为建议路径，由站方确定。保留原有 Meow 样式、顶栏初始化与账号逻辑。
 
+当排位页的 `boardLabel` 为 `AIF1 · 12 车天梯` 时，点新年标语旁的光标会加载 `aif1-3d/arena-newyear.js`。默认在浏览器合成音乐。要配合指定音轨，可在主脚本上设置 `data-new-year-audio="/music/newyear.m4a"`，或在组件上设置 `panel.newYearAudio`。音轨由站方单独提供，导出程序不会收集本地音乐。动画按 128 BPM、首拍 0.445 秒编排。
+
 **公共入口**放在站方公共模板中，每页引入一次。已有项目页无需增设 AIF1 内容容器。
 
 ```html

@@ -117,6 +117,7 @@ def credits():
         "Irréel 45 by renellis-dev, procedural artwork.\n"
         "Community panels 71-74 by Alpaca233114514. Livery credits are listed per design in liveries.js. Optional local art is separately licensed.\n"
         + (ROOT.parent / "docs/meow-LICENSE.txt").read_text("utf8"),
+        "Nordschleife © OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright",
         "Circuit layouts https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf8")
     ])
 
@@ -132,6 +133,7 @@ def studio_template():
 
 def build(destination, art=None):
     destination.mkdir(parents=True, exist_ok=False)
+    (destination / "arena-newyear.js").write_bytes((ROOT / "arena-newyear.js").read_bytes())
     if isinstance(art, dict):
         panels = art
     else:
@@ -172,7 +174,9 @@ def offline(art=None):
             panels[key] = f"data:image/{fmt};base64," + data
     garage = {"art.js": "export const art=" + json.dumps(panels),
               **{name: path.read_text("utf8") for name, path in GARAGE.items()}}
+    party = {"arena-newyear.js": (ROOT / "arena-newyear.js").read_text("utf8")}
     files = [block("modules", code), block("garage", json.dumps(garage).encode()),
+             block("newyear", json.dumps(party).encode()),
              *(block(name, data) for name, data in assets())]
     template = base64.b64encode(html).decode("ascii")
     files.append(f'<script id="aif1-studio" type="application/octet-stream">{template}</script>')
@@ -202,6 +206,7 @@ def offline(art=None):
     }
   }
   const arena = document.querySelector('aif1-arena')
+  arena.loadNewYear = () => load('newyear','arena-newyear.js')
   arena.loadGarage = () => garagePromise ??= load('garage','arena-garage.js').catch(error=>{garagePromise=null;throw error})
   arena.viewer3D = async options => {
     modulePromise ??= load('modules','arena-3d.js').catch(error=>{modulePromise=null;throw error})

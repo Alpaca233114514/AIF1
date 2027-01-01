@@ -5,13 +5,34 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena_export import export, preview, project, website, race_records
+from arena_export import official_moments, export, preview, project, website, race_records
 
 
 COMMUNITY = {"adachi.webp", "bokuyaba.webp", "bloom-into-you.webp", "botan.webp", "saki.webp", "irreel.webp", "404.webp"}
 
 
 class ArenaExportTests(unittest.TestCase):
+    def test_pit_line_timing_by_ticket_and_incident(self):
+        events = [dict(event="CROSS_LINE", turn=505, seat=1, incident_id=3, corridor="entry", others=[]),
+                  dict(event="CROSS_LINE", turn=509, seat=1, incident_id=4, corridor="exit"),
+                  dict(event="INBOUND", turn=516, seat=0)]
+        stats = dict(pit_events=events, tickets=[[], [dict(id=7, seat=1, incident_id=3, status="PENDING")]],
+                     penalties=[dict(turn=516, seat=1, reason="pit_line", id=7, seconds=5)])
+        def penalty():
+            rows, _ = official_moments(stats, ["A", "B", "C"], .1)
+            return rows[0]
+        m = penalty()
+        self.assertEqual((m["crossTime"], m["entryTime"], m["time"]), (50.5, 51.6, 51.6))
+        events.append(dict(event="INBOUND", turn=515, seat=2))
+        self.assertIsNone(penalty()["entryTime"])
+        events[0]["others"] = [2]
+        self.assertEqual(penalty()["entryTime"], 51.5)
+        ticket = stats["tickets"][1][0]
+        ticket["incident_id"] = 4
+        self.assertNotIn("entryTime", penalty())
+        del ticket["incident_id"]
+        self.assertNotIn("crossTime", penalty())
+
     def test_tread_channels_and_legacy_life(self):
         car = dict(s=2, tyres=dict(life=[1., .5, .25, 0]), graining=[0, .25, .5, 1],
                    flat_spot=[0, .00016, 0, 0], blistering=[0]*4, wheel_water=[1]*4, release_turn=7)
@@ -178,6 +199,7 @@ class ArenaExportTests(unittest.TestCase):
             self.assertTrue((site / "LICENSE.txt").is_file())
             self.assertTrue((site / "aif1-3d/fuhd.js").is_file())
             self.assertTrue((site / "aif1-3d/temporal.js").is_file())
+            self.assertTrue((site / "aif1-3d/arena-newyear.js").is_file())
             self.assertEqual({p.name for p in site.rglob("*.webp")}, COMMUNITY)
             assets = site / "aif1-3d"
             art = (assets / "art.js").read_text("utf8")
@@ -188,7 +210,9 @@ class ArenaExportTests(unittest.TestCase):
             manifest = json.loads((site / "season.json").read_text("utf8"))
         self.assertEqual(manifest["boardLabel"], "AIF1 · 赛季总榜")
         self.assertEqual(manifest["myId"], "AIF1")
-        self.assertIn("AIF1 · 赛季总榜", preview(data))
+        html = preview(data)
+        self.assertIn("AIF1 · 赛季总榜", html)
+        self.assertIn('id="aif1-newyear"', html)
         self.assertEqual(data["boardLabel"], "AIF1 · 赛季总榜")
 
     def test_track_and_order(self):

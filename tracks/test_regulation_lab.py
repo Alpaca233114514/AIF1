@@ -63,9 +63,18 @@ class RegulationTests(unittest.TestCase):
             self.assertEqual(g.exit-g.entry,340 if speed==80 else exit_pos-entry)
             self.assertGreaterEqual(g.boxes[0]-g.entry,48)
             self.assertGreaterEqual(g.exit-g.boxes[-1],g.stewards.bend)
-            self.assertEqual([b-a for a,b in zip(g.boxes,g.boxes[1:])],[9]*21)
+            gaps = [b-a for a,b in zip(g.boxes,g.boxes[1:])]
+            if t=="nordschleife":
+                # T13 的 22 车布局给出口留 58 米。 Keep the exit bend clear at full capacity.
+                self.assertEqual((len(g.boxes),g.boxes[0],g.boxes[-1]),(22,-53,74))
+                for gap in gaps:
+                    self.assertGreaterEqual(gap,6)
+                    self.assertAlmostEqual(gap,127/21)
+                self.assertEqual(compact(t,designs[:12],False).boxes,list(range(-53,47,9)))
+            else:
+                self.assertEqual(gaps,[9]*21)
             self.assertEqual(g.observe(0)["car"]["pit"]["geometry"]["handoff"],g.exit)
-            self.assertEqual(g.observe(0)["total_laps"],12)
+            self.assertEqual(g.observe(0)["total_laps"],4 if t=="nordschleife" else 12)
             if speed!=80:
                 self.assertEqual(CompactRace.lanes[t],LANES[t])
 

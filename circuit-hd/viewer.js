@@ -12,7 +12,7 @@ import {OrbitControls} from 'orbit'
 import {applyNumber,startTime} from './showcase.js'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome,nightLighting} from 'detail'
-import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {fuhdLighting,playbackBudget,replayResolution} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {seatDriver,bindDriver} from 'driver'
 
@@ -35,6 +35,7 @@ const native=new URLSearchParams(location.search).get('native')==='1'
 const smooth=quality==='fuhd'&&!native
 let playing=false
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
+const resolution=!native&&levels[quality]&&document.body.dataset.live!=='1'?replayResolution():null
 // 多重采样在创建上下文时固定。 Select MSAA once, keeping the full UHD drawing buffer.
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
 const featured=window.liveryDriver||Object.keys(window.special).length
@@ -52,6 +53,7 @@ function fitPixels(){
     const floor=level==='uhd'?(native||!playing?1.5:1):0
     ratio=Math.min(cap,Math.max(floor,devicePixelRatio),
                    Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight)))
+    if(playing&&resolution)ratio=resolution.ratio(innerWidth,innerHeight,ratio)
   }
   if(web.getPixelRatio()!==ratio)web.setPixelRatio(ratio)
 }
@@ -283,11 +285,12 @@ function updateMap(){
 }
 function setPlay(on){
   budget?.reset()
+  resolution?.reset()
   film?.reset?.()
   if(on)padWarning=''
   const changed=playing!==on
   playing=on
-  if(changed){if(level==='uhd')fitPixels();dirty=true}
+  if(changed){if(level==='uhd'||resolution)fitPixels();dirty=true}
   last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
 }
@@ -709,7 +712,7 @@ function loop(t){
     dirty=true
   }
   if(dirty&&(!playing||!budget||budget.due(t))){
-    if(budget)fitPixels()
+    if(budget||(playing&&resolution?.sample(t)))fitPixels()
     render();dirty=false
   }
   requestAnimationFrame(loop)
@@ -718,6 +721,7 @@ function loop(t){
 picker.onchange=()=>{
   if(studio.busy||!track){picker.value=level;return}
   level=picker.value
+  resolution?.reset(true)
   document.body.dataset.quality=level
   const [label,,,size]=levels[level]
   setShadowSize(size)
@@ -738,6 +742,7 @@ document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>view(b.d
 web.domElement.ondblclick=()=>view(mode)
 window.onresize=()=>{
   if(studio.busy)return
+  resolution?.reset(true)
   if(mode!=='free'&&mode!=='orbit')return view(mode)
   fitPixels()
   web.setSize(innerWidth,innerHeight)

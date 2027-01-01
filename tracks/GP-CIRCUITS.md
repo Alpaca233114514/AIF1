@@ -26,3 +26,19 @@ node tracks/build.mjs abudhabi
 python -X utf8 tracks/gp_probe.py tmp/yas-demo --track abudhabi --cars 2
 node circuit-hd/pack.mjs tmp/yas-demo/short Yas-Marina-UHD.html --single --uhd
 ```
+
+
+## 巴林和纽博格林北环
+
+| 分站 | ID | 单圈 | 短赛 | 分段参考（米） | 维修区 |
+| --- | --- | ---: | ---: | --- | --- |
+| 巴林国际赛车场 · 萨基尔 | bahrain | 5,412 m | 12 圈 | 1580 / 2340 / 1492 | 右侧 80 km/h |
+| 纽博格林北环 · T13 | nordschleife | 20,832 m | 4 圈 | 5910 / 6140 / 8782 | 右侧 60 km/h |
+
+巴林按 [BIC 的 15 弯大奖赛布局](https://www.bahraingp.com/blog/events/bahrain-gp-history/) 和 [FIA 巴林赛道图](https://www.fia.com/system/files/decision-document/2025_bahrain_grand_prix_-_event_notes_-_circuit_map_v4.pdf#page=2) 校准。S1 在 T5，S2 在 T13 前约 48 米。T1、T8 和 T10 段局部平滑，留足护栏空间。中心线 [bh-2002.geojson](source/bh-2002.geojson) 来自 [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits/blob/fda4a2f74728fa033c81ba8d3b628966a4a095d2/circuits/bh-2002.geojson)，© Tomislav Bacinger，[MIT 许可](source/LICENSE.md)。
+
+北环采用[官方完整计时圈](https://nuerburgring.de/info/nuerburgring/records?locale=en)，由 T13 顺时针，经 Flugplatz、Fuchsröhre、Breidscheid、Karussell、Brünnchen、Döttinger Höhe 和 Hohenrain 回到 T13。仅使用北环，未接入 GP 赛道。按[场地方的 73 弯统计](https://nuerburgring.de/driving/touristdrives?locale=en)选取代表性弯心，每处三道检查门。维修区参考 [T13 入口与汇入位置](https://nuerburgring.de/news/pitstop-area-bei-den-touristenfahren-tanken-und-pause-machen-direkt-an-der-nordschleife?locale=en)。计时分段、过门位置、宽度、限速、维修位和高程为游戏近似。部分狭窄段加宽到 10 米，未模拟倾斜弯的横坡。单圈落差 300.07 米。最低点位于 Breidscheid（约 7.98 公里），最高点在 Hohe Acht（约 13.13 公里）。Fuchsröhre 约 4.44 公里处下坡约 11.1%，Karussell 之后约 12.63 公里处上坡约 16.6%。参照[保时捷赛道介绍](https://newsroom.porsche.com/en_US/company/porsche-klassik-nuerburgring-nordschleife-stories-19900.html)和[赛道纵断面资料第 13 页](https://www.tuningakademie.de/wp-content/uploads/2015/01/Tuning_Akademie_Suspension_Setup_Nuerburgring_PMW_2012_v2.pdf#page=13)对地形栅格的谷底、坡顶和陡坡位置做了校正。坡度按竖直高度变化除以水平距离计算。Grip-20 通过路面法向和重力分量计算负荷与纵向加速度。
+
+北环[原始中心线](source/de-nordschleife.geojson)和[派生赛道数据](nordschleife.json)使用 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) 的数据，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。2026-12-31 UTC 通过 Overpass 取得 highway=raceway 路段，以 T13 为起点按共享节点拼接闭环，排除停车区、其他赛道和连接道。高程参考 [Mapzen Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) 的 Terrarium 12 级地形，含 SRTM 等来源。沿中心线平滑并周期插值，不能用于实车导航。
+
+运行 `node tracks/build.mjs bahrain nordschleife` 生成两条赛道和基础模型。短赛圈数读取 `total_laps`，排位与正赛规则见[选手协议](PROTOCOL.md#巴林和纽博格林北环)。北环可以一套胎跑完全程，正常预约换胎、维修和强制服罚均保留。两站共用 Grip-20 计时与物理。

@@ -19,7 +19,8 @@ from constructor import FIELDS, Machine
 from game import (Game, IDS, CIRCUITS, ROOT, GRIP19, RIGID, VEHICLE_MODEL, VEHICLE_3,
                   VEHICLE_4, VEHICLE_5, VEHICLE_6, PREVIOUS_VEHICLE, COUPLED_MODELS, carry_over, physics_for)
 from race_control import CONSTRUCTOR
-from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, LADDER_LAPS, CONDUCT, race_class
+from race_formats import short_laps
+from grand_prix import VERSION, OLD_VERSION, LADDER_VERSION, CONDUCT, race_class
 from blue_pairs import BluePairs
 from ladder_rules import GRID, board, championship, extra_tables, points, schedule, active_rows, fit, qualifying_grid
 from workshop import DB, quote, request
@@ -510,7 +511,7 @@ class Ladder:
             if key in plan:
                 event[key] = plan[key]
         if mode=="short":
-            event["laps"] = LADDER_LAPS
+            event["laps"] = short_laps(k)
         if self.shared:
             event["qualifying"] = report
         # 结算时再核对快照，避免两个调度进程重复记分。 Reject stale concurrent race commits.
@@ -605,7 +606,7 @@ class Ladder:
             key = config.get("weather_key")
             if not key and ("weather_policy" in config or any("weather_draw" in e for e in events)):
                 raise ValueError("missing locked season weather key")
-            return audit(events,weather_key=key,weather_policy=policy)
+            return audit(events,weather_key=key,weather_policy=policy,calendar=config.get("calendar",IDS))
         check_vehicle(events,self.ladder_model())
         check_conduct(events,self.ladder_conduct())
         if not self.fixed_weather:
@@ -815,12 +816,12 @@ def audit_grid(event,race,read):
             raise ValueError("共享排位成绩不符")
 
 
-def audit(events,*,weather_key=None,weather_policy=None):
+def audit(events,*,weather_key=None,weather_policy=None,calendar=IDS):
     from verify import verify
     events = list(events)
     if weather_key is not None or any("weather_draw" in e or "weather_reveal" in e for e in events):
         from grip20 import season
-        season.validate(events,IDS,weather_key,weather_policy)
+        season.validate(events,calendar,weather_key,weather_policy)
     count = ticks = 0
     def read(path):
         nonlocal count,ticks

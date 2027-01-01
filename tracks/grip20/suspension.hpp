@@ -148,16 +148,26 @@ inline void solve(double (&a)[4][5], double (&x)[4]) {
 // An active-set change re-solves this same instant, never advances the clock.
 template<bool Coupled, bool Preview=false>
 inline Motion suspension(const Machine& m, Body& b, const Road& road, const Axes& e,
-                         const Patch (&p)[4], Air air, double (&load)[4], Output& out,
+                         const Patch (&p)[4], Air air, bool stable_spin, double (&load)[4], Output& out,
                          Motion tyre_delta={}) {
     constexpr double tyreK = Coupled ? 341000. : 310000.;
     constexpr double tyreD = 1100.+H*tyreK, floorD = H*1100000.;
     double speed = sqrt(b.v.dot(b.v));
     Vec wind = b.v*(-air.drag/max(.01,speed));
     Vec force = wind-e.z*(air.front+air.rear)-Up*(G*m.sprung());
-    Vec moment = e.x*air.roll+e.y*(m.axle(0)*air.front+m.axle(2)*air.rear)
-                 -b.w.cross(e.momentum(b.w));
-    Motion free{b.v+accelerate(m,force)*H,b.w+e.inverse(moment)*H};
+    Vec air_moment = e.x*air.roll+e.y*(m.axle(0)*air.front+m.axle(2)*air.rear);
+    Vec L = e.momentum(b.w);
+    Motion free{b.v+accelerate(m,force)*H,{}};
+    if (stable_spin && H*H*b.w.dot(b.w)>.2*.2) {
+        // Above 0.2 rad/substep, freeze L and use midpoint velocity so
+        // gyroscopic torque does no work. For A = spin, A^3 = -c A.
+        auto spin = [&](Vec w) { return e.inverse(L.cross(w))*(.5*H); };
+        Vec d = spin(b.w);
+        double c = .25*H*H*L.dot(e.momentum(L))/(e.inertia.x*e.inertia.y*e.inertia.z);
+        free.omega = b.w+(d+spin(d))*(2./(1.+c))+e.inverse(air_moment)*H;
+    } else {
+        free.omega = b.w+e.inverse(air_moment-b.w.cross(L))*H;
+    }
     Corner c[4]{};
     double k[4][4], reaction[4];
     for (int j=0;j<4;++j) {

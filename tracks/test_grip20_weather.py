@@ -97,16 +97,17 @@ class WeatherTests(TestCase):
 
     def test_legacy_draw_keeps_two_rounds_and_original_commitment(self):
         key = "0"*32
-        public,draw = season.draw(IDS,key,season.LEGACY_CUP)
+        calendar = ("shanghai","monaco","barcelona","miami","monza","silverstone","suzuka","spa","abudhabi")
+        public,draw = season.draw(calendar,key,season.LEGACY_CUP)
         self.assertEqual(public,dict(version="surface-3",
             commitment="30ba5bd32404bdb5dd2351568bd4769a9bfea45e84aeb3ab43ad157f780a82c7"))
         self.assertEqual(draw,dict(monaco=dict(version="surface-3",weather="rain",seed=6216229814577165697),
                                  barcelona=dict(version="surface-3",weather="showers",seed=2428118992783530717)))
-        events = [dict(track=t,mode="grand_prix",weather_draw=public,surface=draw.get(t)) for t in IDS]
+        events = [dict(track=t,mode="grand_prix",weather_draw=public,surface=draw.get(t)) for t in calendar]
         events[-1]["weather_reveal"] = key
-        season.validate(events,IDS)
+        season.validate(events,calendar)
         with self.assertRaises(ValueError):
-            season.validate(events,IDS,key,season.CUP)
+            season.validate(events,calendar,key,season.CUP)
 
     def test_schedule_reveal_and_audit(self):
         key = "9"*32
@@ -158,13 +159,13 @@ class WeatherTests(TestCase):
                     return event
 
                 with patch.object(league,"weekend",side_effect=played):
-                    eight = league.cup("season",8,False)
-                    self.assertNotIn(first,json.dumps(eight))
-                    self.assertFalse(eight["complete"])
+                    partial = league.cup("season",len(IDS)-1,False)
+                    self.assertNotIn(first,json.dumps(partial))
+                    self.assertFalse(partial["complete"])
                     result = league.cup("season",1,False)
                     self.assertTrue(result["complete"])
                     self.assertEqual(result["weather_reveal"],first)
-                    self.assertEqual(Counter(e["surface"]["weather"] for e in result["events"]),dict(dry=8,rain=1))
+                    self.assertEqual(Counter(e["surface"]["weather"] for e in result["events"]),dict(dry=len(IDS)-1,rain=1))
                     season.validate(result["events"],IDS)
                     self.assertEqual(result["events"][-1]["weather_reveal"],first)
 

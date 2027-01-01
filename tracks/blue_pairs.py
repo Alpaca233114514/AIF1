@@ -20,6 +20,42 @@ class BluePairs:
         self.mask = [0]*len(game.cars)
         self.passable = self.mask.copy()
 
+    def qualifying_pairs(self, rc, active, guarded, mask, passable):
+        """Zero laps identifies a same-lap qualifying pair, never a blue flag."""
+        g = rc.game
+        cars = g.cars
+        prior = {key for key in self.active | self.guarded if key[2] == 0}
+        green = [i for i,c in enumerate(cars) if not rc.vsc and live(c)
+                 and c["race_flag"]=="GREEN" and g.pits[i]["phase"]=="RACING"]
+        flying = [j for j in green if cars[j]["lap_type"]=="FLY" and not cars[j]["invalid"]]
+        # 四个子步各至多前进 3 米。 Use the hard progress bound, never current speed or intent.
+        reachable = max(0,g.deadline-rc.turn)*12.
+        for i in green:
+            slow = cars[i]
+            if slow["lap_type"]!="COOL":
+                continue
+            remaining = (slow["completed"]+1)*g.length-slow["s"]
+            if slow["attempts_left"] and remaining <= reachable:
+                continue
+            for j in flying:
+                key = i,j,0
+                gap = slow["s"]-cars[j]["s"]
+                if not (0. < gap <= max(35.,1.2*cars[j]["v"]) or
+                        (key in prior and abs(gap)<SEPARATION)):
+                    continue
+                active.add(key)
+                mask[i] |= 1 << j
+                mask[j] |= 1 << i
+                passable[i] |= 1 << j
+                passable[j] |= 1 << i
+        # 通行立即撤销，重叠时保留物理隔离。 No re-arming inside the contact sweep.
+        for i,j,laps in prior-active:
+            if (live(cars[i]) and live(cars[j]) and abs(cars[i]["s"]-cars[j]["s"])<SEPARATION
+                    and not mask[i] & (1<<j)):
+                guarded.add((i,j,laps))
+                mask[i] |= 1 << j
+                mask[j] |= 1 << i
+
     def update(self, rc):
         """Called after flags, before releasing the next simultaneous observation."""
         g = rc.game
@@ -48,6 +84,8 @@ class BluePairs:
         active = set()
         for key in self.active | fresh:
             i,j,laps = key
+            if laps == 0:
+                continue
             a,b = cars[i],cars[j]
             if not live(a) or not live(b):
                 continue
@@ -84,6 +122,8 @@ class BluePairs:
                 guarded.add((j,i,laps) if laps>0 else (i,j,-laps))
                 mask[i] |= 1 << j
                 mask[j] |= 1 << i
+        if getattr(g,"q_cool_pass",False):
+            self.qualifying_pairs(rc,active,guarded,mask,passable)
         self.guarded = guarded
         if mask != self.mask:
             for i, bits in enumerate(mask):

@@ -15,7 +15,7 @@ from arena_export import export, write_frontend
 from arena_assets import artwork
 from constructor import normalize
 from game import IDS, GRIP19, ROOT
-from grand_prix import LADDER_LAPS
+from race_formats import short_laps
 from ladder import Ladder
 from workshop import PRESETS, request
 
@@ -90,13 +90,13 @@ def trial(payload, season, trusted, review=False):
             for team in teams:
                 request(team, "build", design if team == PLAYER else PRESET[team.split("-")[0]], db=league.path)
                 league.register(team, path if team == PLAYER else DRIVERS / TEAMS[team])
-            print(f"{track} · {len(teams)} 车 · 单车排位与 {LADDER_LAPS} 圈正赛", flush=True)
+            print(f"{track} · {len(teams)} 车 · 单车排位与 {short_laps(track)} 圈正赛", flush=True)
             event = league.weekend(dict(track=track, teams=teams, mode="trial"), league.roster(), "", 0)
             data = export(dict(standings=[]), dict(events=[event]), replays=league.folder, packed=True)
             race = data["events"][0]
             car = next(c for c in race["cars"] if c["team"] == PLAYER)
             result = f'P{car["place"]}' if car.get("place") else car["status"]
-            message = f'{league.physics} · {LADDER_LAPS} 圈 · 发车 {car["grid"] or "—"} · {result} · 进站 {car.get("stops", 0)} 次'
+            message = f'{league.physics} · {short_laps(track)} 圈 · 发车 {car["grid"] or "—"} · {result} · 进站 {car.get("stops", 0)} 次'
             race["playback"]["focus"] = PLAYER
             return dict(event=race, layout=data["layouts"][track], message=message)
 
@@ -221,7 +221,7 @@ if __name__ == "__main__":
             print(f"当前源码 · {count} 张车衣 · {folder}")
         http = stack.enter_context(server(folder, args.port, allowed, args.review, frontend))
         url = f"http://127.0.0.1:{http.server_port}/#aif1/studio"
-        print(f"本机裁判 · {GRIP19} · {LADDER_LAPS} 圈\n{url}\nCtrl+C 停止")
+        print(f"本机裁判 · {GRIP19} · 常规 12 圈，北环 4 圈\n{url}\nCtrl+C 停止")
         if args.open:
             webbrowser.open(url)
         try:
