@@ -31,6 +31,11 @@ files += ["tracks/"+name for name in (
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",
     "arena/bt.py","arena/core.py","arena/budget.py","arena/recording.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
+files += ["tracks/bench_turbojudge.py", "tracks/test_turbojudge.py"]
+files += ["tracks/turbojudge/"+name for name in (
+    "README.md", "__init__.py", "_build.py", "_rules.py", "turbo_core.cpp",
+    "turbo_common.hpp", "turbo_phys.hpp", "turbo_pit.hpp", "turbo_step.hpp",
+    "turbo_stewards.hpp", "turbo_wire.hpp")]
 files += ["tracks/grip20/"+name for name in (
     "__init__.py","contacts3d.py","native.py","season.py","weather.py","kernel.cpp",
     "body.hpp","hull.hpp","impact.hpp","links.hpp","manifold.hpp","pairs.hpp","power.hpp",
