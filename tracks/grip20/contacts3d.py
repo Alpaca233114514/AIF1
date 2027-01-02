@@ -65,6 +65,8 @@ class RigidContacts(Contacts):
                 candidate = self.control.squeeze_pair(*pair,moves)
                 if candidate:
                     self.control.candidates.append(candidate)
+            if getattr(g,"impact_review",False) and self.control.duels:
+                reason = self.control.duels.impact(i,j,reason,event,width,grid)
             k = min(3,int(event.time*4))
             path = grid.outputs[i].path3d
             position = path[k].s+(path[k+1].s-path[k].s)*(event.time*4-k)

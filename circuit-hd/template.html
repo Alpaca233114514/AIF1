@@ -5,6 +5,8 @@
 <style>/*HUD*/
 #quality{font-weight:700;font-size:12px;flex:none;color:white}
 @media(max-width:620px){
+  nav:has(button:nth-child(11)){display:grid;grid-template-columns:repeat(6,auto);justify-content:stretch;height:48px}
+  nav:has(button:nth-child(11)) button{padding-block:0}
   header .actions button svg,.brand i{display:none}
   #quality{font-size:11px;padding-block:6px}
   header .actions a{display:none}

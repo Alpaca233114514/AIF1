@@ -277,7 +277,8 @@ def parser():
 def display(args, result):
     if not args.json and args.cmd=="board":
         for row in result["entries"]:
-            print(f"#{row['rank']:>3}  {row['rating']:>7.1f}  {row['name']}  {row['games_played']} 场")
+            place = "定位" if row.get("provisional") and not row.get("rank") else f"#{row['rank']:>3}"
+            print(f"{place}  {row['rating']:>7.1f}  {row['name']}  {row['games_played']} 场")
     elif not args.json and args.cmd=="matches":
         for row in result["matches"]:
             names = " / ".join(s["name"] for s in row["seats"])

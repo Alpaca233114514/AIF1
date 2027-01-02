@@ -7,7 +7,8 @@ from game import IDS
 root = Path(__file__).resolve().parents[1]
 files = ["AGENTS.md","CONSTRUCTOR.md","circuit-hd/baku/baku.json","aif1.exe","go.mod","cmd/aif1/main.go","cmd/aif1/main_test.go"]
 files += ["rank_cli.py","tracks/rank_local.py","tracks/test_rank_cli.py","tracks/MEOW.md"]
-files += ["tracks/drivers/pack.py"]
+files += ["tracks/drivers/pack.py","tracks/test_impact_review.py","tracks/test_replay_evidence.py","tracks/test_contact_v2.py","tracks/test_service_review.py",
+          "tracks/test_pit_impact.py","tracks/test_race_transitions.py","tracks/test_departure.py","tracks/test_pit_entry_limits.py","tracks/grain_probe.py"]
 files += ["tracks/"+name for name in (
     "GRIP20.md","bench_grip20.py","arena_export.py","test_grip20.py","test_reverse.py","test_grip20_parts.py",
     "test_grip20_platform.py","test_grip20_weather.py","test_grip20_gearbox.py","test_grip20_contacts.py",
@@ -23,13 +24,18 @@ files += ["tracks/"+name for name in (
     "grand_prix.py","tyres.py","test_grand_prix.py","test_dynamics.py","test_suspension.py","load_probe.py","physics_audit.py","gp_probe.py","strategy_probe.py","GP.md",
     "league.py","verify.py","guide.py","race_control.py","sporting.py","test_race_control.py","test_game.py","test_budget.py","test_constructor.py",
     "test_flag_passes.py","test_review.py","test_balance.py","arena-aero.js",
-    "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md",
+    "setup_probe.py","diversity.py","line_probe.py","source/LICENSE.md","source/de-nordschleife.geojson","source/bh-2002.geojson","GP-CIRCUITS.md","test_new_circuits.py",
     "circuits.json","series.json","ladder.py","ladder_rules.py","discipline.py","test_discipline.py","test_ladder.py","LADDER.md",
     "DIRECT.md","DIRECT-RESULTS.md","strategy_lab.py","direct_report.html","direct_report.py","direct.py","direct_mirror.py","test_direct.py","drivers/free.py","drivers/feedback.py","feedback_lab.py","direct_lab.py","direct_match.py","pass_diagnosis.py","pit_diagnosis.py","pass_demo.py","diagnosis_report.py","diagnosis_report.html","PIT-PASS.md","short_lab.py","short_report.py","test_short_lab.py","traffic_lab.py","traffic_report.py","traffic_report.html","TRAFFIC-LAB.md","regulation_lab.py","regulation_report.py","test_regulation_lab.py","dominance_probe.py","dominance_report.py","test_dominance_probe.py","DOMINANCE.md","DOMINANCE-RESULTS.md","neutral_lab.py","neutral_report.py","neutral_weekend.py","test_neutral_lab.py","NEUTRAL.md","NEUTRAL-RESULTS.md","seat_probe.py","seat_report.py","fleet_probe.py","test_seat_probe.py","SEAT-PROBE.md","SEAT-RESULTS.md","REGULATION-LAB.md","REGULATION-RESULTS.md","test_traffic_lab.py","SHORT-LAB.md","SHORT-RESULTS.md","drivers/passer.py","test_strategy_diagnosis.py","qualifying.py","weekend.py","weekend_probe.py","weekend_aero_probe.py","weekend_tyre_probe.py","test_weekend.py","WEEKEND.md","WEEKEND-TRIAL.md",
     "drivers/vector.py","test_vector.py","drivers/attack.py","drivers/pace.py","drivers/reserve.py","drivers/cruise.py","drivers/starter.cpp",
     "drivers/nova.cpp","test_nova.py","designs/nova.json",
     "designs/astra.json","designs/apex.json","designs/swift.json",
     "arena/bt.py","arena/core.py","arena/budget.py","arena/recording.py","arena/schedule.py","arena/tournament.py","arena/LICENSE")]
+files += ["tracks/bench_turbojudge.py", "tracks/test_turbojudge.py"]
+files += ["tracks/turbojudge/"+name for name in (
+    "README.md", "__init__.py", "_build.py", "_rules.py", "turbo_core.cpp",
+    "turbo_common.hpp", "turbo_phys.hpp", "turbo_pit.hpp", "turbo_step.hpp",
+    "turbo_stewards.hpp", "turbo_wire.hpp")]
 files += ["tracks/grip20/"+name for name in (
     "__init__.py","contacts3d.py","native.py","season.py","weather.py","kernel.cpp",
     "body.hpp","hull.hpp","impact.hpp","links.hpp","manifold.hpp","pairs.hpp","power.hpp",

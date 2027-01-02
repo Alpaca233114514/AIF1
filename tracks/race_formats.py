@@ -24,6 +24,10 @@ FORMATS = {
 }
 
 
+def short_laps(track):
+    return 4 if track=="nordschleife" else FORMATS["short"].laps
+
+
 def race_format(mode):
     try:
         return FORMATS[mode]

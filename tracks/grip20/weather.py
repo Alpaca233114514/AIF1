@@ -161,7 +161,7 @@ class WeatherRace(DirectRace):
         return super().make_tyre(kind)
 
     def tyre_eligible(self,c):
-        return (len(set(c["used"]).intersection(NAMES))>=2 or
+        return (self.optional_stop or len(set(c["used"]).intersection(NAMES))>=2 or
                 (self.film.declared and c["wet_distance"]>=WET_DISTANCE))
 
     def header(self):

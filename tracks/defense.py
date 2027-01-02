@@ -92,7 +92,7 @@ class Duel:
                 return sign, old.x, old.tick, False
         return None
 
-    def danger(self, defense, approach, car_width, *, check_closing=False):
+    def danger(self, defense, approach, car_width, *, check_closing=False, return_speed=None):
         """Separate a newly made cut from steering already in progress."""
         frames = self.frames
         if len(frames) < 4:
@@ -116,8 +116,23 @@ class Duel:
                          and old.tick >= defense.tick and sign*(old.y-old.x) >= 1.4)
             if ((alongside or returning) and old.room(sign) >= car_width
                     and room < car_width-1.e-8):
-                return "no_space", dict(start=old.tick, room_m=round(room,4),
-                                        required_m=round(car_width,4), alongside=alongside)
+                fields = dict(start=old.tick, room_m=round(room,4),
+                              required_m=round(car_width,4), alongside=alongside)
+                if return_speed is None or alongside:
+                    return "no_space", fields
+                # 只缩小未并排回线的保护范围。 A late evasive brake can hide the initial closing speed.
+                window = list(frames)[-age:]
+                started = next(q for q in window if sign*(q.x-old.x) >= .15)
+                evading = any(q.tick > started.tick and (
+                    sign*(q.y-started.y) >= .40 or q.brake >= max(.35,started.brake+.25))
+                    for q in window)
+                closing = max(0.,old.closing,p.closing)
+                net = p.gap-p.half
+                limit = max(15.,.25*return_speed,(1.5 if evading else 1.)*closing)
+                if net <= limit:
+                    fields.update(context="defense_return",clearance_m=round(net,4),
+                                  closing_mps=round(closing,4),evading=evading,limit_m=round(limit,4))
+                    return "no_space", fields
             if move < .8 or clear < .10 or sign*(old.y-p.x) > old.width-.10:
                 continue
             # Rear movement must follow the defender's move. Already vacating
@@ -214,7 +229,8 @@ class DefenseReview:
             first.returned = True
         cover = pair.cover()
         approach = next_gate(g, a["s"], self.entries)-a["s"] <= 180.
-        event = pair.danger(first, approach, b["width"], check_closing=getattr(g,"braking_review",False))
+        event = pair.danger(first, approach, b["width"], check_closing=getattr(g,"braking_review",False),
+                            return_speed=b["v"] if getattr(g,"return_review",False) else None)
         if cover:
             sign, origin, start, triple = cover
             if first is None:

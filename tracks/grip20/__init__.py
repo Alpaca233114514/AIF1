@@ -29,16 +29,54 @@ def circuit(game):
     return samples
 
 
+def rear_push(game, i, a, result):
+    grid = game.engine.grid
+    pit = game.pits[i]
+    limit = game.cap+.01
+    # 撞后只保留连续制动的余速。 Carry only uninterrupted braking after a push.
+    last, remaining = pit.pop("push_braking",(-2,0))
+    start = None
+    if last==game.turn-1 and remaining and a.pedal<0 and a.speed>limit:
+        # 连续追尾按未碰撞轨迹检查制动。 Repeated hits can mask deceleration.
+        peak = grid.free_peak[i] if grid.hits else max(v for _,_,v in result.path)
+        if peak<=a.speed:
+            start = 0.
+            remaining -= 1
+    if grid.hits and a.speed<=limit and grid.free_peak[i]<=limit:
+        for hit in grid.impacts[:grid.hits]:
+            if hit.b==i and hit.part_b==1 and hit.part_a==0:
+                rear = int(hit.a)
+            elif hit.a==i and hit.part_a==1 and hit.part_b==0:
+                rear = int(hit.b)
+            else:
+                continue
+            if hit.impulse>0 and grid.inputs[rear].speed>a.speed:
+                start, remaining = hit.time, 5
+                break
+    if start is not None and remaining and result.path[-1][2]>limit:
+        pit["push_braking"] = (game.turn,remaining)
+    return start
+
+
 def pit_times(game, i, car, a, result):
     pit = game.pits[i]
     s, left, speed = car["s"], car["left"], car["v"]
-    for end, y, v in result.path:
+    pit.pop("line_source",None)
+    push = None
+    if getattr(game,"pit_impact",False) and pit["phase"]=="COMMITTED":
+        push = rear_push(game,i,a,result)
+    for k,(end, y, v) in enumerate(result.path):
         ds = end-s
         if s<a.entry<=end:
-            pit["speed_start"] = speed+(v-speed)*(a.entry-s)/ds
+            at = (a.entry-s)/ds
+            pit["speed_start"] = speed+(v-speed)*at
+            if push is not None and k+at>=4*push:
+                pit["line_source"] = "CONTACT"
         fraction = game.stewards.entry_fraction(s, left, ds, y, a.entry-game.entry)
         if fraction is not None:
             pit["at_line"] = speed+(v-speed)*fraction
+            if push is not None and k+fraction>=4*push:
+                pit["source"] = "CONTACT"
             break
         s, left, speed = end, y, v
 
@@ -195,6 +233,9 @@ class Grid:
                 moves[i] = Motion(b.speed,b.left,b.s-self.inputs[i].s,False,0)
             return moves
         self.free_moves = paths()
+        if getattr(g,"pit_impact",False):
+            self.free_peak = {i:max(v for _,_,v in self.outputs[i].path)
+                              for i in states if self.inputs[i].pit_side}
         if getattr(g.control,"space",None):
             # Keep the unimpeded lateral path only on predicted-contact ticks.
             # The second pass overwrites the native buffers with collision responses.

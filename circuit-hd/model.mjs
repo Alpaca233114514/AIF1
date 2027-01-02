@@ -41,12 +41,13 @@ const textures={
 }
 const large=new Set(['Fir','Tuft','Bolt','Guardrail','RailWeb','RailPost','Steel','White','Red','Timber','Canopy','Frond','Glass',
   'DarkGlass','Skyline','Roof','Trim','Stone','Cloud','Sand','OchreWall','Panel','Shale','Mesh','Reflector'])
-function writer(uhd,buildScene,fuhd){
+function writer(uhd,buildScene,fuhd,ring){
   const batches=new Map()
   function quad(key,a,b,c,d,uv){
     // 分区后相机和阴影分别剔除不可见几何。 Both cameras can cull independent spatial batches.
-    const cell=uhd&&large.has(key)?key+'_'+Math.floor((a.x+c.x)/480)+'_'+Math.floor((a.z+c.z)/480):key
-    if(!batches.has(cell))batches.set(cell,{key,xyz:[],uv:[],normals:[],indices:[],min:new V(Infinity,Infinity,Infinity),max:new V(-Infinity,-Infinity,-Infinity)})
+    const tile=ring?Math.floor((a.x+c.x)/640)+'_'+Math.floor((a.z+c.z)/640):null
+    const cell=ring?key+'_'+tile:uhd&&large.has(key)?key+'_'+Math.floor((a.x+c.x)/480)+'_'+Math.floor((a.z+c.z)/480):key
+    if(!batches.has(cell))batches.set(cell,{key,tile,xyz:[],uv:[],normals:[],indices:[],min:new V(Infinity,Infinity,Infinity),max:new V(-Infinity,-Infinity,-Infinity)})
     const m=batches.get(cell),k=m.xyz.length/3
     const normal=b.clone().sub(a).cross(d.clone().sub(a)).normalize()
     if(textures[key]){
@@ -83,7 +84,7 @@ function writer(uhd,buildScene,fuhd){
   }
   function finish(track){
     if(buildScene)return buildScene(batches,colors,appearance)
-    const doc={asset:{version:'2.0',generator:'AIF1 Circuit HD',copyright:'Layout derived from Tomislav Bacinger (MIT), see source/LICENSE.md'},
+    const doc={asset:{version:'2.0',generator:'AIF1 Circuit HD',copyright:track.attribution??'Layout derived from Tomislav Bacinger (MIT), see source/LICENSE.md'},
       scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],buffers:[],bufferViews:[],accessors:[],
       extras:{id:track.id,length:track.length,sectors:track.sectors,checkpoints:track.checkpoints,axes:track.axes,estimates:track.estimates}}
     const bin=[],images=new Map(),materials=new Map()
@@ -146,12 +147,13 @@ function writer(uhd,buildScene,fuhd){
   return {quad,finish}
 }
 export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=false){
-  const {quad,finish}=writer(uhd,buildScene,fuhd)
+  const {quad,finish}=writer(uhd,buildScene,fuhd,track.id==='nordschleife'&&!!buildScene&&!fuhd)
   const {id,samples,length,sectors,grid}=track,n=samples.length
+  const sakhir=id==='bahrain',ring=id==='nordschleife'
   const mon=id==='monaco',mia=id==='miami',sha=id==='shanghai'
   const baku=id==='baku',street=mon||baku
-  const accents={monza:'Lane',silverstone:'Blue',suzuka:'Red',spa:'Grid'}
-  const theme=id==='abudhabi'?'Aqua':accents[id]??(baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid')
+  const accents={bahrain:'Red',nordschleife:'White',monza:'Lane',silverstone:'Blue',suzuka:'Red',spa:'Grid'}
+  const theme=sakhir?'Red':ring?'White':id==='abudhabi'?'Aqua':accents[id]??(baku?'Cyan':mon?'Red':mia?'Aqua':sha?'Red':'Grid')
   const frames=samples.map(([s,x,y,z,tx,ty,tz,w,k])=>{
     const p=new V(x,y,z),l=new V(tz,0,-tx).normalize(),t=new V(tx,ty,tz).normalize()
     const pos=(u,h=0,v=0)=>vec(p,[l,u],[up,h],[t,v])
@@ -182,20 +184,27 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
   const tunnel=track.pitUnderpass
   const ground=Math.min(...samples.map(r=>r[2]))-1-(tunnel?.drop??0)
   const world={pos:(x,y,z)=>new V(x,y,z)}
-  const land=tunnel?'NightGround':street?'Urban':id==='barcelona'?'Dry':'Ground'
+  const land=tunnel?'NightGround':street?'Urban':sakhir?'Gravel':id==='barcelona'?'Dry':'Ground'
   const bounds=['x','z'].map(k=>[Math.min(...frames.map(f=>f.p[k]))-90,Math.max(...frames.map(f=>f.p[k]))+90])
   const [[x0,x1],[z0,z1]]=bounds
   // 路边地面随坡度过渡，近邻赛段取较低值。 Use the lower envelope near adjacent sections.
-  const cell=18
+  const cell=ring?28:18
   const terrain=(x,z)=>{
     if(tunnel)return new V(x,ground,z)
     if(street||mia)return new V(x,ground,z)
-    let nearest=Infinity,ceiling=Infinity,h=ground
-    for(let i=0;i<n;i+=4){
+    // 北环远山融合邻近山脊，避免相邻谷地切出竖墙。 Blend the distant slopes between valleys.
+    let nearest=Infinity,ceiling=Infinity,h=ground,ringWeight=0,ringHeight=0
+    for(let i=0;i<n;i+=ring?8:4){
       const p=frames[i].p,d2=(p.x-x)**2+(p.z-z)**2
+      if(ring){
+        const q=1/(d2+196)
+        ringHeight+=p.y*q*q
+        ringWeight+=q*q
+      }
       if(d2<nearest){nearest=d2;h=p.y}
-      if(d2<44**2)ceiling=Math.min(ceiling,p.y-1)
+      if(d2<(ring?52:44)**2)ceiling=Math.min(ceiling,p.y-1)
     }
+    if(ring)h=ringHeight/ringWeight
     return new V(x,Math.min(ceiling,h-1.5+Math.min(11,Math.sqrt(nearest)*.09)*Math.sin(x*.025)*Math.sin(z*.03)),z)
   }
   if(street||mia){
@@ -269,8 +278,13 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       }
       const curve=Math.abs(a.k)>.0025
       const inner=a.k*sign>0
-      const verge=tunnel?'Aqua':street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
+      const verge=sakhir?(curve&&!inner?'Gravel':'Concrete'):tunnel?'Aqua':street?'Concrete':mia?'Aqua':curve&&!inner?'Gravel':'Verge'
       edge(verge,0,limit,-.012)
+      if(sakhir&&curve&&!inner){
+        edge('Red',1.6,2.1,.008)
+        edge('White',2.1,2.4,.008)
+        edge(i%8<4?'White':'Red',4.2,6.7,.01)
+      }
       if(fuhd&&verge==='Verge'){
         for(let j=0;j<8;j++){
           const x=1.76+(limit-2.2)*extra(),t=extra(),h=.044+.093*extra()
@@ -480,7 +494,28 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     const c=f.pos(x)
     return frames.every(b=>Math.abs(c.x-b.p.x)>r+17||Math.hypot(c.x-b.p.x,c.z-b.p.z)>b.w+limit+r)
   }
-  for(let i=mon?-3:-6;i<=(mon?2:5);i++){
+  if(sakhir){
+    // 萨基尔分层环形塔与直道灯阵。 Sakhir ring balconies and floodlight banks.
+    const f=frame(-81)
+    const point=(angle,r,h)=>f.pos(-63+r*Math.cos(angle),h,r*Math.sin(angle))
+    for(let j=0;j<8;j++){
+      const r=10+j*.88,h=5*j
+      for(let k=0;k<32;k++){
+        const a=k*Math.PI/16,b=(k+1)*Math.PI/16
+        quad(k%4?'Glass':'White',point(a,r,h-1),point(b,r,h-1),point(b,r,h+4),point(a,r,h+4))
+        quad('Roof',point(a,r+2,h+4),point(b,r+2,h+4),point(b,0,h+4),point(a,0,h+4))
+        quad(j===7?'Red':'White',point(a,r+2,h+3),point(b,r+2,h+3),point(b,r+2,h+4),point(a,r+2,h+4))
+      }
+    }
+    box('Steel',f,-63,39,0,.35,13,.35)
+    for(let s=-423;s<510;s+=62){
+      const at=frame(s)
+      box('Steel',at,17,0,0,.34,23,.34)
+      box('Steel',at,15,22.1,0,4.3,1,.4)
+      for(let j=0;j<4;j++)box('Lamp',at,13.35+j,22.2,-.25,.85,.72,.12)
+    }
+  }
+  for(let i=ring?-1:mon?-3:-6;i<=(ring?3:mon?2:5);i++){
     const f=frame(i*31)
     const side=baku?-1:1
     if(clear(f,side*(f.w+limit+13),4)&&(!mia||i>=-4))stand(f,side)
@@ -653,7 +688,7 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       box('Red',pier,0,-1.7,0,29,.42,2.5)
     }
   }
-  const grandstand=({monza:[805,1],silverstone:[2990,1],suzuka:[1040,-1],spa:[920,1]})[id]
+  const grandstand=({bahrain:[1020,1],nordschleife:[14020,-1],monza:[805,1],silverstone:[2990,1],suzuka:[1040,-1],spa:[920,1]})[id]
   if(sha){
     for(const s of [-106,116]){
       const f=frame(s)
@@ -853,6 +888,22 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
     }
   }
   function tree(f,x,outer){
+    if(ring){
+      const top=9+rand()*8+(outer?4:0)
+      if(uhd){
+        fir((a,b,c)=>f.pos(x+a,b,c),top,rand()*2)
+        for(let j=0;j<(outer?5:2);j++){
+          const offset=x+Math.sign(x)*(4+extra()*(outer?46:15)),along=extra()*12-6
+          if(!clear(f,offset,7))continue
+          fir((a,b,c)=>f.pos(offset+a,b,c+along),top*(.60+.66*extra()),extra()*3)
+        }
+      }
+      else{
+        const p=(k,r,y)=>f.pos(x+r*Math.cos(k*Math.PI/3),y,r*Math.sin(k*Math.PI/3))
+        for(let k=0;k<6;k++)quad(outer?'Deep':'Cedar',p(k,3.6,-2),p(k+1,3.6,-2),p(k+1,.22,top),p(k,.22,top))
+      }
+      return
+    }
     const base=ground-f.p.y-3,height=(mia?7.5:5.6)+rand()*5+(outer?3:0)
     const p=(a,b,c)=>f.pos(x+a,b,c)
     const lean=rand()*1.6-.8
@@ -929,7 +980,20 @@ export function makeModel(track,pit=null,rails=true,uhd=false,buildScene,fuhd=fa
       for(let i=1;i<6;i++)quad(shade[3],top[0],top[i],top[i].clone().lerp(top[i+1],.5),top[i+1])
     }
   }
-  if(!baku)for(let s=mon?220:210;s<length-225;s+=mon?22:mia?12:8){
+  if(sakhir&&uhd){
+    for(let s=-333;s<410;s+=20){
+      const f=frame(s),x=47+5*extra()
+      const p=(u,y,z)=>f.pos(x+u,y,z)
+      const h=7+extra()*5
+      beam('Timber',p(0,-3,0),p(1,h,0),.26)
+      for(let j=0;j<13;j++){
+        const a=j*2.4,len=3+extra()*2
+        const leaf=(t,w)=>p(1+len*t*Math.cos(a)+w*Math.sin(a),h+5*t-6*t*t,len*t*Math.sin(a)-w*Math.cos(a))
+        for(let i=0;i<4;i++)quad('Frond',leaf(i/4,-.57),leaf(i/4,.57),leaf((i+1)/4,.57),leaf((i+1)/4,-.57),tex(0,i/4,1,(i+1)/4))
+      }
+    }
+  }
+  if(!baku&&!sakhir)for(let s=mon?220:210;s<length-225;s+=mon?22:mia?12:ring?13:8){
     const f=frame(s+rand()*5)
     for(const sign of [-1,1]){
       if(mon&&(s>1450||rand()>.38))continue

@@ -24,7 +24,7 @@ class Sample(C.Structure):
 
 class Rules(C.Structure):
     _fields_ = [("shift_speed", C.c_double*8)] + scalars("shift_rpm idle shift_ms capacity cells_per_m") + [
-        ("water", Vector*64)] + scalars("coupled geometric_progress open_speed")
+        ("water", Vector*64)] + scalars("coupled geometric_progress open_speed wing_cushion stable_spin")
 
 
 class Machine(C.Structure):

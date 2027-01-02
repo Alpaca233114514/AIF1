@@ -32,7 +32,8 @@ try {
         {kind:'lap',seat:1,start:0,time:1,lap:1,elapsed:1,current:false},
         {kind:'lap',seat:0,start:1,time:1.9,lap:2,elapsed:.9,current:true,gain:.1},
         {kind:'race',seat:2,start:0,time:3,lap:3,elapsed:3,current:true}
-      ],playback:{names:teams,designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
+      ],playback:{names:teams,moments:[{kind:'penalty',ticket:7,time:2.9,seat:1,turn:29,
+        crossTime:2.4,entryTime:2.8,label:'B · 分隔线越线 +5s'}],designs:[null,design,null],frames:[[0,-8,0,1],[1,10,20,30],[3,400,395,392]],
         poseKeys:['finish'],poses:[[[null],[null],[null]],[[null],[null],[null]],[[3],[null],[null]]]}}
     ],
     result:{names:[...teams,'DNF'],score:[2,2,0,3],stats:{track:'shanghai',cars:[
@@ -43,7 +44,7 @@ try {
   fixture.board.standings[1].discipline={suspended:true,window:10,races:4,violations:3,violation_limit:5,
     collisions:3,collision_limit:3,triggers:['多次有责碰撞'],notice:'修正后请重新提交',
     incidents:[{race:'race/1',track:'shanghai',seconds:1.5,turn:15,reason:'rear_end',collision:true}]}
-  let requests = 0
+  let requests = 0, newYearRequests = 0
   await page.route('**/*',async r=>{
     const path = r.request().url().slice(origin.length)
     if (path.startsWith('rank/')) {
@@ -54,6 +55,10 @@ try {
     }
     if (path==='') return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><body><script src="/arena.js" data-view="episode" data-router="demo" data-src="/feed"></script>'})
     if (path==='arena.js') return r.fulfill({contentType:'text/javascript',body:source})
+    if (path==='aif1-3d/arena-newyear.js') {
+      newYearRequests++
+      return r.fulfill({contentType:'text/javascript',body:await readFile(new URL('./arena-newyear.js',import.meta.url))})
+    }
     if (path==='aif1-3d/arena-garage.js') return r.fulfill({contentType:'text/javascript',body:garage})
     if (path==='aif1-3d/arena-aero.js') return r.fulfill({contentType:'text/javascript',body:await readFile(new URL('./arena-aero.js',import.meta.url))})
     if (path==='aif1-3d/art.js') return r.fulfill({contentType:'text/javascript',
@@ -121,6 +126,17 @@ try {
   assert.deepEqual(await order(),['0','1','2'])
   await slider.fill('0')
   assert.deepEqual(await order(),['2','1','0'])
+  const stewards=pick('.rk-watch button').filter({hasText:'裁判'})
+  await stewards.click()
+  await pick('.rk-stewards .rk-crossing').click()
+  assert.equal(await slider.inputValue(),'0.4')
+  await stewards.click()
+  await slider.fill('0')
+  const crossing=pick('.moments .rk-crossing')
+  assert.match(await crossing.innerText(),/越线 0:02.400\s+受保护车确认进站 0:02.800\s+开罚 0:02.900/)
+  await crossing.click()
+  assert.equal(await slider.inputValue(),'0.4')
+  assert.equal(await pick('.rk-runner[aria-pressed=true]').getAttribute('data-seat'),'1')
   assert.equal(await pick('.wr-pin').count(),3)
   await pick('.wr-pin').last().click()
   assert.equal(await pick('.rk-runner[data-seat="2"]').getAttribute('aria-pressed'),'true')
@@ -131,6 +147,36 @@ try {
   assert.equal(await pick('.wr-flash').isVisible(),false)
   const lineColor=()=>pick('.stage svg g[aria-label] path').evaluateAll(parts=>parts.filter(p=>p.getAttribute('d')).map(p=>p.getAttribute('stroke')))
   assert.deepEqual(await lineColor(),['#36ff9b'])
+  const pacing=await slider.evaluate(input=>{
+    const root=input.getRootNode(),raf=window.requestAnimationFrame,cancel=window.cancelAnimationFrame
+    const start=performance.now()
+    let callback
+    try {
+      performance.now=()=>start
+      window.requestAnimationFrame=fn=>{callback=fn;return 1}
+      window.cancelAnimationFrame=()=>{}
+      const play=root.querySelector('.stage [aria-label="播放"]')
+      play.click()
+      callback(start+20)
+      const before=+input.value
+      callback(start+160)
+      const hitch=+input.value
+      for(let i=1;i<=50;i++)callback(start+160+i*20)
+      const caught=+input.value
+      callback(start+1300)
+      play.click()
+      play.click()
+      callback(performance.now()+20)
+      play.click()
+      return {before,hitch,caught,resumed:+input.value}
+    } finally {
+      delete performance.now
+      window.requestAnimationFrame=raf
+      window.cancelAnimationFrame=cancel
+    }
+  })
+  assert.deepEqual(pacing,{before:.02,hitch:.07,caught:1.16,resumed:1.23})
+  await slider.fill('0')
   await pick('.stage .controls [aria-label="播放"]').click()
   await page.waitForFunction(()=>Number(document.querySelector('aif1-arena').shadowRoot.querySelector('.stage input').value)>0)
   await slider.fill('2')
@@ -356,6 +402,48 @@ try {
   await panel.evaluate(el=>{el.reload();el.data={standings:[]}})
   await page.waitForLoadState('networkidle')
   assert.equal(await pick('.empty').count(),1)
+  assert.equal(await pick('.rk-cursor').count(),0)
+  await panel.evaluate(el=>{el.data={boardLabel:'AIF1 · 12 车天梯',standings:[]}})
+  const cursor=pick('.rk-cursor'), party=page.locator('.ny-show')
+  assert.equal(await pick('.rk-splash').getAttribute('aria-label'),'Happy New Year!')
+  assert.equal((await cursor.boundingBox()).width,44)
+  assert.ok(await pick('.rk-wordmark').evaluate(mark=>{
+    const dot=new DOMPoint(80.5,6.5).matrixTransform(mark.querySelector('.rk-splash').getScreenCTM())
+    const arrow=mark.querySelector('.rk-cursor svg').getScreenCTM()
+    const tip=new DOMPoint(1,0).matrixTransform(arrow)
+    const grip=new DOMPoint(8,16.89).matrixTransform(arrow)
+    const slope=(grip.x-tip.x)/(grip.y-tip.y)
+    return tip.y>dot.y && Math.abs(tip.x-dot.x-(tip.y-dot.y)*slope)<1
+  }))
+  assert.equal(newYearRequests,0)
+  await cursor.click()
+  await party.locator('canvas').waitFor()
+  assert.equal(newYearRequests,1)
+  await party.getByLabel('静音').click()
+  await party.getByLabel('开启声音').click()
+  await party.getByLabel('暂停').click()
+  const poster=()=>party.locator('canvas').evaluate(canvas=>canvas.toDataURL('image/jpeg',.2))
+  const still=await poster()
+  await panel.evaluate(el=>{el.data={...el.data,standings:[{team:'A',rank:1,rating:1580}]}})
+  assert.equal(await pick('#rows tbody tr').count(),1)
+  assert.equal(await poster(),still)
+  await party.getByLabel('继续播放').click()
+  await party.locator('.boost').focus()
+  await page.keyboard.down('Space')
+  assert.equal(await party.locator('.boost').getAttribute('aria-pressed'),'true')
+  await page.keyboard.up('Space')
+  assert.equal(await party.locator('.boost').getAttribute('aria-pressed'),'false')
+  await page.keyboard.press('Escape')
+  await party.waitFor({state:'detached'})
+  assert.ok(await cursor.evaluate(e=>e.matches(':focus')))
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await cursor.click()
+  await party.getByLabel('继续播放').waitFor()
+  await panel.evaluate(el=>el.setAttribute('view','episode'))
+  await party.waitFor({state:'detached'})
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  assert.deepEqual(errors,[])
+  console.log('New year lazy import, controls, score refresh, reduced motion and cleanup passed')
   await panel.evaluate((el,fixture)=>{
     el.services = {
       local:true,

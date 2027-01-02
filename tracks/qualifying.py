@@ -57,8 +57,11 @@ class Qualifying(GrandPrix):
         self.fallback = list(range(n)) if fallback is None else fallback
         if sorted(self.fallback) != list(range(n)):
             raise ValueError("invalid previous order")
+        # 北环排位包含完整出场圈。 Allow a full out-lap before the flying lap at T13.
+        if track=="nordschleife" and stage=="Q":
+            seconds = 720
         self.deadline = seconds * 10
-        self.max_ticks = self.deadline + 2500
+        self.max_ticks = self.deadline + self.lap_ticks
         self.attempts = 2 if stage=="Q" else 3
         self.scale = 1.
         self.queue = []

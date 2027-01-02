@@ -10,6 +10,8 @@ from steering import WHEELBASE
 # 冻结示范线在出口的偏移与前后 5 m 割线斜率，复算不依赖车手版本。
 # Freeze guide.py offsets and ±5 m slopes so replay physics never runs a driver.
 EXIT_LINE = {
+    "bahrain": (-0.289, -0.0072),
+    "nordschleife": (1.507, 0.0801),
     "shanghai": (0.001, 0.0001),
     "monaco": (-0.132, 0.0709),
     "barcelona": (0.050, 0.0045),

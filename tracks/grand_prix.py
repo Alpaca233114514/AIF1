@@ -6,7 +6,7 @@ import legacy_physics
 import pit
 from pit_control import PitControl, DRIVE, NORMAL, PROTECTED
 from arena import budget
-from race_formats import FORMATS, race_format
+from race_formats import FORMATS, race_format, short_laps
 from game import Game, DT, MARGIN, GRIP19, PIT_VERSIONS, DIRECT_VERSIONS, RIGID, VEHICLE_MODEL
 from race_control import RaceControl, running, adjusted_time
 from sporting import SportingControl
@@ -21,7 +21,8 @@ Q_TYRE_RULE = "q-tyre-1"
 LADDER_LAPS = FORMATS["short"].laps
 LADDER_VERSION = f"{VERSION}-short{LADDER_LAPS}"
 # 以计时线为零，入口、出口、维修位起点、方向、限速。 Relative lane coordinates and km/h.
-LANES = {"abudhabi": (-160, 530, -82, -1, 80), "baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
+LANES = {"bahrain": (-252, 340, -133, -1, 80), "nordschleife": (-137, 132, -53, -1, 60),
+         "abudhabi": (-160, 530, -82, -1, 80), "baku": (-245,246,24,1,80), "shanghai": (-235, 335, -125, -1, 80), "monaco": (-280, 112, -190, -1, 60),
          "barcelona": (-260, 310, -150, -1, 80), "miami": (-105, 266, -45, -1, 80),
          "monza": (-250, 350, -125, -1, 80), "silverstone": (-108, 295, -39, -1, 80),
          "suzuka": (-172, 315, -85, -1, 80), "spa": (-154, 255, -70, -1, 80)}
@@ -94,11 +95,15 @@ class GrandPrix(Game):
                 self.control.weaving = Weaving()
         key = self.track["id"]
         full = int((260000 if key=="monaco" else 290000)//self.length)+1
-        self.laps = full if ruleset.laps is None else (6 if legacy_six else ruleset.laps)
+        self.laps = full if ruleset.laps is None else (6 if legacy_six else short_laps(key))
         if mode=="short" and not legacy_six:
-            self.rules += f"-short{LADDER_LAPS}"
-        self.scale = full/self.laps
-        self.max_ticks = 75000 if mode=="gp" else 2500*self.laps
+            self.rules += f"-short{self.laps}"
+
+        self.lap_ticks = 7500 if key=="nordschleife" else 2500
+        self.max_ticks = 75000 if mode=="gp" else self.lap_ticks*self.laps
+        self.optional_stop = key=="nordschleife" and mode=="short"
+        # 北环零停可用硬胎跑完。 Avoid simulating a full GP of wear on the four-lap course.
+        self.scale = 1.6 if self.optional_stop else full/self.laps
         self.match_ms = budget.policy(mode=mode)["match_ms"]
         self.entry,self.exit,first,self.side,speed = self.lanes.get(key,(-220,250,-135,-1,80))
         if self.kerbs:
@@ -197,6 +202,7 @@ class GrandPrix(Game):
                     **(dict(finish_review=1) if self.finish_review else {}),
                     **(dict(finish_required=1) if self.finish_required else {}),
                     **(dict(q_tyre_rule=dict(version=Q_TYRE_RULE,tyres=self.q_tyres)) if self.q_tyres else {}),mode=self.mode,laps=self.laps,wear_scale=self.scale,
+                    **(dict(optional_stop=True) if self.optional_stop else {}),
                     pit_lane=dict(entry=self.entry,exit=self.exit,side=self.side,boxes=self.boxes,
                                   limit=self.cap,transit=self.transit,service_ticks=self.service,
                                   **(dict(geometry=dict(self.stewards.geometry,ribbon=self.stewards.ribbon_points)) if self.stewards else {})))
@@ -273,6 +279,7 @@ class GrandPrix(Game):
         if c["lane"]!="TRACK":
             state["lane_offset"],state["left"] = c["left"],0.
         obs.update(car=state,mode=self.mode,total_laps=self.laps,lap=c["lap"],wear_scale=self.scale,
+                   **(dict(optional_stop=True) if self.optional_stop else {}),
                    **(dict(pit_side=self.side) if self.sporting else {}),
                    match_ms=self.match_ms,hot_start=self.carry is not None)
         if not direct:
@@ -384,8 +391,11 @@ class GrandPrix(Game):
                     self.q_tyre_locked[i] = False
             elif choice==4:
                 p["request"] = 0
+                p.pop("repair",None)
             elif choice and self.stock[i][choice-1]:
                 p["request"] = choice
+                if getattr(self,"service_review",False):
+                    p["repair"] = orders[i].get("repair",0)
             if self.stewards:
                 self.stewards.prepare(i,previous)
         # 在最大空档处切开环形队列。 Cut the ring at the largest empty gap.
@@ -426,7 +436,7 @@ class GrandPrix(Game):
         return self.pits[i]["request"] and c["completed"]+1<self.finish_laps
 
     def tyre_eligible(self,c):
-        return len(c["used"])>=2
+        return self.optional_stop or len(c["used"])>=2
 
     def ghost_times(self,active,moves,previous):
         times,lines = {},{}
@@ -476,7 +486,7 @@ class GrandPrix(Game):
             # Measure at the speed line, but issue only if this trip actually enters.
             v0 = c["v"] if initial is None else initial
             speed = p.get("speed_start",v0+(c["v"]-v0)*fraction)
-            self.stewards.line_speed[i] = (speed,p.get("source","DRIVER"))
+            self.stewards.line_speed[i] = (speed,p.pop("line_source",p.get("source","DRIVER")))
         if self.stewards and not self.legacy_guidance and permitted:
             start = c["left"] if old_left is None else old_left
             fraction = self.stewards.entry_fraction(c["s"],start,ds,c["left"],line)
@@ -607,7 +617,7 @@ class GrandPrix(Game):
                     self.control.incidents.pop(i,None)
                     continue
                 self.winner = c["completed"]
-                self.max_ticks = min(self.max_ticks,self.turn+2500)
+                self.max_ticks = min(self.max_ticks,self.turn+self.lap_ticks)
             if self.winner is not None:
                 if first_flag:
                     provisional.append((i,contender,c["flag"],c["reason"]))

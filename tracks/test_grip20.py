@@ -419,9 +419,19 @@ class VehicleTests(TestCase):
         self.assertGreater(rear["v"],96.)
         self.assertLess(front["v"]+rear["v"],208.)
 
+    def test_fast_spin_with_tilt(self):
+        for rate in (-22.,22.):
+            g = straight(3.)
+            g.cars[0].update(yaw_rate=rate,roll=.04,pitch=.06)
+            for _ in range(60):
+                drive(g,.1,.3)
+                self.assertLess(abs(g.cars[0]["yaw_rate"]),abs(rate))
+            self.assertLess(abs(g.cars[0]["yaw_rate"]),1.)
+
     def test_speed_rule_replay_compatibility(self):
-        for legacy in (True,False):
-            g = DirectRace(1,0,mode="short",legacy_speed=legacy)
+        for legacy,old_spin in ((True,True),(False,True),(False,False)):
+            g = DirectRace(1,0,mode="short",legacy_speed=legacy,legacy_spin=old_spin)
+            self.assertEqual(bool(g.engine.grid.rules.stable_spin),not old_spin)
             log = recording.Recorder(g,["fixture"],actions_only=True)
             g.sample_stride = log.stride
             while not g.done and g.turn<200:
@@ -431,6 +441,12 @@ class VehicleTests(TestCase):
             log.doc["result"] = g.result()
             self.assertEqual(log.doc["header"].get("speed_rule"),None if legacy else 2)
             self.assertEqual(verify(log.doc),g.turn)
+            self.assertEqual(log.doc["header"].get("spin_rule"),None if old_spin else 1)
+            for invalid in (0,True,1.,2,None) + ((1,) if legacy else ()):
+                bad_doc = copy.deepcopy(log.doc)
+                bad_doc["header"]["spin_rule"] = invalid
+                with self.assertRaisesRegex(ValueError,"spin rule"):
+                    verify(bad_doc)
             for bad in [1,True,2.,None]:
                 log.doc["header"]["speed_rule"] = bad
                 with self.assertRaisesRegex(ValueError,"speed rule"):

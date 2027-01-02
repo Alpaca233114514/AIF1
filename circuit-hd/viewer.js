@@ -12,7 +12,7 @@ import {OrbitControls} from 'orbit'
 import {applyNumber,startTime} from './showcase.js'
 import {RoomEnvironment} from 'room'
 import {detail,skyDome,nightLighting} from 'detail'
-import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {fuhdLighting,playbackBudget,replayResolution} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {seatDriver,bindDriver} from 'driver'
 
@@ -35,6 +35,7 @@ const native=new URLSearchParams(location.search).get('native')==='1'
 const smooth=quality==='fuhd'&&!native
 let playing=false
 const budget=smooth?playbackBudget(document.body.dataset.live==='1'?60:30):null
+const resolution=!native&&levels[quality]&&document.body.dataset.live!=='1'?replayResolution():null
 // 多重采样在创建上下文时固定。 Select MSAA once, keeping the full UHD drawing buffer.
 const ids=[...document.querySelectorAll('nav button')].map(b=>b.dataset.track)
 const featured=window.liveryDriver||Object.keys(window.special).length
@@ -52,6 +53,7 @@ function fitPixels(){
     const floor=level==='uhd'?(native||!playing?1.5:1):0
     ratio=Math.min(cap,Math.max(floor,devicePixelRatio),
                    Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight)))
+    if(playing&&resolution)ratio=resolution.ratio(innerWidth,innerHeight,ratio)
   }
   if(web.getPixelRatio()!==ratio)web.setPixelRatio(ratio)
 }
@@ -283,11 +285,12 @@ function updateMap(){
 }
 function setPlay(on){
   budget?.reset()
+  resolution?.reset()
   film?.reset?.()
   if(on)padWarning=''
   const changed=playing!==on
   playing=on
-  if(changed){if(level==='uhd')fitPixels();dirty=true}
+  if(changed){if(level==='uhd'||resolution)fitPixels();dirty=true}
   last=performance.now()
   $('#play').textContent=on?'Ⅱ 暂停':live?(finished?'已结束':now?'▶ 继续':'▶ 发车'):'▶ 播放'
 }
@@ -380,7 +383,7 @@ async function choose(id,custom){
   if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi'].includes(id)))seekShot(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi','bahrain','nordschleife'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
@@ -408,6 +411,8 @@ const shots={
   suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
   spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
   abudhabi:[['出站隧道',235,-42,-20,10],['滨海酒店',4320,-52,12,19]],
+  bahrain:[['T1 一号弯',563,-45,-24,20],['T10 发卡弯',2575,-54,32,26]],
+  nordschleife:[['T1 一号弯',185,-44,-21,22],['T10 弯道',2295,-58,27,31]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
 function seekShot(i){
@@ -709,7 +714,7 @@ function loop(t){
     dirty=true
   }
   if(dirty&&(!playing||!budget||budget.due(t))){
-    if(budget)fitPixels()
+    if(budget||(playing&&resolution?.sample(t)))fitPixels()
     render();dirty=false
   }
   requestAnimationFrame(loop)
@@ -718,6 +723,7 @@ function loop(t){
 picker.onchange=()=>{
   if(studio.busy||!track){picker.value=level;return}
   level=picker.value
+  resolution?.reset(true)
   document.body.dataset.quality=level
   const [label,,,size]=levels[level]
   setShadowSize(size)
@@ -738,6 +744,7 @@ document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>view(b.d
 web.domElement.ondblclick=()=>view(mode)
 window.onresize=()=>{
   if(studio.busy)return
+  resolution?.reset(true)
   if(mode!=='free'&&mode!=='orbit')return view(mode)
   fitPixels()
   web.setSize(innerWidth,innerHeight)

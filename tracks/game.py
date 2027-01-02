@@ -162,7 +162,7 @@ class Game:
         self.race_limits = self.physics in DIRECT_VERSIONS and not legacy_limits
         # 冲线后的出界不再计罚，旧回放仍按整步。 Unmarked replays judge the whole tick at once.
         self.finish_limits = self.vehicle_model==VEHICLE_MODEL
-        self.max_ticks = 3000
+        self.max_ticks = 7500 if key=="nordschleife" else 3000
         self.sporting = self.physics in SPORTING_VERSIONS
         self.aero_energy = self.physics in AERO_VERSIONS
         self.separate_reviews = self.physics in ("grip-12",*AERO_VERSIONS)

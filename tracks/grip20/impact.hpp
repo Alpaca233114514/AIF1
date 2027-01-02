@@ -43,13 +43,17 @@ inline Blow impulse(Vec n,const ContactMass& a,const ContactMass* b=nullptr) {
     return {n*normal+dir*drag,closing,normal-drag*coupling};
 }
 
-inline void damage(Body& b,const Machine& m,Output& out,int part,double normal,double time,Vec point) {
+inline void damage(Body& b,const Machine& m,Output& out,int part,double normal,double time,Vec point,bool cushion=false) {
     double dv=normal/m.mass;
     out.damage+=min(.6,.00135*dv*dv);
     if (part<0 || dv<.35) return;
     double threshold=part==Front ? 5.25 : part==Rear ? 7.5 : 12.;
     double& lost=b.damage[part];
-    lost=min(1.,lost+sq((dv-.35)/threshold));
+    double increment=sq((dv-.35)/threshold);
+    // 仅缓和车对车翼损。 Preserve the impulse, tyre losses and full-energy failures.
+    if (cushion && (part==Front || part==Rear))
+        increment*=.65+.35*clamp((increment-.6)/.8,0.,1.);
+    lost=min(1.,lost+increment);
     if (lost>=1. && !out.detached[part]) {
         out.detached[part]=max(.000001,time);
         out.released[part]=point;
@@ -208,7 +212,7 @@ inline void speed_limit(Vec& v,const Road& road,double guard) {
 inline void apply(const Circuit& track,const Machine& m,Body& b,Output& out,
                   const ContactMass& body,const Knot& at,Vec push,Vec separate,
                   double time,int part,double normal,int k) {
-    damage(b,m,out,part,normal,time,at.p+body.r);
+    damage(b,m,out,part,normal,time,at.p+body.r,track.wing_cushion);
     Vec dv=push*body.inverse, dw=body.spin(push);
     const Knot& previous=out.path3d[k-1];
     {

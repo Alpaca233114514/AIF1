@@ -182,14 +182,14 @@ inline bool substep(const Rules& rules, const Circuit& track, const Machine& m,
         Input preview = a;
         Output tmp{};
         double predicted[4], unused[4];
-        Motion first = suspension<true,true>(m,b,road,e,p,air,predicted,tmp);
+        Motion first = suspension<true,true>(m,b,road,e,p,air,rules.stable_spin,predicted,tmp);
         Motion trial = first;
         Power drive = powertrain(m,rules,preview,tmp,b,predicted,speed,air.front+air.rear,pedal);
         tyres<true,true>(m,preview,b,e,p,predicted,drive,trial,tmp,road.bump,unused);
         Motion delta{trial.velocity-first.velocity,trial.omega-first.omega};
-        next = suspension<true>(m,b,road,e,p,air,load,out,delta);
+        next = suspension<true>(m,b,road,e,p,air,rules.stable_spin,load,out,delta);
     } else {
-        next = suspension<false>(m,b,road,e,p,air,load,out);
+        next = suspension<false>(m,b,road,e,p,air,rules.stable_spin,load,out);
     }
     double normal = 0.;
     for (int j=0;j<4;++j) {
@@ -280,7 +280,7 @@ EXPORT int grip20_layout(int sample, int machine, int rules, int input, int body
 
 EXPORT int grip20_step(const Sample* road, int count, double ds, const Rules* rules,
                        const Machine* machine, Input* controls, Body* bodies, Output* results, int n) {
-    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.};
+    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.,rules->wing_cushion!=0.};
     if (n && controls[0].refined) wakes(controls,bodies,n);
     if (n>1 && rules->coupled) {
         for (int i=0;i<n;++i) if (controls[i].active)
@@ -311,7 +311,7 @@ EXPORT int grip20_step(const Sample* road, int count, double ds, const Rules* ru
 // the start snapshot. Every accumulator, wheel and wake advances exactly once.
 EXPORT int grip20_pairs(const Sample* road, int count, double ds, const Rules* rules, const Machine* m,
                         Input* a, Body* b, Output* y, int n, Impact* events) {
-    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.};
+    Circuit track{road,count,ds,rules->coupled!=0.,rules->open_speed ? 120. : 96.,rules->wing_cushion!=0.};
     wakes(a,b,n);
     for (int i=0;i<n;++i) if (a[i].active && !begin(track,m[i],a[i],b[i],y[i])) return -i-1;
     int hits=0;

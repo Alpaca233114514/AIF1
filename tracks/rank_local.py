@@ -10,6 +10,7 @@ from constructor import normalize
 from game import IDS, GRIP19, RIGID, ROOT
 from direct import DirectQ
 from drivers.pack import TIERS
+from race_formats import short_laps
 from grand_prix import GrandPrix, LADDER_LAPS, LADDER_VERSION
 from ladder import Ladder, equipment
 from ladder_rules import LADDER_GRID
@@ -152,7 +153,7 @@ def run(args, save, output_path):
         return dict(local=True,games=[dict(game_id="aif1",display_name="AIF1",seats_per_match=LADDER_GRID)])
     if args.cmd=="spec":
         return dict(local=True,game_id="aif1",physics=RIGID if args.f1 else GRIP19,rules=LADDER_VERSION,laps=LADDER_LAPS,
-                    tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
+                    track_laps={k:short_laps(k) for k in IDS},tracks=IDS,seats_per_match=LADDER_GRID,limits=budget.policy(mode="short",seats=LADDER_GRID))
     if args.cmd=="opponents":
         pool = PRACTICE if args.f1 else OPPONENTS
         rows = [dict(bot_id=k,name=TIERS[k][0] if k in TIERS else p.stem) for k,p in pool.items()]

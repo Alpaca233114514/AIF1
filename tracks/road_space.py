@@ -290,9 +290,9 @@ class RacingSpace:
             return None
         g = rc.game
         trail = list(self.corner_history)
-        # A car pushed before the final lateral move can still be sliding. Exclude
-        # prior incidents and nearby third cars over the entire available history.
-        for clean,(slipping,nearby) in zip(rows,trail):
+        # 保留事故和连续打滑保护。 Only restart after two clean, unpressured positions.
+        restart = 0
+        for index,(clean,(slipping,nearby)) in enumerate(zip(rows,trail)):
             for seat in key:
                 if seat not in clean and seat not in slipping:
                     return None
@@ -300,7 +300,13 @@ class RacingSpace:
                 if any(k not in key and not allowed & (1 << k) and abs(y-x)<3.
                        and abs((t-s+g.length/2)%g.length-g.length/2)<8.
                        for k,(t,y,_) in nearby.items()):
-                    return None
+                    if not at_impact or getattr(g,"impact_review",0)!=2:
+                        return None
+                    restart = index+1
+        if restart:
+            rows,trail = rows[restart:],trail[restart:]
+            if len(rows)<5 or not reserved(rows[:2],*key):
+                return None
         if any(k in pair for pair in rc.duels.pending for k in key):
             return None
         cars = rc.previous if at_impact else g.cars

@@ -6,6 +6,10 @@ from slow_driving import SlowDriving
 from race_control import RaceControl, running, EPS, IMPACT_SPEED
 
 
+VSC_BRAKING_TICKS = 50
+VSC_BRAKE_REQUEST = .5
+
+
 class SportingControl(RaceControl):
     def __init__(self,game,penalties):
         super().__init__(game.cars,game.machines,penalties=penalties)
@@ -34,12 +38,14 @@ class SportingControl(RaceControl):
         self.pass_at_crossing=(game.physics=="grip-17" or game.balanced) and penalties
         self.yellow_entries={}
         self.limit_ticks={}
+        self.recoveries={}
         self.slow_debt=[0]*len(game.cars)
         self.wall_tick = [-100]*len(game.cars)
         self.recovery_until = [0]*len(game.cars)
         self.ties=set()
         self.entry_at={}
         self.vsc_charged={}
+        self.first_gate={}
         self.pressure={}
         self.investigated=set()
         self.off_track=set()
@@ -277,7 +283,7 @@ class SportingControl(RaceControl):
     def reference(self,s):
         return .70*min(80.,self.game.limits[self.game.index(s)])
 
-    def check_delta(self,i,old,c,ending):
+    def check_delta(self,i,old,c,ending,pedal=0.):
         # 入区后按 200 米分段累计参考用时差。 Integrate actual minus reference time across marshal sectors.
         d=c["s"]-old["s"]
         if self.game.balanced:
@@ -287,7 +293,23 @@ class SportingControl(RaceControl):
                 delta += .1-d/self.reference(old["s"]+.5*d)
             self.delta[i]=delta
             gate = floor(c["s"]/self.sector)!=floor(old["s"]/self.sector)
-            if gate or ending or c.get("lane","TRACK")!="TRACK" or not running(c):
+            settle = gate or ending or c.get("lane","TRACK")!="TRACK" or not running(c)
+            if i in self.first_gate:
+                # 欠时从见旗首步累计。 Defer one crossing only while braking, never reset the debt.
+                start,pending = self.first_gate[i]
+                braking = (pedal <= -VSC_BRAKE_REQUEST and d >= 0.
+                           and (c["v"] < old["v"] or max(c["v"],old["v"]) < .2))
+                if (not braking or self.turn-start >= VSC_BRAKING_TICKS or ending or not running(c)
+                        or c["lane"]!="TRACK" or (pending and (gate or delta >= -.1))):
+                    del self.first_gate[i]
+                    settle = settle or pending
+                elif gate:
+                    if delta < -.1:
+                        self.first_gate[i] = start,True
+                        settle = False
+                    else:
+                        del self.first_gate[i]
+            if settle:
                 due = 5*(1+floor((-delta-.1)/4)) if delta<-.1 else 0
                 paid = self.vsc_charged.get(i,0)
                 if due>paid:
@@ -328,7 +350,47 @@ class SportingControl(RaceControl):
         trip = g.engine.grid.departures.get(i)
         return trip is not None and trip[0]>c.get("completed",1)*g.length
 
+    def recovery_limit(self,i,c,trace):
+        reasons = trace["reasons"]
+        state = self.recoveries.get(i)
+        if "track_limits" not in reasons or self.left_after_finish(i):
+            if (state and state["slow"] and c["v"]<=2 and c["finish"] is None
+                    and "track_limits" not in reasons):
+                inside = abs(c["left"])+.5*c["width"] <= self.game.half_width(c["s"])
+                state["inside"] = state["inside"]+1 if inside else 0
+                if state["inside"]<5 and self.turn<state["deadline"]:
+                    state["clean"] = False
+                    return False
+            self.limit_ticks.pop(i,None)
+            self.recoveries.pop(i,None)
+            return False
+        if state is None:
+            forced = "contact" in reasons and not trace.get("outside_free")
+            first = self.turn+(10 if forced else 0)
+            self.limit_ticks[i] = first
+            state = self.recoveries[i] = dict(due=first,deadline=first+80,slow=False,clean=False)
+        state["inside"] = 0
+        if state["clean"]:
+            old = self.previous[i]
+            state["travel"] += abs(c["s"]-old["s"])
+            state["clean"] = (c["v"]<=2 and state["travel"]<=2
+                              and abs(c["left"])<=abs(old["left"])+.001
+                              and "contact" not in reasons and "wall" not in reasons
+                              and not any(j!=i and self.gap(self.previous[j],old)>0
+                                          and self.gap(self.game.cars[j],c)<=0 for j in self.active))
+        if self.turn<state["due"]:
+            return False
+        # Only complete two-second intervals qualify. A brief slowdown cannot erase a cut.
+        skip = (state["clean"] and self.turn<=state["deadline"]
+                and state["left"]-abs(c["left"])>=.3)
+        state.update(due=self.turn+20,travel=0.,left=abs(c["left"]),slow=c["v"]<=2,clean=c["v"]<=2)
+        if skip:
+            self.record(i,c["s"],"limit_recovery","reviewed",first=self.limit_ticks[i])
+        return not skip
+
     def check_limits(self,i,c,trace):
+        if getattr(self.game,"service_review",False):
+            return self.recovery_limit(i,c,trace)
         if "track_limits" not in trace["reasons"] or self.left_after_finish(i):
             self.limit_ticks.pop(i,None)
             return False
@@ -426,6 +488,9 @@ class SportingControl(RaceControl):
                         if self.check_limits(i,c,traces[i]):
                             self.limit(i,c,solo)
                         self.limit_ticks.pop(i,None)
+                if getattr(g,"service_review",False):
+                    self.recoveries.pop(i,None)
+                    self.limit_ticks.pop(i,None)
                 if getattr(g,"stewards",None):
                     g.stewards.pass_zone(i,None,[])
                 if g.balanced and self.vsc:
@@ -462,7 +527,8 @@ class SportingControl(RaceControl):
             else:
                 self.yellow_entries.pop(i,None)
             if self.vsc:
-                self.check_delta(i,old,c,self.ending==1 or (g.balanced and final))
+                pedal = (orders or {}).get(i,{}).get("pedal",0.)
+                self.check_delta(i,old,c,self.ending==1 or (g.balanced and final),pedal)
             if g.balanced:
                 if self.check_limits(i,c,traces[i]):
                     self.limit(i,c,solo)
@@ -534,6 +600,9 @@ class SportingControl(RaceControl):
             self.zones.update(self.new)
             deploy=any(self.slow[z["seat"]]>=20 and z["double"] for z in self.zones.values())
         if deploy:
+            if not self.vsc and getattr(g,"vsc_start",False):
+                self.first_gate = {i:(self.turn,False) for i,c in enumerate(g.cars)
+                                   if running(c) and c["lane"]=="TRACK" and c["v"]>self.reference(c["s"])}
             self.vsc=True
             self.ending=0
         elif self.vsc:
@@ -546,6 +615,7 @@ class SportingControl(RaceControl):
                     self.delta.clear()
                     self.vsc_penalised.clear()
                     self.vsc_charged.clear()
+                    self.first_gate.clear()
         if g.balanced:
             if not self.yellow:
                 self.ties.clear()

@@ -1,6 +1,7 @@
 """Export public Arena data and an optional offline AIF1 preview from local CLI output."""
 
 import argparse
+from collections import deque
 import base64
 from functools import lru_cache
 import gzip
@@ -158,6 +159,217 @@ def live_leader(cars):
     return max(eligible, key=lambda i: cars[i]["s"], default=None)
 
 
+def official_moments(stats, names, dt):
+    """Project rulings and ticket transitions without interpreting technical observations as verdicts."""
+    reviews = stats.get("reviews", [])
+    penalties, observations, events = {}, {}, []
+    for n, r in enumerate(reviews, 1):
+        if r["decision"] == "penalty":
+            key = (r["turn"], r["seat"], r["reason"])
+            penalties.setdefault(key, deque()).append((n, r))
+        if r["reason"] == "impact_review" and r["decision"] == "reviewed":
+            observations[n] = select(r, ("turn", "seat", "other", "basis", "normal_mps", "speed_delta"))
+
+    def ruling(n, r, label, kind):
+        item = dict(time=round(r["turn"] * dt, 3), label=label, seat=r["seat"], kind=kind,
+                    turn=r["turn"], decision=r["decision"], reason=r["reason"])
+        if "other" in r:
+            item["other"] = r["other"]
+            # 只绑定紧邻的同一步同车对复核。 Never deduplicate by timestamp or driver.
+            prior = observations.get(n-1) if n is not None else None
+            if (prior and prior["turn"] == r["turn"]
+                    and {prior["seat"], prior.get("other")} == {r["seat"], r["other"]}):
+                item["impact"] = observations.pop(n-1)
+            item["reviewId"] = n
+        events.append(item)
+        return item
+
+    for n, r in enumerate(reviews, 1):
+        if r["decision"] == "penalty" or n in observations:
+            continue
+        who = names[r["seat"]]
+        if "other" in r:
+            who += " / " + names[r["other"]]
+        verdict = {"wall":"碰撞护栏 · 不处罚", "stopped":"停车占道", "sideways":"横车占道"}.get(
+            r["reason"], "比赛接触 · 不处罚" if r["decision"] in ("racing_incident", "no_action") else "接触已记录")
+        verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
+                   "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
+        if r["reason"] == "limit_recovery":
+            verdict = "低速回场 · 本次不重复计罚"
+        if r["reason"] == "blue_flag":
+            verdict = "蓝旗让行警告"
+        if r["reason"] == "slow_driving":
+            verdict = "持续慢驶 · " + ("黑旗" if r["decision"]=="disqualified" else "黑白旗警告")
+        ruling(n, r, who+" · "+verdict, "review")
+    service, crossings, entries = {}, {}, []
+    for event in stats.get("pit_events", []):
+        if event["event"] == "CROSS_LINE" and "incident_id" in event:
+            crossings[event["seat"], event["incident_id"]] = event
+        elif event["event"] == "INBOUND":
+            entries.append(event)
+        title = {"APPROACH":"进站申请","DENIED":"拒绝进站","CLEARED":"获准进站","SERVING":"开始服罚",
+                 "SERVED":"服罚完成","HOLD":"等待放行","EXIT_LANE":"交还驾驶","MERGING":"汇入"}.get(event["event"])
+        if event["event"] in ("REPAIR_PLAN","REPAIRED"):
+            parts = ("前翼","后翼","左前轮","右前轮","左后轮","右后轮","车身气动")
+            selected = "、".join(name for k,name in enumerate(parts) if event["mask"] & (1<<k))
+            title = (f"维修完成 · {selected}" if event["event"]=="REPAIRED"
+                     else f"维修计划 · {selected} · 额外 {event['ticks']*dt:g} 秒")
+        if title:
+            seat = event["seat"]
+            item = dict(time=round(event["turn"]*dt,3),seat=seat,kind="control",label=names[seat]+" · "+title)
+            if event["event"] in ("SERVING", "SERVED") and "id" in event:
+                item.update(ticket=event["id"], phase=event["event"])
+                service.setdefault((seat, event["id"]), []).append([event["event"], event["turn"]])
+            events.append(item)
+    tickets = {(t["seat"], t["id"]): t for row in stats.get("tickets", []) for t in row}
+    for p in stats.get("penalties", []):
+        seat = p["seat"]
+        queue = penalties.get((p["turn"], seat, p["reason"]))
+        n, r = queue.popleft() if queue else (None, dict(p, decision="penalty"))
+        reason = RULINGS.get(p["reason"], "违规")
+        if "other" in r:
+            reason += " " + names[r["other"]]
+            if r.get("intent")=="suspected":
+                reason += " · 疑似主动撞击"
+        cost = f'+{p["seconds"]}s' if p["seconds"] else ("DT" if p.get("type")=="DRIVE_THROUGH" else "SG")
+        item = ruling(n, r, f'{names[seat]} · {reason} {cost}', "penalty")
+        if "id" in p:
+            item.update(ticket=p["id"], seconds=p["seconds"], penaltyType=p.get("type"),
+                        service=service.get((seat, p["id"]), []))
+            ticket = tickets.get((seat, p["id"]))
+            if ticket and ticket["status"] in ("PENDING","UNSERVED","SERVED","CONVERTED"):
+                item["ticketStatus"] = ticket["status"]
+            if ticket and p["reason"] in ("pit_line", "unsafe_pit_crossing"):
+                cross = crossings.get((seat, ticket.get("incident_id")))
+                if not cross or cross["turn"] > p["turn"]:
+                    continue
+                item["crossTime"] = round(cross["turn"] * dt, 3)
+                if cross.get("corridor") == "entry":
+                    # 旧日志可能没有受影响车辆。 Only show an unambiguous entry time.
+                    others = cross.get("others")
+                    turns = {e["turn"] for e in entries if cross["turn"] <= e["turn"] <= p["turn"]
+                             and e["seat"] != seat and (not others or e["seat"] in others)}
+                    item["entryTime"] = round(turns.pop() * dt, 3) if len(turns) == 1 else None
+    return events, [dict(row, reviewId=n) for n, row in observations.items()]
+
+
+def timeline(moments, events):
+    # 旧格式仅有余额下降。 Prefer explicit ticket receipts when both sources agree.
+    served = {}
+    for item in events:
+        if item.get("phase") == "SERVED":
+            served.setdefault(item["seat"], []).append(item["time"])
+    def duplicate(item):
+        if not item.get("balanceDrop"):
+            return False
+        at = item["time"]
+        return any(item.get("since", at-1.e-6) < end <= at for end in served.get(item["seat"], []))
+    combined = [m for m in moments if not duplicate(m)]
+    return sorted(combined + events, key=lambda m: m["time"])
+
+
+class PairLog:
+    """Sparse transitions, taken after each step from the masks sent to drivers."""
+    def __init__(self):
+        self.changes = []
+        self.previous = {}
+
+    def record(self, turn, current):
+        if current == self.previous:
+            return
+        for a, b in sorted(current.keys() | self.previous.keys()):
+            code = current.get((a, b), 0)
+            if code != self.previous.get((a, b), 0):
+                self.changes.append([turn, a, b, code])
+        self.previous = current
+
+    def observe(self, game):
+        pairs = game.blue_pairs
+        if not any(pairs.mask) and not self.previous:
+            return
+        current = {}
+        for i, bits in enumerate(pairs.mask):
+            bits &= ~((2 << i)-1)
+            while bits:
+                bit = bits & -bits
+                j = bit.bit_length()-1
+                code = 2 if pairs.passable[i] & bit else 1
+                if code == 1 and (game.control.vsc or game.cars[i]["race_flag"] != "GREEN"
+                                  or game.cars[j]["race_flag"] != "GREEN"):
+                    code = 3
+                current[i, j] = code
+                bits ^= bit
+        self.record(game.turn, current)
+
+
+def frame_pairs(replay):
+    # 仅完整逐步录像可还原许可。 Sparse poses can miss a one-tick change.
+    frames = replay["frames"]
+    if (replay["header"].get("blue_collision") != "blue-pair-air-1" or not frames
+            or frames[0]["turn"] != 0 or frames[-1]["turn"] != len(frames)-1):
+        return None
+    log = PairLog()
+    for turn, frame in enumerate(frames):
+        control, cars = frame.get("control", {}), frame["cars"]
+        if frame["turn"] != turn or "vsc" not in control:
+            return None
+        current = {}
+        for key in ("blue_guards", "blue_pairs"):
+            for a, b, _ in control.get(key, []):
+                if "race_flag" not in cars[a] or "race_flag" not in cars[b]:
+                    return None
+                green = not control["vsc"] and cars[a]["race_flag"] == cars[b]["race_flag"] == "GREEN"
+                current[min(a,b), max(a,b)] = (2 if key == "blue_pairs" else 1) if green else 3
+        log.record(turn, current)
+    return log.changes
+
+
+def contact_key(turn, i, j):
+    return turn, min(i, j), max(i, j)
+
+
+def attach_contacts(output, contacts):
+    for item in output["moments"] + output.get("impactReviews", []):
+        if "other" not in item or "turn" not in item:
+            continue
+        key = contact_key(item["turn"], item["seat"], item["other"])
+        if key in contacts:
+            item["contactId"] = "-".join(str(n) for n in (key[0], key[1]+1, key[2]+1))
+            item["parts"] = contacts[key]
+
+
+def collect_contacts(game, contacts):
+    """Observe the native sweep after a tick. Never write into the driver's observation."""
+    grid = game.engine.grid
+    if not grid.hits or not game.control.tick_reviews:
+        return
+    from grip20.contacts3d import label
+    for h in grid.impacts[:grid.hits]:
+        i, j = int(h.a), int(h.b)
+        key = contact_key(game.turn, i, j)
+        hit = [label(int(h.part_a)), label(int(h.part_b))]
+        if i > j:
+            hit.reverse()
+        contacts.setdefault(key, []).append([*hit, round(h.closing, 3)])
+
+
+def telemetry_contacts(frame, contacts):
+    # 以双向记录核对同一次撞击。 Preserve each sub-impact in native order.
+    traces = frame.get("telemetry") or []
+    pending = {}
+    for i, trace in enumerate(traces):
+        for hit in (trace or {}).get("impacts", []):
+            j = hit.get("other")
+            if j is None or i == j or not all(k in hit for k in ("at","part","closing")):
+                continue
+            key = contact_key(frame["turn"], i, j)
+            match = (key, hit["at"], hit["closing"])
+            if i < j:
+                pending.setdefault(match, deque()).append(hit["part"])
+            elif pending.get(match):
+                contacts.setdefault(key, []).append([pending[match].popleft(), hit["part"], hit["closing"]])
+
+
 def project(replay, track, names, layouts):
     header = replay["header"]
     if (header["format"] != "AIF1/1" or header["track"] != track or names != replay["names"]
@@ -169,7 +381,8 @@ def project(replay, track, names, layouts):
     if track not in layouts:
         geometry = read(ROOT / (track + ".json"))
         samples = geometry["samples"]
-        points = [samples[i * len(samples) // 360] for i in range(360)]
+        count = 1440 if track=="nordschleife" else 360
+        points = [samples[i * len(samples) // count] for i in range(count)]
         layouts[track] = dict(id=track, length=geometry["length"], sectors=geometry["sectors"], guide=racing_line(track),
                               path=[[round(p[1], 1), round(p[3], 1)] for p in points])
     # 保留原始帧间隔和累计里程，支持逐步复盘。 Keep frame timing and unwrapped distances.
@@ -188,6 +401,7 @@ def project(replay, track, names, layouts):
         pose_keys.extend(("pit_request", "pit_wait", "pit_serving", "pit_denial"))
     poses = []
     moments, flags, traces = [], [], []
+    contacts = {}
     last_flag = "GREEN"
     has_trace = any(frame.get("telemetry") for frame in replay["frames"])
     # Old players ignore extra pose columns. Reuse life percentages in
@@ -211,6 +425,7 @@ def project(replay, track, names, layouts):
             moments.append(dict(time=t, label=label, kind="control"))
             last_flag = flag
         if has_trace:
+            telemetry_contacts(frame, contacts)
             row = frame.get("telemetry") or []
             traces.append([telemetry(c, (row[i] if i < len(row) else None) or {}) for i, c in enumerate(cars)])
         frames.append([t, *(round(c["s"], 2) for c in cars)])
@@ -232,7 +447,8 @@ def project(replay, track, names, layouts):
                 if car.get("stops", 0) > last.get("stops", 0):
                     moments.append(dict(time=t, label=name + " · 进站换胎", seat=i))
                 if car.get("penalty_s", 0) < last.get("penalty_s", 0):
-                    moments.append(dict(time=t, label=name + " · 已执行罚时", seat=i, kind="control"))
+                    moments.append(dict(time=t, label=name + " · 已执行罚时", seat=i, kind="control",
+                                        balanceDrop=True, since=frames[-2][0]))
                 if car.get("flag") in ("BLACK", "RETIRED") and car.get("flag") != last.get("flag"):
                     if car.get("reason") == "slow_driving":
                         continue
@@ -244,44 +460,8 @@ def project(replay, track, names, layouts):
         previous, leader = cars, first
     result = replay.get("result", {})
     stats = result.get("stats", {})
-    reviews = stats.get("reviews", [])
-    penalties = {(r["turn"],r["seat"],r["reason"]):r for r in reviews if r["decision"]=="penalty"}
-    for r in reviews:
-        if r["decision"]=="penalty":
-            continue
-        seat = r["seat"]
-        who = names[seat]
-        if "other" in r:
-            who += " / " + names[r["other"]]
-        verdict = {"wall":"碰撞护栏 · 不处罚", "stopped":"停车占道", "sideways":"横车占道"}.get(
-            r["reason"], "比赛接触 · 不处罚")
-        verdict = {"investigation":"碰撞调查中","give_back":"责令还位","returned":"已还位",
-                   "cancelled":"还位指令解除","disqualified":"重复撞击 · 黑旗"}.get(r["decision"],verdict)
-        if r["reason"] == "blue_flag":
-            verdict = "蓝旗让行警告"
-        if r["reason"] == "slow_driving":
-            verdict = "持续慢驶 · " + ("黑旗" if r["decision"]=="disqualified" else "黑白旗警告")
-        moments.append(dict(time=round(r["turn"] * header["dt"], 3), label=who+" · "+verdict,
-                            seat=seat, kind="review"))
-    for event in stats.get("pit_events",[]):
-        title = {"APPROACH":"进站申请","DENIED":"拒绝进站","CLEARED":"获准进站","SERVING":"开始服罚",
-                 "SERVED":"服罚完成","HOLD":"等待放行","EXIT_LANE":"交还驾驶","MERGING":"汇入"}.get(event["event"])
-        if title:
-            seat = event["seat"]
-            moments.append(dict(time=round(event["turn"]*header["dt"],3),seat=seat,kind="control",
-                                label=names[seat]+" · "+title))
-    for p in stats.get("penalties", []):
-        seat = p["seat"]
-        r = penalties.get((p["turn"],seat,p["reason"]))
-        reason = RULINGS.get(p["reason"], "违规")
-        if r:
-            reason += " " + names[r["other"]]
-            if r.get("intent")=="suspected":
-                reason += " · 疑似主动撞击"
-        cost = f'+{p["seconds"]}s' if p["seconds"] else ("DT" if p.get("type")=="DRIVE_THROUGH" else "SG")
-        label = f'{names[seat]} · {reason} {cost}'
-        moments.append(dict(time=round(p["turn"] * header["dt"], 3), label=label, seat=seat, kind="penalty"))
-    moments.sort(key=lambda m: m["time"])
+    events, technical = official_moments(stats, names, header["dt"])
+    moments = timeline(moments, events)
     timings = []
     for bot in result.get("bots", []):
         if isinstance(bot, dict):
@@ -293,6 +473,13 @@ def project(replay, track, names, layouts):
                   track=track, poses=poses, poseKeys=pose_keys, physics=header.get("physics"),
                   timings=timings, seed=result.get("seed"), flags=flags, laps=header.get("laps", 1),
                   rules=header.get("rules"), score=result.get("score"))
+    if technical:
+        output["impactReviews"] = technical
+    if contacts:
+        attach_contacts(output, contacts)
+    changes = frame_pairs(replay)
+    if changes is not None:
+        output["pairChanges"] = changes
     if "surface" in header:
         output["surface"] = select(header["surface"],["version","weather"])
         if header["surface"].get("version")=="surface-3":
@@ -345,7 +532,7 @@ def export(board, history, result=None, replays=None, featured=None, packed=Fals
         if packed:
             data["featured"] = pack_playback(data["featured"])
     if replays or featured:
-        data["layoutLicense"] = "https://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf-8")
+        data["layoutLicense"] = "Nordschleife © OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright\nhttps://github.com/bacinger/f1-circuits\n" + (ROOT / "source/LICENSE.md").read_text("utf-8")
     if result:
         stats = select(result["stats"], ["track", "winner_laps"])
         stats["cars"] = [select(c, CAR) for c in result["stats"]["cars"]]

@@ -7,9 +7,12 @@ DRIVE = "DRIVE_THROUGH"
 STOP = "STOP_AND_GO"
 STOP_SECONDS = 10
 NORMAL = "NORMAL"
+# 保留离线试验工时。 Replay the original offline tariff exactly.
+REPAIR_TICKS = {1:(50,100,40,40,40,40,80), 2:(10,20,30,30,30,30,40)}
 PROTECTED = ("CLEARED", "COMMITTED", "EXIT_LANE")
 # 出口弯、实线、汇入距离。 Exit transition, solid line and merge lengths (m).
 LENGTHS = {
+    "bahrain": (80,110,150), "nordschleife": (58,38,88),
     "abudhabi": (80,90,145),
     "shanghai": (80,120,180), "monaco": (70,80,110), "barcelona": (80,120,160),
     "miami": (75,100,140), "monza": (80,150,220), "silverstone": (80,100,160),
@@ -186,13 +189,18 @@ class PitControl:
         # the two gates must not erase a violation or produce a second ticket.
         first = self.line_speed[i]
         self.line_speed[i] = None
-        if self.g.balanced:
-            # Longitudinal contacts can only reduce speed in this solver.
+        if self.g.balanced and not getattr(self.g,"pit_impact",False):
+            # Preserve the legacy attribution for archived races.
             if source=="CONTACT":
                 source="DRIVER"
             if first and first[1]=="CONTACT":
                 first=first[0],"DRIVER"
-        if first and first[1]=="DRIVER" and (source!="DRIVER" or first[0]>v):
+        if getattr(self.g,"pit_impact",False) and first:
+            # 两道门独立归因。 A driver's own violation at either gate takes priority.
+            limit = self.g.cap+.01
+            if first[0]>limit and (v<=limit or (first[1]=="DRIVER",first[0])>(source=="DRIVER",v)):
+                v,source = first
+        elif first and first[1]=="DRIVER" and (source!="DRIVER" or first[0]>v):
             v,source = first
         self.speed(i,v,source)
 
@@ -373,6 +381,8 @@ class PitControl:
     def observe(self,i,state):
         g,p,c = self.g,self.g.pits[i],self.g.cars[i]
         a = state["pit"]
+        if getattr(g,"service_review",False):
+            a["repair"] = p.get("repair",0)
         state["pending_penalties"] = self.pending(i)
         t = self.oldest(i) if c["lane"]=="TRACK" and p["phase"]!="COMMITTED" else None
         minimum,target,_ = edge(g,c["s"],c)
@@ -447,6 +457,14 @@ class PitControl:
         else:
             ids = [t["id"] for t in self.tickets[i] if t["type"]=="TIME" and t["status"]=="PENDING"]
             p.update(wait=self.g.service,time_ids=ids,serving=0)
+            if getattr(self.g,"service_review",False) and p.get("repair") and p["purpose"]==NORMAL:
+                damage = [*self.g.engine.grid.bodies[i].damage,self.g.cars[i]["aero_damage"]]
+                mask = sum(1<<k for k,v in enumerate(damage) if v>0 and p["repair"] & (1<<k))
+                if mask:
+                    ticks = sum(t for k,t in enumerate(REPAIR_TICKS[self.g.service_review]) if mask & (1<<k))
+                    p["work"] = mask
+                    p["wait"] += ticks
+                    self.event(i,"REPAIR_PLAN",mask=mask,ticks=ticks)
             self.next_time(i)
 
     def next_time(self,i):
@@ -471,6 +489,17 @@ class PitControl:
         if not p["wait"]:
             if p["purpose"]==NORMAL:
                 g.fit(i,p["request"])
+                mask = p.pop("work",0)
+                if mask:
+                    grid = g.engine.grid
+                    for k in range(6):
+                        if mask & (1<<k):
+                            grid.bodies[i].damage[k] = 0.
+                            grid.fragments[i].pop(k,None)
+                    if mask & 64:
+                        c["aero_damage"] = 0.
+                    self.event(i,"REPAIRED",mask=mask)
+                p.pop("repair",None)
                 c["stops"] += 1
                 p["request"] = 0
             elif g.current_pits and p["purpose"]==STOP and "finish_at" in p:
@@ -518,6 +547,8 @@ class PitControl:
                         self.change(t,"PENDING")
                     self.convert(t)
         self.phase(i,"RACING")
+        p.pop("repair",None)
+        p.pop("work",None)
         p.update(penalty_id=None,request=0)
 
     def settle_classified(self):

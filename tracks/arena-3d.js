@@ -7,7 +7,7 @@ import {makeModel} from './model.mjs'
 import {makeModel as circuitModel} from './circuit.mjs'
 import {surface} from './surfaces.mjs'
 import {detail,skyDome,nightLighting} from './detail.js'
-import {fuhdLighting,playbackBudget} from './fuhd.js'
+import {fuhdLighting,playbackBudget,replayResolution} from './fuhd.js'
 import {previewDistances} from './stream.js'
 import {shadowAtlas} from './shadows.js'
 import {pose,chaseView,tyreView,followRig,freeOffset,markDriver,orbitNear} from './camera.js'
@@ -56,6 +56,7 @@ function scenery(batches,palette,appearance) {
     materials.set(name,m)
     return m
   }
+  const tiles=new Map()
   for(const [cell,b] of batches) {
     const name=b.key||cell
     if(name==='Checkpoint')continue
@@ -68,9 +69,29 @@ function scenery(batches,palette,appearance) {
     const mesh=new T.Mesh(geo,material(name))
     mesh.receiveShadow=!mesh.material.transparent
     mesh.castShadow=mesh.receiveShadow&&!['Asphalt','Pit','Ground','Urban','Dry','Verge','Gravel','Water','Lane','Audience','Rubber'].includes(name)
-    group.add(mesh)
+    if(b.tile==null)group.add(mesh)
+    else {
+      let tile=tiles.get(b.tile)
+      if(!tile){
+        tile=new T.Group()
+        tile.bounds=new T.Box3()
+        tiles.set(b.tile,tile)
+        group.add(tile)
+      }
+      tile.bounds.union(geo.boundingBox)
+      tile.add(mesh)
+    }
   }
+  if(tiles.size)group.tiles=tiles
   return group
+}
+
+// 雾按视深计算，使用最远视锥角点保留宽屏边缘。 Allow for the corners of the view frustum.
+function limitDistantTiles(model,cam,fog) {
+  if(!model.tiles)return
+  const e=cam.projectionMatrix.elements
+  const extent=fog?.isFogExp2?Math.sqrt(Math.log(512))/fog.density*Math.hypot(1,1/e[0],1/e[5]):Infinity
+  for(const tile of model.tiles.values())tile.visible=tile.bounds.distanceToPoint(cam.position)<=extent
 }
 
 async function sidePanel(src,signal) {
@@ -212,8 +233,10 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
     scene.add(sky)
     let quality,circuit={t:track,root:scene}
     const budget=playbackBudget()
+    const resolution=replayResolution()
     function setQuality(level) {
       if(quality===level)return
+      resolution.reset(true)
       const high=level==='fuhd',uhd=high||level==='uhd'
       const next=level==='standard'?makeModel(track,replay.pitLane,true,scenery):
         circuitModel(track,replay.pitLane,true,uhd,scenery,high)
@@ -254,7 +277,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       sky.visible=track.id==='abudhabi'||level!=='standard'&&!film
       night.select(track,uhd&&!high)
       prepareGhostCars(web,scene,cam,cars)
-      canvas.dataset.batches=next.children.length
+      canvas.dataset.batches=next.tiles?Array.from(next.tiles.values()).reduce((n,t)=>n+t.children.length,0):next.children.length
     }
     // 全车阵共享一次展开的底盘和同款车衣。 Unwrap once and reuse each paint atlas across seats.
     const maps=new Map(),numbered=new Set()
@@ -376,12 +399,15 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       })
       return interval={a,b,pairs,seconds}
     }
+    let w=0,h=0
     function resize() {
-      const w=host.clientWidth,h=host.clientHeight
+      // HUD 更新后读取布局会阻塞每帧。 Measure on first display, then use ResizeObserver.
+      if(!w||!h){w=host.clientWidth;h=host.clientHeight}
       if(!w||!h)return false
       const near=mode==='orbit'?orbitNear(pivot.position):film&&mode==='chase'?.45:.08
       const [ratio,pixels]=quality==='uhd'?[2,3840*2160]:quality==='hd'?[1.5,1920*1080]:[1,1280*720]
-      const scale=film?budget.ratio(w,h,devicePixelRatio):Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
+      const full=Math.min(devicePixelRatio,ratio,Math.sqrt(pixels/(w*h)))
+      const scale=film?budget.ratio(w,h,devicePixelRatio):frame.rate?resolution.ratio(w,h,full):full
       const width=Math.round(w*scale),height=Math.round(h*scale)
       if(canvas.width!==width||canvas.height!==height||cam.near!==near) {
         if(canvas.width!==width||canvas.height!==height)web.setSize(width,height,false)
@@ -456,6 +482,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       cam.lookAt(look)
       night.update(eye,target)
       sky.position.copy(eye)
+      limitDistantTiles(circuit.model,cam,scene.fog)
       if(quality==='uhd')lighting.visibility(circuit.model,cam,mode!=='air')
       const ahead=film&&mode==='chase'&&frame.rate?
         previewDistances(replay.frames,a[0]+seconds*f,frame.rate,focus):[]
@@ -480,7 +507,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       else if(mode==='chase'&&trackId!=='abudhabi')atlas.draw(cam,sun,cars,()=>web.render(scene,cam))
       else web.render(scene,cam)
       markDriver(tag,cam,cars[focus],mode==='free',colors[focus],replay.names[focus],
-        Math.round(state.speed*3.6),canvas.clientWidth,canvas.clientHeight)
+        Math.round(state.speed*3.6),w,h)
     }
     // Continue a drag while paused, without leaving an idle render loop.
     orbit.addEventListener('change',()=>{
@@ -489,7 +516,7 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
         settle=0
         if(disposed||!visible||!orbit.enabled)return
         orbit.update()
-        draw()
+        if(!frame?.rate)draw()
       })
     })
     const orbitOffset=new T.Vector3(0,3,-10),free=new T.Vector3()
@@ -502,12 +529,22 @@ export async function createViewer({host,trackId,replay,colors,signal,onError,gu
       draw()
     }
     canvas.ondblclick=()=>{if(orbit.enabled)resetAngle()}
-    observer=new ResizeObserver(()=>{if(!disposed)draw()})
+    observer=new ResizeObserver(([{contentRect}])=>{
+      const width=Math.round(contentRect.width),height=Math.round(contentRect.height)
+      if(disposed||w===width&&h===height)return
+      w=width;h=height
+      resolution.reset(true)
+      if(w&&h)draw()
+    })
     observer.observe(host)
     host.append(canvas,tag,dial,map,strategy)
     return {
-      due(t){return !film||budget.due(t)},
-      resetClock(){budget.reset();film?.reset?.()},
+      due(t){
+        if(film)return budget.due(t)
+        resolution.sample(t)
+        return true
+      },
+      resetClock(){resolution.reset();budget.reset();film?.reset?.()},
       render(next,seat,camera,level='uhd',line=true) {
         setQuality(level)
         const snap=samplePair(next.lo,next.hi).pairs[seat][next.f>=1?1:0]

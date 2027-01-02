@@ -288,6 +288,36 @@ function slick(m,grain){
   }
 }
 
+// 只调整播放时的像素数，保留每次刷新和暂停画质。 Keep every refresh and full-resolution stills.
+export function replayResolution(){
+  let level=0,previous,elapsed=0,count=0,fast=0
+  function reset(clear=false){
+    if(clear)level=0
+    previous=undefined
+    elapsed=count=fast=0
+  }
+  function sample(t){
+    const dt=t-previous
+    previous=t
+    if(!(dt>0)||dt>250)return false
+    // 限制孤立长帧的影响，持续有余量才升档。 Ignore isolated hitches and recover slowly.
+    elapsed+=Math.min(50,dt)
+    count++
+    if(elapsed<750)return false
+    const mean=elapsed/count
+    elapsed=count=0
+    const before=level
+    fast=mean<13?fast+1:0
+    if(mean>18)level=Math.min(3,level+1)
+    else if(fast>=8){level=Math.max(0,level-1);fast=0}
+    return before!==level
+  }
+  function ratio(w,h,full){
+    return Math.min(full,Math.max(full*.8**level,Math.sqrt(1280*720/(w*h))))
+  }
+  return {sample,ratio,reset}
+}
+
 // 只调绘制节奏，比赛时间仍由回放时钟决定。 Pace drawing independently of the race clock.
 export function playbackBudget(fps=30){
   const limits=[960*540,1120*630,1280*720,1440*810]
