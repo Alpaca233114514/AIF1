@@ -1,14 +1,158 @@
 # AIF1 选手协议
 
+写车手前先读[选手驾驶守则](DRIVING-CODE.md)，再跑下面的单车示例。[套圈通行](#蓝旗与套圈通行)和正赛的[同圈争位审查](DEFENSE.md)按车对生效。默认使用 [Grip-20](GRIP20.md) 和 [direct-1](DIRECT.md)。程序每 0.1 秒模拟时间决策一次。判断当前阶段时先看观测里有没有 `qualifying`，再读 `mode` 和 `total_laps`。
+
+| 要做什么 | 从哪里开始 |
+|---|---|
+| 跑通程序 | [入口](#入口) · [动作](#动作) · [计算预算](#计算预算) · [观测](#观测) |
+| 参加排位和正赛 | [东京站与本地裁判](#东京站与本地裁判) · [排位计时](#排位计时) · [巴林和纽博格林北环](#巴林和纽博格林北环) |
+| 选胎、用电、维修 | [动态雨战](#动态雨战-surface-3) · [正赛 ERS](#正赛-ers-与-overtake) · [换件与低速回场](#换件与低速回场) |
+| 处理车流和处罚 | [同圈争位](DEFENSE.md) · [蓝旗与套圈通行](#蓝旗与套圈通行) · [犯规罚时](#犯规罚时) · [比赛硬上限](#持续慢驶与比赛硬上限) |
+| 复算旧比赛 | [赛道和回放](#赛道和回放) · [旧引导协议](#旧引导协议) · [版本标记](#版本标记) |
+
+## 入口
+
+- 独立程序从标准输入读取一行 UTF-8 JSON，向标准输出写一行指令并立即刷新。诊断只写 stderr。读到 EOF 退出。已冲线或退赛的车手不再接收新决策。单局选手进程在空临时目录启动。需要地图时请在开发阶段读取公开 JSON 或内嵌数据。
+- 本地支持 Python、单文件 C++17 和本机可执行文件。建议参赛用单线程 C++17 标准库。程序运行时不得联网、访问文件、派生子进程或另开线程。本地没有服务器沙箱，仅运行可信程序。
+- 本地训练可以在 tracks 目录执行以下 Python。进程内训练应在所有车读取同一帧后统一 step。外部评测使用 race.py，进程内直接运行不检查耗时。
+
+```python
+from direct import DirectSprint
+from drivers.free import Driver
+
+g = DirectSprint(1, 0, track="shanghai")
+driver = Driver(g.observe(0))
+while not g.done:
+    g.step({0: g.decode(0, driver.command(g.observe(0)))})
+print(g.result())
+```
+
+## 动作
+
+每步输出一行。[FP 练习](MEOW.md)沿用排位指令。下面是正赛中的一条指令，表示全油门、向左打 0.02 弧度、不用电、不改变换胎预约。
+
+```text
+D 1 0.02 0 0
+```
+
+各字段、排位多出的一项、`E` 用电和 `R` 倒挡见[车手指令](DIRECT.md)。
+
+| 场景 | 输出格式 | 最后一列 |
+|---|---|---|
+| 排位，包括在车库等待 | `D pedal steer boost pit intent` | 0 等待或冷却，1 申请出场或飞驰，2 放弃 |
+| 正赛常规指令 | `D pedal steer boost pit` | 轮胎选择或预约 |
+| 收到 `ers` 的正赛 | `E pedal steer ers pit` | 轮胎选择或预约 |
+
+`pedal` 从 −1（全刹）到 1（全油），0 为滑行。`steer` 是前轮角，范围 ±0.55 弧度，左正右负。排位想出场时要发 `intent=1`。正赛起步时用 `pit` 选胎。起步后，带 `service_review=2` 的正赛可在预约换胎时追加[维修编号](#换件与低速回场)。
+
+### 旧引导协议
+
+`league.py`、真人驾驶和实时观赛使用旧引导协议，`race.py` 可用 `--legacy-guided` 选择。每步输出目标速度 0–96 m/s、目标横向位置 −9 至 +9 m、是否请求增压（0 或 1，可省略），例如 `72.5 -1.25 1`。转向由赛道自动引导，空指令以当前左偏为目标并制动。统一车满电等价于 80 步常规全功率增压，实际消耗按释放功率积分，制动可回收。
+
+该协议的 `layout` 每项为 [左向曲率, 推荐最大绝对偏移 m, 本车初始稳态弯速 m/s]，另有 `limits`，即与 preview 对齐的 31 个区间的最低弯速上限（m/s）。
+
+grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座位的动作另含 `pedal`，正数请求油门、负数请求制动、0 表示滑行，范围 −1 到 1。按对应轮上力上限的比例请求，再受摩擦椭圆限制。真人动作的 `v` 用于区分加速、滑行与制动状态。旧引导协议的 AI 仍用速度目标，不接收踏板字段。
+
+## 计算预算
+
+每个排位阶段和正赛单独启动进程、重新计时。单车 CPU、等待回复的实际时间和整场批测时间分别计量。在这些时限中，只有整场批测上限随席位数变化。下表按 [budget.py](arena/budget.py) 的 `policy` 列出本地限额。
+
+| 模式 | 单车累计 CPU | 单车累计回复墙钟 | 批测整场墙钟 |
+|---|---:|---:|---|
+| 单圈 `sprint` | 10 秒 | 15 秒 | 35 秒，超过 8 席后每席加 5 秒 |
+| 短赛 `short` | 13 秒 | 40 秒 | 120 秒，超过 2 席后每席加 40 秒 |
+| 全程 `gp` | 80 秒 | 200 秒 | 600 秒，超过 2 席后每席加 200 秒 |
+
+单车累计 CPU 包含首步。累计 CPU 或回复墙钟超限只结束该车进程，后者记为 `driver_wall_limit`。整场超时丢弃未完成步，标记 `match_wall_exceeded`，正式比赛不计分。实时模式没有整场墙钟上限。
+
+| 项目 | 上限 | 超限处理 |
+|---|---:|---|
+| 第 0 步 CPU，含启动 | 1000 ms | 丢弃该步指令，计一次超时 |
+| 之后每步 CPU | **10 ms** | 同上，单车累计 20 次结束进程 |
+| 首步 / 后续每步实际等待 | 5 秒 / 3 秒 | 结束该进程，含管道阻塞 |
+| stdout | 每步一行，正文 ≤ 1000 字节，整局 ≤ 8 MiB | 超限结束进程 |
+| stderr | 前 16384 字节 | 其余丢弃，单局命令行可见，新回放不写入 stderr |
+
+超时和格式错误的动作都按空指令处理，车辆回零舵并滑行。格式错误记 bad_action，独立累计 20 次结束进程，不增加 CPU 超时次数。进程结束后余下各步均为空指令，不影响其他车继续比赛。故障步号为输入 turn，从 0 开始，对应逐帧回放 frames[turn+1]，压缩回放按 result.bots 中的 faults 查看。实时模式从发车时启动进程，逐步限制与整局 CPU 同批测。因真人比赛约每 0.1 秒走一步，实时模式不设整场墙钟上限。
+
+计时取进程累计 CPU 相邻回复之差，等待输入时主动计算也会占用预算。Windows 按校准后的进程 CPU 周期估算，Linux 读进程 CPU 时钟，macOS 读任务计时。建议常规步控制在 7 ms 内。同时关注整局预算，例如单圈跑 1200 步且首步用了 1000 ms，之后平均每步只剩约 7.5 ms。每个车手的 first_ms 单列，avg_ms、p99_ms、max_ms 统计后续已计时回复，total_cpu_ms 包含启动，timeouts 为累计 CPU 超时次数。首步从进程启动起计，以后从发送请求至读取回复累计 response_wall_ms，包含休眠和管道等待。裁判先编码所有座位，再逐车发送。实时比赛没有整场墙钟截止，仍有单车限制。本机 CPU 只统计车手主进程。
+
+C++ 源码要求 UTF-8，最多 262144 个 Unicode 码点、1 MiB，禁止 NUL。编译墙钟上限 90 秒，产物上限 16 MiB。Windows 和 Linux 的 g++ 使用 C++17、-O2、静态链接及官网列出的编译限制参数，Clang 和 macOS 按工具链调整。本地未强制服务器的编译 CPU、编译内存、运行内存和栈限制。请按编译 60 秒 CPU、2 GB 内存，运行 512 MB 内存、64 MB 栈规划。
+
+## 观测
+
+| 字段 | 含义 |
+|---|---|
+| rules, track, length | 规则版本，赛道英文 ID，单圈米数 |
+| control | 全场摘要 flag、VSC 状态 vsc、结束提示剩余步数 ending_ticks、事故区 incidents。speed_limit 为 null |
+| control.incidents[] | seat、事故里程 s、起点 start、范围 length、双黄 double、原因 reason、产生步 turn、剩余步数 ticks。grip-12 按步复核占道，ticks 为 1。多圈按赛道长度取模 |
+| control.reviews[] | grip-12 本步新裁定，完整记录见 result.stats.reviews。包含 turn、seat、s、reason、decision，车间接触另附对方 other、速度差 speed_delta 和故意性判据 intent |
+| car.race_flag, blue_for | 本车所在区的 GREEN、YELLOW、DOUBLE_YELLOW。blue_for 为即将套圈的后车座号，无蓝旗时为 null |
+| non_contact_mask, blue_pass_mask | 本车与哪些车互不接触、哪些车允许通行，见[蓝旗与套圈通行](#蓝旗与套圈通行) |
+| right_of_way | 同圈争位的并排位置、碰撞风险、弯角留位与防守次数，见[观测与动作](DEFENSE.md#观测与动作) |
+| car.vsc_reference, vsc_delta | VSC 当前参考速度 m/s、实际用时减参考用时（秒，负值需减速）。非 VSC 或不在主线时均为 null |
+| car.limits_count, aero_damage | 累计越界次数、撞墙气动损伤比例 0–1。grip-18 单车单圈也提供越界计数 |
+| pit_side, car.pit.serving | 多圈维修区方向，左为正。serving 为停车罚时剩余步数 |
+| car.width, car.length | 多车赛碰撞宽度、长度，单位米 |
+| car.flag, strikes, reason | 多车赛个人旗号、罚时记录数、最近处罚原因。无旗或原因时为 null。cars 中也可见 |
+| turn, dt, seat | 已结算步数、每步秒数、己方座位编号，从 0 开始 |
+| first_ms, step_ms, match_ms | 首步、常规步、单车整局 CPU 上限，单位毫秒 |
+| car, cars | 自身状态、按座位编号排列的全场状态 |
+| car.s, left, v | 沿中心线的累计里程（发车时负数），距中心线左偏米数，车速 m/s |
+| car.boost, slides | 折合常规满功率的剩余增压步数，累计滑移或越界步数 |
+| car.splits, finish | 各计时门的累计通过时间，完赛时间。尚未完赛时 finish 为 null |
+| gates | 三个计时门的累计里程，最后一个为终点 |
+| car.passed, car.misses | 已连续通过的弯道检查门数量，漏门尝试次数 |
+| checkpointCount | 本站必过检查门总数，每弯三道 |
+| nextCheckpoint | 下一道必过门的 turn（弯号，1 起）、phase（entry / apex / exit）、s、halfWidth、distance（距门米数）、maxOffset（推荐最大车心偏移绝对值，米）。全部通过后为 null |
+| curvature, halfWidth | 当前有符号曲率（左正，1/m）和半路宽（m） |
+| stride, preview | 前方采样间距约 10 m，31 组 [曲率, 半路宽, 坡度切向量的 Y 分量]，从当前位置所在采样点开始 |
+| layout | 仅在 turn=0 提供整圈数组，每项为 [左向曲率, 半路宽 m]，从 0 m 起等距采样，间隔为 length / len(layout)。胎况和交通变化仍须自行判断 |
+
+## 东京站与本地裁判
+
+2027 年 1 月 2 日核对了 [Arena 排位赛首页](https://arena.meowllm.top/rank/)所指向的[官方说明](https://arena.meowllm.top/rank/agents.md)。该页介绍回旋镖项目。AIF1 沿用首步 1000 毫秒、后续每步 10 毫秒的 CPU 限额和累计 20 次超时结束进程的规则。多圈累计预算见[计算预算](#计算预算)，报名、试跑和投稿见[东京站](https://aif1.meowllm.top/agents.md)。东京站使用 Linux 隔离评测，编译、队列和账号体检由服务端管理。本地裁判不能预判服务器负载和私有复核结论。
+
+**走线相似本身不影响投稿。** 东京站的重复投稿检查只比较本人现役版本，源码和赛车配置都相同时才拦截。源码比对会统一换行并忽略文件末尾空白。每人同时只允许一个待处理任务，试跑与投稿合计每小时 12 次。正常跟车、相似的过弯路线和单次接触均不能证明串通。
+
+禁止多账号协同、传递约定信号或操纵他人成绩。防串通体检要求复核时，原版本和参赛资格保持不变。可携任务编号通过[私密披露入口](https://aif1.meowllm.top/disclosure.html)申请复核。确认场外作弊后的处理见[天梯规则](LADDER.md#暂停天梯匹配)。近 10 场普通驾驶违规只供复盘，不累计为账号停赛。
+
 东京站第二季综合榜在本季内重排，历史成绩和回放保留。新计分期按现役版本计算，综合分由 40% BT 预期胜率分和 60% 大奖赛积分百分制组成。现役版本即时计分，完成至少 4 场、覆盖全部赛道类型并遇到 7 名不同对手后获得正式名次，同分并列。定位中 provisional 为 true，rank 为 0。匹配沿用 BT。详见[综合榜规则](LADDER.md#东京综合榜)。本地默认天梯、车手协议和计算预算保持原样。
 
-编写正赛车手前请阅读[选手驾驶守则](DRIVING-CODE.md)。[套圈通行](#蓝旗与套圈通行)和正赛的[同圈争位审查](DEFENSE.md)按车对生效。
+[赛道目录](circuits.json)列出十一站，供造车、天梯及杯赛使用。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。计算预算见 [budget.py](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，AIF1 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
+
+
+天梯每次匹配固定为同一赛道的一节排位赛和随后的一节正赛。排位赛内部各阶段合计一节，正赛沿用本次匹配的参赛名单，按排位结果确定发车资格和顺序，不重新匹配。
+
+托管端可选择[官方车基准计分](LADDER.md#官方车基准计分)。参考 [Meow 回旋镖规则](https://arena.meowllm.top/rank/agents.md) 的 Bradley–Terry 模型和每版本一局虚拟平局。AIF1 按多车正赛的两两名次和赛道类型计算，使用本季有有效交手的官方车均分作为零点。该选项不改变本地默认天梯、杯赛积分、比赛判罚或计算预算。
+
+2026-12-22 从 [Arena 首页](https://arena.meowllm.top/rank/)复核[官方说明](https://arena.meowllm.top/rank/agents.md)。借鉴 Meow 不计分试打和两段固定体检。AIF1 的 [FP 练习](MEOW.md) 使用 Q 指令，独立于正式匹配。Grip-20 [准入体检](LADDER.md) 的两段分别取上海排位前 160 步和正赛前 240 步，采用 [short 预算](arena/budget.py)。这些是 AIF1 本地规则。
+
+日常天梯默认每场最多 22 队，每队一车，北环正赛 4 圈，其余 12 圈。共享排位的发车与晋级见[比赛周末](WEEKEND.md)。同场杯赛支持 2–22 队，旧引导杯赛和经典单圈仍最多八车。单车和整场分别计时，见[计算预算](#计算预算)。
 
 ## 巴林和纽博格林北环
 
 读取首步的 `track`、`layout` 和 `total_laps`。巴林 `bahrain` 短赛 12 圈，干地沿用两种配方要求。北环 `nordschleife` 短赛 4 圈，单圈 20,832 米，首步 10,416 个路面采样。回放规则后缀为 `-short4`，观测与回放头的 `optional_stop=true` 表示可全程只用一套胎。磨损倍率 1.6。仍可换胎、修车，仍有进出站限速、实线与服罚要求。T13 维修区居右，限速 60 km/h。巴林右侧维修区限速 80 km/h。
 
 北环短赛排位允许 720 秒内开飞驰圈，过时最多再跑 750 秒。单圈模式上限 750 秒，短赛上限 3,000 秒，首车冲线后最多再等 750 秒。以上为模拟时间，车手计算预算不变。[赛道数据与近似项](GP-CIRCUITS.md)
+
+## 本地批测与可选赛制
+
+本地批测可以在新建的 `WeatherRace` 或 `DirectQ` 实例上显式启用 [TurboJudge](turbojudge/README.md)。它复用 Grip-20 内核，对部分步骤和观测编码使用 C++ 实现。进程内驱动仅适用于可信代码，不提供隔离、每步 CPU 计时或超时裁决。`race.py`、天梯和回放复算的默认路径保持不变。
+
+本地批量评测可给 `tracks/race.py --mode short` 或 `--mode gp` 加 `--actions-only`。纯 AI 正赛只保存首尾帧和每步动作，减少内存和写盘开销。物理步长、车手观测、计时和判罚不变。默认录像格式保持原样。用 `python tracks/verify.py 文件.json.gz` 复算。需要完整帧时，用 `python tracks/verify.py --expand 文件.json.gz 新文件.json.gz` 展开到新文件。
+
+> AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 车手指令](DIRECT.md)。排位赛和正赛使用同一套调校。旧目标速度与横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。
+
+[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈基础回收额度设为 1000 kJ（双区 ERS 的追击奖励另计），`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
+
+[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车基础放电额度为 12,800 kJ（双区 ERS 的追击奖励另计）。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
+
+[胎纹排水试验](TREAD.md)使用 `--tread` 运行全程湿地短赛。5 为半雨胎，6 为全雨胎，各两套，4 取消预约。采用固定天气观测，回放另标 `tread=grooves-1`。试验沿用原计算预算，不参与天梯抽签和计分。
+
+## 版本标记
+
+公开包 `rules-1231` 启用 `return_review: 1`、`vsc_start: 1` 和 `q_cool_pass: 1`。旧版 `pitpush-1230` 回放沿用原判据。复算前先看回放头，按每个字段的版本判断适用范围。
 
 ## 本地裁判的回线、VSC 和排位通行
 
@@ -24,13 +168,7 @@
 
 本地裁判回放头含 `pit_impact: 1` 时，已确认进站的前车若在限速内被更快后车以前翼撞击尾翼，且本步无碰撞预测全程未超速，撞击后测得的超速记录为 `CONTACT`，免开超速罚单。余速保护最多延续 5 步（0.5 秒），要求持续踩刹车且无碰撞预测速度不高于步初速度。恢复到限速内、松刹或加速后不再延续。限速线和入口接管点分别核验，任一处有车手自身超速仍按原规则处罚。旧回放按原版本复算。
 
-## 东京站与本地裁判
-
-2026 年 12 月 31 日从 [Arena 排位赛](https://arena.meowllm.top/rank/)核对[官方说明](https://arena.meowllm.top/rank/agents.md)。该页介绍回旋镖项目，AIF1 已迁移至[东京站](https://aif1.meowllm.top/agents.md)。公开包 `rules-1231` 启用上述三项标记，旧版 `pitpush-1230` 回放仍按原判据复算。AIF1 的驾驶指令、车辆和赛制按本协议执行，时间预算见 [arena/budget.py](arena/budget.py)。短赛每节首步 1000 毫秒 CPU，后续每步 10 毫秒，整节每车 13 秒 CPU，累计 20 次超时退场。东京站使用 Linux 隔离评测，编译、队列和账号体检由服务端管理。本地裁判不能预判服务器负载和私有复核结论。
-
-**走线相似本身不影响投稿。** 东京站的重复投稿检查只比较本人现役版本，源码和赛车配置都相同时才拦截。源码比对会统一换行并忽略文件末尾空白。每人同时只允许一个待处理任务，试跑与投稿合计每小时 12 次。正常跟车、相似的过弯路线和单次接触均不能证明串通。
-
-禁止多账号协同、传递约定信号或操纵他人成绩。防串通体检要求复核时，原版本和参赛资格保持不变。可携任务编号通过[私密披露入口](https://aif1.meowllm.top/disclosure.html)申请复核。确认场外作弊后的处理见[天梯规则](LADDER.md#暂停天梯匹配)。近 10 场普通驾驶违规只供复盘，不累计为账号停赛。
+## 车辆动力学和共享观测标记
 
 带 `spin_rule=1` 的新回放在车身每个物理子步的预计转角超过 0.2 rad 时，以中点角速度计算陀螺力矩。无此标记的旧回放沿用原积分方式。此规则适用于以下 `speed_rule=2` 的车辆，车手时限及指令频率不变。
 
@@ -39,31 +177,6 @@
 带 `race_safety=1` 的正赛每 0.1 秒更新共享车阵。精确本车状态见 `car`。共享 `cars` 中的累计路程 `s` 取至 0.1 米，速度 `v` 取至 1 米/秒，加速时先扣除最近一步增速的一半，最多扣 0.5 米/秒，减速时直接取整。物理与回放保持原精度。前翼第一次撞到尾翼时，裁判还会结合撞前持续动力输入、相对速度、跟随轨迹、其他接触和旗语判断追尾责任。
 
 带 `braking_review=2` 的正赛对减速后封线增加[车身净距与追近时间检查](DEFENSE.md)。旧回放按各自标记复算，历史积分不变。
-
-本地批测也可以在新建的 `WeatherRace` 或 `DirectQ` 实例上显式启用 [TurboJudge](turbojudge/README.md)。它复用 Grip-20 内核，对部分步骤和观测编码使用 C++ 实现。进程内驱动仅适用于可信代码，不提供隔离、每步 CPU 计时或超时裁决。`race.py`、天梯和回放复算的默认路径保持不变。
-
-本地批量评测可给 `tracks/race.py --mode short` 或 `--mode gp` 加 `--actions-only`。纯 AI 正赛只保存首尾帧和每步动作，减少内存和写盘开销。物理步长、车手观测、计时和判罚不变。默认录像格式保持原样。用 `python tracks/verify.py 文件.json.gz` 复算。需要完整帧时，用 `python tracks/verify.py --expand 文件.json.gz 新文件.json.gz` 展开到新文件。
-
-> AI 比赛默认采用 [Grip-20](GRIP20.md) 和 [direct-1 车手指令](DIRECT.md)。排位赛和正赛使用同一套调校。旧目标速度与横移协议使用 `--legacy-guided`，旧共享天梯记录使用 `--legacy-shared`。
-
-[赛制对照](SPORT-FORMAT.md)中的 `--recharge` 将正赛每圈基础回收额度设为 1000 kJ（双区 ERS 的追击奖励另计），`car.recharge_left_kj` 表示本圈剩余回收量。`--soft-range` 仅适用于干地短赛，回放标识为 `nomination=half-step-1`。
-
-[共享放电额度](ENERGY.md)由 `--energy` 启用，与 `--recharge` 互斥。共享排位与 12 圈正赛合计每车基础放电额度为 12,800 kJ（双区 ERS 的追击奖励另计）。`car.allowance_kj` 为剩余额度，`car.energy_kj` 为物理电量。按实际电池放电量扣减额度，回收只增加物理电量。正赛发车时各车沿用排位剩余额度，电池充满。进站不补充额度，未启用时不提供该字段。
-
-[胎纹排水试验](TREAD.md)使用 `--tread` 运行全程湿地短赛。5 为半雨胎，6 为全雨胎，各两套，4 取消预约。采用固定天气观测，回放另标 `tread=grooves-1`。试验沿用原计算预算，不参与天梯抽签和计分。
-
-[赛道目录](circuits.json)列出十一站，供造车、天梯及杯赛使用。巴库仍只用于本地比赛和展示。旧赛程和回放按站名还原。铃鹿立交的两条路线在平面上交叉，沿圈里程相隔约 2.37 公里。判定过门、碰撞和跟车都使用沿圈里程，禁止按平面最近点跳段。计算预算见 [budget.py](arena/budget.py)。[Arena 首页](https://arena.meowllm.top/rank/)所链接的 [agents.md](https://arena.meowllm.top/rank/agents.md) 对应回旋镖，AIF1 单步同为首步 1000 毫秒、后续 10 毫秒，多圈整场预算由本地模式决定。
-
-
-天梯每次匹配固定为同一赛道的一节排位赛和随后的一节正赛。排位赛内部各阶段合计一节，正赛沿用本次匹配的参赛名单，按排位结果确定发车资格和顺序，不重新匹配。
-
-托管端可选择[官方车基准计分](LADDER.md#官方车基准计分)。参考 [Meow 回旋镖规则](https://arena.meowllm.top/rank/agents.md) 的 Bradley–Terry 模型和每版本一局虚拟平局。AIF1 按多车正赛的两两名次和赛道类型计算，使用本季有有效交手的官方车均分作为零点。该选项不改变本地默认天梯、杯赛积分、比赛判罚或计算预算。
-
-2026-12-28 复核官方回旋镖规则。上述定位要求是 AIF1 东京站的独立规则，计算预算不变。
-
-2026-12-22 从 [Arena 首页](https://arena.meowllm.top/rank/)复核[官方说明](https://arena.meowllm.top/rank/agents.md)。借鉴 Meow 不计分试打和两段固定体检。AIF1 的 [FP 练习](MEOW.md) 使用 Q 指令，独立于正式匹配。Grip-20 [准入体检](LADDER.md) 的两段分别取上海排位前 160 步和正赛前 240 步，采用 [short 预算](arena/budget.py)。这些是 AIF1 本地规则。
-
-日常天梯默认每场最多 22 队，每队一车，北环正赛 4 圈，其余 12 圈。共享排位的发车与晋级见[比赛周末](WEEKEND.md)。同场杯赛支持 2–22 队，旧引导杯赛和经典单圈仍最多八车。单车和整场分别计时，见[计算预算](#计算预算)。
 
 ## Grip-20 比赛引擎
 
@@ -179,7 +292,7 @@ Grip-19 `ladder run` 和 `watch` 在排位前为 12 圈正赛抽一次天气。�
 
 直接驾驶的短赛仍只跑一次 Q。最快有效圈同毫秒时，比较次快有效圈毫秒数，有次快圈优先。两圈都相同或双方都没有次快圈时沿用抽签顺序。无成绩者排在有成绩者之后。排位回放头以 `qualifying.tie_break=second-lap-1` 标识。车手实时排名使用同一规则。旧回放、旧引导模式和大奖赛 Q1–Q3 保留原排序。短赛天梯新旧积分分开，报名沿用。用 `ladder board`、`history` 或 `audit` 的 `--legacy-timing` 查看旧直接驾驶天梯。
 
-本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-26 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、墙钟 120 秒，gp 每段 80 秒、600 秒。车库也要逐步应答。
+本地 `race.py --shared --mode short` 或 `--shared --mode gp` 使用[周末规则](WEEKEND.md)。旧 `--weekend` 保留单车热启动。2026-12-26 从 [Arena 首页](https://arena.meowllm.top/rank/)核对的 [agents.md](https://arena.meowllm.top/rank/agents.md) 仍为回旋镖。以下赛制与字段均为 AIF1 本地扩展。每阶段和正赛各自重启 Bot，沿用 [budget.py](arena/budget.py) 相应模式的完整限额，short 每段 CPU 13 秒、整场基础墙钟 120 秒，gp 每段 CPU 80 秒、整场基础墙钟 600 秒，增加席位时按[计算预算](#计算预算)调整。车库也要逐步应答。
 
 - Grip-20 直接驾驶短赛 Q 八车和十二车的最小放行间隔均为 11 秒。全员从开场持续排队时，末车分别在第 77 和 121 秒放行。其他人数、完整大奖赛和旧协议仍为 2 秒。同步申请按抽签顺序，车手可延后申请、撤回或重新排队。十二车新回放使用 `qualifying.series="tokyo-11"` 和 `qualifying.release_ms=11000`。无系列标记的旧十二车回放保留 10 秒，早期没有间隔字段的回放保留 2 秒。参见[历史放行实验](GRID_AUDIT.md)。
 - 直接驾驶 `vehicle-7` 的新排位回放头含 `qualifying.line_limits=1`。同一步内先冲线、后完全出界时，刚完成的一圈有效，只作废新开的一圈。冲线前出界且冲线后仍在界外，两圈都作废。出界位置在 25 ms 子步之间线性插值。缺少该字段的回放仍按整步判定复算。2026-12-28 核对 [Arena 首页](https://arena.meowllm.top/rank/)链接的 [agents.md](https://arena.meowllm.top/rank/agents.md)，该页未涉及此规则。
@@ -210,7 +323,7 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 - grip-17 修复版与 grip-18 集成版回放头带 `race_limits: 1`，缺少该字段的存档仍按原版复算。单车单圈练习、关闭判罚的场次只执行时间上限。
 - 起步后 5 秒不累计。之后取 15 m/s 和该位置赛道参考速度 40% 的较小值作为慢驶门槛。目标和实际车速都低于门槛，且实际车速至少为 0.2 m/s，才计入慢驶。有效慢驶步加 1，其他正常步或缺失动作减 2，最低为 0。达到 100 步警告、300 步黑旗。连续慢驶时分别相当于 10 秒和 30 秒。恢复到 0 后可重新预警。记录原因 `slow_driving`，不推断真实主观意图。
 - VSC、其他车辆造成的本地黄旗、同线前车阻挡、进站接近与进出站保护、维修期间、幽灵化、接触、撞墙、离开赛道、打滑、漏门、气动损伤或磨损达到 95% 时清除累计。自身造成的局部黄旗不豁免。非排队车辆低于 0.2 m/s 持续 10 秒仍按停车退赛。
-- 除北环外，单圈、12 圈短赛、完整 GP 模拟时间分别封顶 300、3,000、7,500 秒。多圈首车有效过线后最多再等 250 秒，与总上限取较早者。到时自动结束，已冲线成绩保留，未冲线车辆记为 `RETIRED / race_time_limit`，多圈按既有分类规则结算。收车滑行不能延长上限。批测另有 35、120、600 秒的整场墙钟限制。真人实时模式按模拟步推进，暂停不耗比赛时间。
+- 除北环外，单圈、12 圈短赛、完整 GP 模拟时间分别封顶 300、3,000、7,500 秒。多圈首车有效过线后最多再等 250 秒，与总上限取较早者。到时自动结束，已冲线成绩保留，未冲线车辆记为 `RETIRED / race_time_limit`，多圈按既有分类规则结算。收车滑行不能延长上限。批测整场墙钟还取决于席位数，见[计算预算](#计算预算)。真人实时模式按模拟步推进，暂停不耗比赛时间。
 
 ### 回放中的复核与通行
 
@@ -266,7 +379,9 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 
 2026-12-16 复核 [Arena 首页](https://arena.meowllm.top/rank/) 所链 [agents.md](https://arena.meowllm.top/rank/agents.md) 后，保留 AIF1 的本地时限和动作格式。新 grip-17 多圈回放头带 `finish_review: 1`。同一步的黑旗优先于越界警告和停车退赛。若最先冲线的车辆在该步判罚后被取消资格，以首个仍符合条件的领跑者过线时刻触发收旗。此前过线的套圈车继续下一圈。旧回放缺少该字段时按原顺序复算。
 
-**Grip-20 正赛换件与低速回场（回放头 `service_review: 2`）**
+### 换件与低速回场
+
+Grip-20 正赛按回放头 `service_review: 2` 执行。
 
 2026-12-30 核对 [Arena 首页](https://arena.meowllm.top/rank/) 和[官方规则](https://arena.meowllm.top/rank/agents.md)。该页针对回旋镖项目。下列为 AIF1 本地规则，计算预算不变。初版离线实验标记 1 沿用原工时。更早回放没有此标记，沿用原计次方式且不接受换件指令。
 
@@ -286,16 +401,16 @@ grip-4 起采用 [FIA 2027 F1 运动规则第 2 版 B1.8、B1.9、B5.12](https:/
 
 本地 grip-3 起在跨过维修入口后对 IN、SERVICE、OUT 车辆关闭相互碰撞与跟车限位，各车独立限速、计圈、停车 25 步及换胎。出站按通道进度从前到后检查主赛道空隙，已放行的车立即参与后续判断。主线碰撞、旗语、换胎要求与选手预算不变。
 
-新版天梯为 short 12 圈，规则标识为 constructor-gp-11-short12 或 spec-gp-11-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，以下“造车与调校”起的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
+北环短赛跑 4 圈，规则后缀为 `-short4`。其余分站为 short 12 圈，规则标识为 constructor-gp-11-short12 或 spec-gp-11-short12，晋级加赛和杯赛为 gp 全程。race.py 单独使用仍默认 sprint，[造车与调校](#造车与调校)中的单圈规则适用于原模式和单车排位。新版沿用同一行 JSON 输入、0.1 秒步长、赛道采样和旗语。新增及差异如下。完整赛制、跑法与标定见 [GP 手册](GP.md)。
 
 - 正赛首帧 `turn=0` 发车。输出 `D pedal steer boost pit`。`pit` 取 0、1、2、3、4 分别表示保持、软胎、中胎、硬胎、取消预约。首帧未指定配方时默认使用中胎。天气正赛另接受 5 和 6。旧引导协议使用 `速度 左偏 增压 轮胎`，其 2–3 列格式继续有效。旧单圈模式不接受第四列。
 - 预约持续生效，承诺线前可改或取消，库存不足保留原预约。驶过入口后再预约要等下一圈，计划末圈只能执行既有强制罚单。维修区由裁判控制，仍须回复合法动作，出站后方可重新预约。北环 4 圈正赛可零停，其他干地正赛必须实际使用两种配方，否则正常冲线时黑旗。持续雨战和动态雨战分别适用 [surface-2](#直接驾驶天梯天气-surface-2) 和 [surface-3](#动态雨战-surface-3) 的豁免条件。使用旧引导协议的车手须支持第四列才能预约换胎。
-- `mode, total_laps, lap, wear_scale, brake` 为模式、计划圈数、当前圈（从 1 开始）、胎耗倍率、当前最大制动减速度 m/s²。正赛仅继承排位动力温度和电量，轮胎重新分配。car.wear 表示四胎中最大的磨损占比，limits 已应用抓地力。car.traffic_speed 是基于同线前车的建议跟车上限，可自行选择走线和速度。
+- `mode, total_laps, lap, wear_scale, brake` 为模式、计划圈数、当前圈（从 1 开始）、胎耗倍率、当前最大制动减速度 m/s²。正赛仅继承排位动力温度和电量，轮胎重新分配。car.wear 表示四胎中最大的磨损占比，limits 已应用抓地力。旧引导模式的 car.traffic_speed 是基于同线前车的建议跟车上限，可自行选择走线和速度。
 - `car.s` 为累计米数，`completed` 为已完成圈数。gates、nextCheckpoint.s 为单圈坐标，nextCheckpoint.distance 是到门距离。passed 和 splits 每圈重置，splits 仍用比赛累计秒数，last_lap / best_lap 为单圈秒数。正赛进程独立启动。
 - 全程 GP 在 7,200 秒按仍在比赛的领跑车统一锁定终点，含维修区内赛车。领跑者跑完当前圈再跑一圈，恰在 7,200 秒过线视为已开始最后一圈，不超过计划圈数。落后车辆不能按自己的起圈时间提前触发收旗。末段强制罚单和进站许可同步使用锁定的圈数，`total_laps` 仍为计划值。
 - `car.tyres` 含 compound、distance（米）和按左前、右前、左后、右后排列的 life（剩余比例）、temperature / core（胎面和胎体 °C）、damage（永久热衰退）、grip（抓地倍率）。available_sets 为库存，used 为已生效配方。car.pit 的 state 依次为 TRACK、IN、SERVICE、OUT。requested 为预约编号，wait 为剩余停车步数，entry_distance 为到本圈入口的有符号米数，box 为相对计时线米数，speed_limit 为全程通道限速，transit 为当前模式通道推进速度上限，单位 m/s。维修区内 car.left 置 0，实际偏移见 car.lane_offset。
 - 全场 cars 基础字段为 s、left、v、length、width、flag、finish、lap、completed、last_lap、compound、age（装胎后过线次数）、lane、stops、strikes、reason、penalty_s。对手胎温、剩余寿命和进站意图不公开。完整遥测供赛后回放使用。
-- short / gp 每车总 CPU 分别 13000 / 80000 ms，单车累计回复墙钟分别 40 / 200 秒，整场限额见下表。首步含启动 1000 ms，之后每步 10 ms，超时次数、单行、总输出及故障处理沿用下表。真人实时赛不设整场墙钟。具体常量由 [budget.py](arena/budget.py) 执行。已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，其默认项目为回旋镖。多圈协议、轮胎、赛程、计分和累计预算由 AIF1 本地制定。
+- short / gp 每车总 CPU 分别 13000 / 80000 ms，单车累计回复墙钟分别 40 / 200 秒，整场限额见[计算预算](#计算预算)。首步含启动 1000 ms，之后每步 10 ms，超时次数、单行、总输出及故障处理见同一节。真人实时赛不设整场墙钟。具体常量由 [budget.py](arena/budget.py) 执行。已从 [Arena 首页](https://arena.meowllm.top/rank/) 核对 [agents.md](https://arena.meowllm.top/rank/agents.md)，其默认项目为回旋镖。多圈协议、轮胎、赛程、计分和累计预算由 AIF1 本地制定。
 
 ### grip-18 至 grip-20 维修区
 
@@ -353,93 +468,6 @@ short 和 gp 使用 corridor-3。入口前 120 m 开始许可。抵达承诺点�
 - 每车造价不得超过 1 亿。超限时整组在排位或比赛前报错。车库预览、调校账本和天梯沿用默认规则。
 
 进程内可用 `Game(1, 0, [design], aero_model=AERO_TRIAL)`，常量从 `constructor` 导入。试验的车手观测、回放头和成绩 `stats` 含 `aero_model`，值为 `wing-inlet-1`。`verify.py` 按回放头复算，天梯审计拒绝试验回放。
-
-## 入口
-
-- 独立程序从标准输入读取一行 UTF-8 JSON，向标准输出写一行指令并立即刷新。诊断只写 stderr。读到 EOF 退出。已冲线或退赛的车手不再接收新决策。单局选手进程在空临时目录启动。需要地图时请在开发阶段读取公开 JSON 或内嵌数据。
-- 本地支持 Python、单文件 C++17 和本机可执行文件。建议参赛用单线程 C++17 标准库。程序运行时不得联网、访问文件、派生子进程或另开线程。本地没有服务器沙箱，仅运行可信程序。
-- 本地训练可以在 tracks 目录执行以下 Python。进程内训练应在所有车读取同一帧后统一 step。外部评测使用 race.py，进程内直接运行不检查耗时。
-
-```python
-from direct import DirectSprint
-from drivers.free import Driver
-
-g = DirectSprint(1, 0, track="shanghai")
-driver = Driver(g.observe(0))
-while not g.done:
-    g.step({0: g.decode(0, driver.command(g.observe(0)))})
-print(g.result())
-```
-
-## 计算预算
-
-参照 [Arena 排位赛默认项目的限制表](https://arena.meowllm.top/rank/agents.md) 第 3 节。这里是 AIF1 本地规则，采用赛车自己的观测和计分方式。常量见 [budget.py](arena/budget.py)。
-
-| 项目 | 上限 | 超限处理 |
-|---|---:|---|
-| 第 0 步 CPU，含启动 | 1000 ms | 丢弃该步指令，计一次超时 |
-| 之后每步 CPU | **10 ms** | 同上，单车累计 20 次结束进程 |
-| 单车整局 CPU，含首步 | 10 秒 | 结束该进程 |
-| 首步 / 后续每步实际等待 | 5 秒 / 3 秒 | 结束该进程，含管道阻塞 |
-| 单车累计回复墙钟 | 单圈 15 秒，短赛 40 秒，全程 200 秒 | 仅结束该车进程，标记 driver_wall_limit |
-| 批测整场墙钟 | 单圈 35 秒，超过 8 席每席加 5 秒。短赛 120 秒、全程 600 秒，超过 2 席每席分别加 40、200 秒 | 丢弃未完成步，标记 match_wall_exceeded。正式比赛不计分 |
-| stdout | 每步一行，正文 ≤ 1000 字节，整局 ≤ 8 MiB | 超限结束进程 |
-| stderr | 前 16384 字节 | 其余丢弃，单局命令行可见，新回放不写入 stderr |
-
-超时和格式错误的动作都按空指令处理，车辆回零舵并滑行。格式错误记 bad_action，独立累计 20 次结束进程，不增加 CPU 超时次数。进程结束后余下各步均为空指令，不影响其他车继续比赛。故障步号为输入 turn，从 0 开始，对应逐帧回放 frames[turn+1]，压缩回放按 result.bots 中的 faults 查看。实时模式从发车时启动进程，逐步限制与整局 CPU 同批测。因真人比赛约每 0.1 秒走一步，实时模式不设整局 35 秒墙钟上限。
-
-计时取进程累计 CPU 相邻回复之差，等待输入时主动计算也会占用预算。Windows 按校准后的进程 CPU 周期估算，Linux 读进程 CPU 时钟，macOS 读任务计时。建议常规步控制在 7 ms 内。同时关注整局预算，例如跑 1200 步且首步用了 1000 ms，之后平均每步只剩约 7.5 ms。每个车手的 first_ms 单列，avg_ms、p99_ms、max_ms 统计后续已计时回复，total_cpu_ms 包含启动，timeouts 为累计 CPU 超时次数。首步从进程启动起计，以后从发送请求至读取回复累计 response_wall_ms，包含休眠和管道等待。裁判先编码所有座位，再逐车发送。实时比赛没有整场墙钟截止，仍有单车限制。本机 CPU 只统计车手主进程。
-
-C++ 源码要求 UTF-8，最多 262144 个 Unicode 码点、1 MiB，禁止 NUL。编译墙钟上限 90 秒，产物上限 16 MiB。Windows 和 Linux 的 g++ 使用 C++17、-O2、静态链接及官网列出的编译限制参数，Clang 和 macOS 按工具链调整。本地未强制服务器的编译 CPU、编译内存、运行内存和栈限制。请按编译 60 秒 CPU、2 GB 内存，运行 512 MB 内存、64 MB 栈规划。
-
-## 观测
-
-| 字段 | 含义 |
-|---|---|
-| rules, track, length | 规则版本，赛道英文 ID，单圈米数 |
-| control | 全场摘要 flag、VSC 状态 vsc、结束提示剩余步数 ending_ticks、事故区 incidents。speed_limit 为 null |
-| control.incidents[] | seat、事故里程 s、起点 start、范围 length、双黄 double、原因 reason、产生步 turn、剩余步数 ticks。grip-12 按步复核占道，ticks 为 1。多圈按赛道长度取模 |
-| control.reviews[] | grip-12 本步新裁定，完整记录见 result.stats.reviews。包含 turn、seat、s、reason、decision，车间接触另附对方 other、速度差 speed_delta 和故意性判据 intent |
-| car.race_flag, blue_for | 本车所在区的 GREEN、YELLOW、DOUBLE_YELLOW。blue_for 为即将套圈的后车座号，无蓝旗时为 null |
-| non_contact_mask, blue_pass_mask | 本车与哪些车互不接触、哪些车允许通行，见[蓝旗与套圈通行](#蓝旗与套圈通行) |
-| right_of_way | 同圈争位的并排位置、碰撞风险、弯角留位与防守次数，见[观测与动作](DEFENSE.md#观测与动作) |
-| car.vsc_reference, vsc_delta | VSC 当前参考速度 m/s、实际用时减参考用时（秒，负值需减速）。非 VSC 或不在主线时均为 null |
-| car.limits_count, aero_damage | 累计越界次数、撞墙气动损伤比例 0–1。grip-18 单车单圈也提供越界计数 |
-| pit_side, car.pit.serving | 多圈维修区方向，左为正。serving 为停车罚时剩余步数 |
-
-| car.width, car.length | 多车赛碰撞宽度、长度，单位米 |
-| car.flag, strikes, reason | 多车赛个人旗号、罚时记录数、最近处罚原因。无旗或原因时为 null。cars 中也可见 |
-| turn, dt, seat | 已结算步数、每步秒数、己方座位编号，从 0 开始 |
-| first_ms, step_ms, match_ms | 首步、常规步、单车整局 CPU 上限，单位毫秒 |
-| car, cars | 自身状态、按座位编号排列的全场状态 |
-| car.s, left, v | 沿中心线的累计里程（发车时负数），距中心线左偏米数，车速 m/s |
-| car.boost, slides | 折合常规满功率的剩余增压步数，累计滑移或越界步数 |
-| car.splits, finish | 各计时门的累计通过时间，完赛时间。尚未完赛时 finish 为 null |
-| gates | 三个计时门的累计里程，最后一个为终点 |
-| car.passed, car.misses | 已连续通过的弯道检查门数量，漏门尝试次数 |
-| checkpointCount | 本站必过检查门总数，每弯三道 |
-| nextCheckpoint | 下一道必过门的 turn（弯号，1 起）、phase（entry / apex / exit）、s、halfWidth、distance（距门米数）、maxOffset（推荐最大车心偏移绝对值，米）。全部通过后为 null |
-| curvature, halfWidth | 当前有符号曲率（左正，1/m）和半路宽（m） |
-| stride, preview | 前方采样间距约 10 m，31 组 [曲率, 半路宽, 坡度切向量的 Y 分量]，从当前位置所在采样点开始 |
-| layout | 仅在 turn=0 提供整圈数组，每项为 [左向曲率, 半路宽 m]，从 0 m 起等距采样，间隔为 length / len(layout)。胎况和交通变化仍须自行判断 |
-
-## 动作
-
-正赛和练习每步输出一行，例如全油门、向左打 0.02 弧度、不用电、不进站：
-
-```text
-D 1 0.02 0 0
-```
-
-各字段、排位多出的一项、`E` 用电和 `R` 倒挡见[车手指令](DIRECT.md)。
-
-### 旧引导协议
-
-`league.py`、真人驾驶和实时观赛使用旧引导协议，`race.py` 可用 `--legacy-guided` 选择。每步输出目标速度 0–96 m/s、目标横向位置 −9 至 +9 m、是否请求增压（0 或 1，可省略），例如 `72.5 -1.25 1`。转向由赛道自动引导，空指令以当前左偏为目标并制动。统一车满电等价于 80 步常规全功率增压，实际消耗按释放功率积分，制动可回收。
-
-该协议的 `layout` 每项为 [左向曲率, 推荐最大绝对偏移 m, 本车初始稳态弯速 m/s]，另有 `limits`，即与 preview 对齐的 31 个区间的最低弯速上限（m/s）。
-
-grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座位的动作另含 `pedal`，正数请求油门、负数请求制动、0 表示滑行，范围 −1 到 1。按对应轮上力上限的比例请求，再受摩擦椭圆限制。真人动作的 `v` 用于区分加速、滑行与制动状态。旧引导协议的 AI 仍用速度目标，不接收踏板字段。
 
 ## grip-13 重心、双车气流与 ERS
 
@@ -575,7 +603,7 @@ Grip-20 短赛与 GP 正赛按[同圈争位判据](DEFENSE.md)审查二次防守
 
 ### grip-9 维修区与赛后行驶
 
-- 2026-12-13 再次从 Arena 首页核对规则，当前仍为回旋镖项目。以下为 AIF1 本地规则，车手输出和计时预算不变。默认九站 UHD 页面包括八站天梯和巴库表演赛。
+- 2026-12-13 再次从 Arena 首页核对规则，当前仍为回旋镖项目。以下为 AIF1 本地规则，车手输出和计时预算不变。当时的九站 UHD 页面包括八站天梯和巴库表演赛。
 - 进出站由 [维修区控制器](pit.py) 给出参考线、横向速度和横向加速度前馈。车速、转向、横摆、轮载、热磨损和能量由 [比赛引擎](physics.py) 积分。维修区内禁止尾流、增压和主动减阻，保留制动回收。回放 `pit_target` 是接管后的速度目标（m/s），`actions` 仍记录原始车手请求。
 - 摩纳哥限速 60 km/h，其余八站 80 km/h。入口按跨线时刻插值，维修通道及出站步按子步检查，容差 0.01 m/s。连续超速罚 5 秒，恢复合规后再次超速重新判罚。先在维修位停罚，再换胎 25 步。错过车位不换胎，保留预约与罚时。未执行的罚时加入最终用时。
 - 退赛、黑旗或冲线后 `ghost` 为真，播放器以 45% 不透明度保留车辆。退出车身碰撞、尾流、跟车和出站避让。程序被裁判终止时立即退赛，单次动作超时仍按原规则处理。复算按车手报告的终止故障步重放退赛。
