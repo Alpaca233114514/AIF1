@@ -1,6 +1,6 @@
 # Formula Meow（FM）赛道与比赛
 
-**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看各站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
+**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看各站短赛示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯北环 4 圈，其余分站 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
 **[资格天梯与杯赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行，默认采用 [Grip-20](GRIP20.md)。赛历见[赛道目录](circuits.json)。
 
