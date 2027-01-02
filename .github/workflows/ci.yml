@@ -57,7 +57,7 @@ jobs:
       - run: go test ./...
       - run: go build -trimpath ./cmd/aif1
       - run: npm ci --ignore-scripts
-      - run: python -X utf8 -m unittest discover -s tracks -v
+      - run: python -X utf8 tracks/run_tests.py
       - run: python -X utf8 tracks/arena/tournament.py plan tracks/series.json tmp/demo
       - run: python -X utf8 tracks/arena/tournament.py run tmp/demo --workers 2
       - run: python -X utf8 tracks/arena/tournament.py rate tmp/demo
@@ -86,7 +86,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - name: Build the garage and nine-circuit replay
-        run: npm run build:race -- --workers 2
+        run: npm run build:race -- --workers 4
       - name: Test the studio in Chrome
         run: npm run test:studio
       - name: Test Arena in Chrome

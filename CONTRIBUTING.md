@@ -41,7 +41,7 @@
 ## 改代码
 
 - 从 `main` 开分支，一个 PR 只做一件事。正文写改了什么、怎么验证的、还有什么没验证。
-- 至少跑 `python -X utf8 -m unittest discover -s tracks -v`。动了网页或回放，再跑 README“本地验证”里对应的几条。
+- 至少跑 `python -X utf8 tracks/run_tests.py`（按文件并行跑全部 Python 测试）。动了网页或回放，再跑 README“本地验证”里对应的几条。
 - 会影响比赛结果的改动，要附同一批车手、同一批种子的前后对照。
 
 ## 写文档
