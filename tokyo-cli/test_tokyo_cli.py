@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 import rank_cli as cli
@@ -110,13 +110,49 @@ class TokyoTests(unittest.TestCase):
                 cli.main(args)
         self.assertFalse(self.calls)
 
-    def test_private_replay_disabled(self):
-        dst = self.file.with_suffix(".gz")
-        for cmd, arg in (("replay", "m_1"), ("test-replay", "t_1"), ("test", self.src)):
-            with self.subTest(cmd=cmd):
-                self.invoke(cmd, arg, "-o", dst, code=2)
-                self.assertFalse(dst.exists())
-                self.assertFalse(self.calls)
+    def test_replay_download(self):
+        shared = {"header": {"format": "AIF1/1", "redacted": 1}, "names": ["A"], "frames": []}
+        raw = gzip.compress(json.dumps(shared).encode())
+        for cmd, arg, route, private in (("replay", "r_1", "matches/r_1", False),
+                                         ("test-replay", "t_1", "test-games/t_1", True)):
+            dst = self.src.with_name(arg + ".json.gz")
+            self.responses = [raw]
+            self.invoke(cmd, arg, "-o", dst)
+            self.assertEqual(self.calls[-1], ("GET", "/api/rank/"+route+"/replay", None, private))
+            self.assertEqual(json.loads(gzip.decompress(dst.read_bytes())), shared)
+            self.invoke(cmd, arg, "-o", dst, code=2)
+        self.assertEqual(len(self.calls), 2)
+        dst = self.src.with_name("trial.json")
+        self.responses = [dict(test_game_id="t_2", status="done"), raw]
+        self.invoke("test", self.src, "-o", dst)
+        self.assertEqual(self.calls[-1], ("GET", "/api/rank/test-games/t_2/replay", None, True))
+        self.assertEqual(json.loads(dst.read_text()), shared)
+        self.invoke("replay", code=2)
+
+    def test_native_replay_rejected(self):
+        dst = self.src.with_name("native.json.gz")
+        for bad in ({"header": {"format": "AIF1/1"}}, {"header": {"redacted": 1, "designs": [{}]}},
+                    {"header": {"redacted": 1}, "actions": []}, {"frames": []}):
+            self.responses = [bad]
+            self.invoke("replay", "r_1", "-o", dst, code=2)
+            self.assertFalse(dst.exists())
+
+    def test_my_replays(self):
+        shared = {"header": {"redacted": 1}}
+        missing = HTTPError("https://example.invalid", 404, "Not Found", {}, io.BytesIO(b"{}"))
+        limited = HTTPError("https://example.invalid", 429, "Slow down", {}, io.BytesIO(b"{}"))
+        folder = self.src.with_name("replays")
+        listing = {"matches": [dict(match_id=f"r_{i}") for i in range(3)]}
+        self.responses = [listing, shared, missing, shared]
+        result = self.invoke("replay", "--mine", "-o", folder)
+        self.assertEqual([x["match_id"] for x in result["failed"]], ["r_1"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["r_0.replay.json.gz", "r_2.replay.json.gz"])
+        self.assertEqual([c[3] for c in self.calls], [True, False, False, False])
+        self.responses = [listing, limited]
+        self.invoke("replay", "--mine", "-o", folder, code=2)
+        self.responses = [{"matches": [dict(match_id="../x")]}]
+        self.invoke("replay", "--mine", "-o", folder, code=2)
+        self.assertFalse(self.responses)
 
     def test_no_redirect(self):
         self.assertIsNone(cli.NoRedirect().redirect_request(None, None, 307, "", {}, "https://example.invalid"))

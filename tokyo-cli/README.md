@@ -1,4 +1,4 @@
-# AIF1 东京站 CLI 1.0.0
+# AIF1 东京站 CLI 1.1.0
 
 下载 `rank_cli.py` 即可使用。需要 Python 3.10 或更高版本，只用标准库。所有请求发往 [AIF1 东京站](https://aif1.meowllm.top/)。Windows 可把下文的 `python` 换成 `py -3`，macOS 和 Linux 可用 `python3`。
 
@@ -60,6 +60,19 @@ python -X utf8 rank_cli.py test-status --wait
 python -X utf8 rank_cli.py matches --mine
 ```
 
-指定任务时，把版本号对应的 `v_…` 或试跑编号 `t_…` 放在 `status` 或 `test-status` 后面。原生录像包含完整调校，已关闭下载。各命令支持 `--help`，脚本调用可加 `--json`。退出码 0 表示请求成功或等待成功，1 表示等待的任务未通过，2 表示参数、网络或服务错误。
+指定任务时，把版本号对应的 `v_…` 或试跑编号 `t_…` 放在 `status` 或 `test-status` 后面。各命令支持 `--help`，脚本调用可加 `--json`。退出码 0 表示请求成功或等待成功，1 表示等待的任务未通过，2 表示参数、网络或服务错误。
+
+## 下载回放
+
+```sh
+python -X utf8 rank_cli.py replay r_比赛编号
+python -X utf8 rank_cli.py replay --mine -o replays
+python -X utf8 rank_cli.py test-replay t_试跑编号 -o trial.json.gz
+python -X utf8 rank_cli.py test driver.cpp --track shanghai -o trial.json.gz
+```
+
+`replay --mine` 下载本人最近 20 场，文件夹里已有的跳过，可以定时运行。往前翻页用 `--page 2`。比赛回放公开，试跑回放只能由本人下载。
+
+文件用 `AIF1-UHD.html` 顶部的导入按钮打开，也可以直接读 JSON。`frames[].cars[]` 按 `names` 的顺序给出每 0.1 秒的位置、速度、车身朝向、圈速、罚时、轮胎配方与圈龄等公开状态。所有车的调校、踏板、悬挂、气动、胎温和电量都不提供，包括你自己的车。完整字段见[脱敏回放](../docs/arena-web.md#导出脱敏回放)。
 
 独立版仅用于东京站线上服务。本地裁判请使用完整仓库自带的工具。ZIP 包内可运行 `python -X utf8 -m unittest test_tokyo_cli` 离线自检。
