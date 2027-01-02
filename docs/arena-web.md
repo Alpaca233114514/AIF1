@@ -209,7 +209,9 @@ python -X utf8 tracks/arena_local.py --review --open
 
 构建前使用 Node.js 24 和 npm ci --ignore-scripts 安装锁定依赖。网页导出包含 aif1-3d/garage.js，需与同目录车衣一起提供。单文件预览内置车库。两种形式都使用仓库内的 S01 车衣和显式传入的素材，不额外扫描本机原画。
 
-站方可接入 `panel.services.saveLivery({botId,livery})`，按已登录账号核验 Bot 归属并保存车衣键。保存失败时抛出异常或返回 `{ok:false}`，页面保留上次成功的出战款。站方将选择写入榜单或比赛的车衣字段后，其他观众才能看到。没有接入服务时只在当前浏览器生效。
+东京站按 Bot 保存车衣。登录后打开「我的 Bot → 赛车设定」，如果服务器尚无有效选择，车库会尝试补传当前浏览器保留的款式。换设备时优先使用服务器记录。回放中若已指定座位车衣，按回放显示，否则读取榜单记录。
+
+自建站可接入 `panel.services.saveLivery({botId,livery})`，按已登录账号核验 Bot 归属并保存车衣键。保存失败时抛出异常或返回 `{ok:false}`，页面保留上次成功的出战款。站方将选择写入榜单或比赛的车衣字段后，其他观众才能看到。没有接入服务时只在当前浏览器生效。
 
 「我的 Bot」的社区车衣包括 [Subitto（@Subittox）的 08 Yakumo 和 09 Saigyouji](s01.md)。两款从仓库内的模型读取侧箱剪影，使用独立键名 yakumo、saigyouji，保留原车号，与官方 MiMo、千问分开。选择、保存、车库、模型导出和回放均使用键名。
 
@@ -217,9 +219,9 @@ python -X utf8 tracks/arena_local.py --review --open
 
 45 Irréel（`irreel.webp`）署名 renellis-dev。黑白两条蛇沿车身绕行一周，在左前与右后互相衔尾，图案由 [fantasque.js](../itasha/fantasque.js) 程序绘制，使用单独的车身贴图布局。
 
-00 安达与岛村（`adachi.webp`）署名 soyo174，插画 ©Moke Yuzuhara/Hitoma Iruma 2020。站点、单文件预览和[秋日车库](garage.md#adachi-00-秋日车库)默认使用仓库内的双人版。可用 `--livery-art` 指定目录中的同名 WebP 覆盖。00 号使用独立的车身贴图布局，其他车衣沿用各自的布局。
+00 安达与岛村（`adachi.webp`）署名 soyo174，插画 ©Moke Yuzuhara/Hitoma Iruma 2020。站点、单文件预览和[秋日车库](garage.md#adachi-00-秋日涂装)默认使用仓库内的双人版。可用 `--livery-art` 指定目录中的同名 WebP 覆盖。00 号使用独立的车身贴图布局，其他车衣沿用各自的布局。
 
-Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立九站 FUHD 观赛器中显示。
+Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛事预览共用车衣，动态车手仅在独立 FUHD 观赛器中显示。
 
 本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。重导出时会从回放头按造车字段白名单取出车名与最多 20 项参数。旧版设计如 [Apex 样例](../tracks/designs/apex.json) 缺少的四项调校使用 [grip-13 默认值](../tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。
 
