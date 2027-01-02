@@ -16,14 +16,14 @@ from urllib.parse import quote, urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 ARENA = "https://aif1.meowllm.top"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 GAME = "aif1"
 WAITING = {"queued", "compiling", "preflight", "running"}
 FINISHED = {"done", "finished", "completed", "ok", "success"}
 
 
 class RankError(Exception):
-    pass
+    status = None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -41,12 +41,15 @@ def segment(value):
 def save_replay(data, path):
     """AIF1 may return raw bytes, transport gzip, or a gzip file. Save precisely one layer."""
     path = Path(path)
-    if not data:
-        raise RankError("回放为空")
     if data.startswith(b"\x1f\x8b"):
         data = gzip.decompress(data)
     if not data:
         raise RankError("回放为空")
+    # 只接收脱敏回放。 Never write a native recording, even if the server sends one by mistake.
+    replay = json.loads(data)
+    header = replay.get("header") if isinstance(replay,dict) else None
+    if not isinstance(header,dict) or header.get("redacted")!=1 or "designs" in header or "actions" in replay:
+        raise RankError("服务返回的不是脱敏回放，没有保存")
     if path.suffix.lower()==".gz":
         data = gzip.compress(data, compresslevel=2, mtime=0)
     with path.open("xb") as out:
@@ -54,12 +57,16 @@ def save_replay(data, path):
     return dict(file=str(path), bytes=len(data))
 
 
+def replay_name(match_id):
+    return Path(match_id+".replay.json.gz")
+
+
 def output_path(args):
     if args.out:
         return args.out
     if not re.fullmatch(r"[\w.-]+", args.match_id):
         raise RankError("该 ID 需要用 -o 指定文件名")
-    return Path(args.match_id+".replay.json.gz")
+    return replay_name(args.match_id)
 
 
 def source(path):
@@ -125,7 +132,9 @@ class Arena:
                     pass
                 retry = exc.headers.get("Retry-After")
                 hint = f"，请在 {retry} 秒后重试" if exc.code==429 and retry else ""
-                raise RankError(f"HTTP {exc.code} {message}{hint}") from None
+                failure = RankError(f"HTTP {exc.code} {message}{hint}")
+                failure.status = exc.code
+                raise failure from None
         if raw:
             return data
         result = json.loads(data)
@@ -155,12 +164,47 @@ class Arena:
                 time.sleep(max(0., min(4.,left)-(time.monotonic()-before)))
         return result
 
+    def replay(self, match_id, path, trial=False):
+        route = ("test-games/" if trial else "matches/")+segment(match_id)+"/replay"
+        return save_replay(self.request(route, private=trial, raw=True), path)
+
+    def mine(self, args):
+        """Fetch recent races that are not in the folder yet."""
+        folder = args.out or Path("replays")
+        listed = self.request("matches", dict(game=GAME, page=args.page, page_size=args.page_size, mine=1), private=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        saved, skipped, failed = [], [], []
+        for row in listed["matches"]:
+            mid = row["match_id"]
+            if not re.fullmatch(r"[\w-]+", mid):
+                raise RankError("服务返回了无效的比赛 ID")
+            path = folder/replay_name(mid)
+            if path.exists():
+                skipped.append(mid)
+                continue
+            try:
+                saved.append(self.replay(mid, path))
+                print("已保存",path,file=sys.stderr,flush=True)
+            except RankError as exc:
+                # 进行中或没有录像的场次不影响其他场次。 Other failures, including 429, stop the batch.
+                if exc.status not in (404,409):
+                    raise
+                failed.append(dict(match_id=mid, error=str(exc)))
+        return dict(saved=saved, skipped=skipped, failed=failed)
+
     def run(self, args):
         cmd, game = args.cmd, GAME
         if cmd=="logs":
             return self.request("matches/"+segment(args.match_id)+"/logs", private=True)
-        if cmd in ("replay","test-replay") or (cmd=="test" and args.out):
-            raise RankError("原生录像含完整调校，已关闭下载。请使用网页回放，试跑请去掉 -o。")
+        if cmd=="replay" and args.mine:
+            return self.mine(args)
+        if cmd in ("replay","test-replay"):
+            if not args.match_id:
+                raise RankError("请指定比赛 ID，或用 --mine 下载本人最近的比赛")
+            path = output_path(args)
+            if path.exists():
+                raise RankError(f"回放文件已存在 {path}")
+            return self.replay(args.match_id, path, trial=cmd=="test-replay")
         if cmd=="games":
             return self.request("games")
         if cmd=="test-status":
@@ -207,6 +251,8 @@ class Arena:
             route = "test-games/"+segment(result["test_game_id"])
             print("试跑 ID",result["test_game_id"],file=sys.stderr,flush=True)
             result = self.wait(route, "status", result, args.timeout)
+            if args.out and result.get("status") in FINISHED:
+                result["replay"] = self.replay(result.get("test_game_id") or route.split("/")[-1], args.out, trial=True)
             return result
         if cmd=="submit":
             payload["note"] = args.note
@@ -261,7 +307,7 @@ def parser():
     test.add_argument("--swap", action="store_true", help="交换前两个发车位")
     test.add_argument("--design", type=Path, help="赛车设计或东京站分站方案 JSON")
     test.add_argument("--weather",choices=["auto","dry","rain","showers"],help="东京站试跑天气")
-    test.add_argument("-o","--out","--replay", type=Path, help="原生下载已关闭，请省略此项")
+    test.add_argument("-o","--out","--replay", type=Path, help="试跑完成后保存脱敏回放 .json 或 .json.gz")
 
     submit = command("submit", "提交驾驶程序")
     submit.add_argument("file", type=Path)
@@ -285,11 +331,15 @@ def parser():
     for sub,size in ((board,30),(matches,20)):
         sub.add_argument("--page", type=positive, default=1)
         sub.add_argument("--page-size", type=positive, default=size)
-    for name,description in (("replay","原生下载已关闭，请在网页观赛"),("test-replay","原生下载已关闭，请在网页查看试跑"),("logs","查看本人的线上调试日志")):
+    for name,description in (("replay","下载脱敏的比赛回放"),("test-replay","下载本人试跑的脱敏回放"),("logs","查看本人的线上调试日志")):
         sub = command(name,description)
-        sub.add_argument("match_id")
+        sub.add_argument("match_id", nargs="?" if name=="replay" else None)
         if name!="logs":
-            sub.add_argument("-o","--out", type=Path)
+            sub.add_argument("-o","--out", type=Path, help="保存位置，--mine 时为文件夹")
+        if name=="replay":
+            sub.add_argument("--mine", action="store_true", help="下载本人最近的比赛，已有的跳过，默认存入 replays")
+            sub.add_argument("--page", type=positive, default=1)
+            sub.add_argument("--page-size", type=positive, default=20)
     return root
 
 

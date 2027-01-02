@@ -159,7 +159,16 @@ panel.data = {
 
 「导出回放」在浏览器内把当前比赛转成 `.json.gz`，用 `AIF1-UHD.html` 顶部的导入按钮打开，可以换视角、看赛道图和拍视频。文件只有位置、速度、车身朝向、旗语、圈速、成绩、罚时、轮胎配方与圈龄、进站次数和可见车损。调校、踏板与转向、悬挂与气动、胎温与余量、电量、进站预约和种子都不写入，播放器里的档位和转速按车速估算。这种文件不能用于复算，`header.redacted` 为 1。
 
-字段由 `aif1-arena.js` 的 `SHARED` 白名单决定，新增遥测默认不导出。加字段前先确认对手在比赛中本来就能看到它。
+字段由 `aif1-arena.js` 和 `tracks/replay_share.py` 中相同的 `SHARED` 白名单决定，新增遥测默认不导出。加字段前先确认对手在比赛中本来就能看到它，并同时改两处。
+
+[东京站 CLI](../tokyo-cli/README.md#下载回放) 下载同样格式的文件，由站方服务器提供以下两个接口。CLI 遇到没有 `redacted` 标记、含调校或含动作记录的文件会拒绝保存。
+
+| 接口 | 权限 | 返回 |
+| --- | --- | --- |
+| `GET /api/rank/matches/{id}/replay` | 公开 | 脱敏回放 `.json.gz` |
+| `GET /api/rank/test-games/{id}/replay` | 试跑本人 | 脱敏回放 `.json.gz` |
+
+两个接口都返回 `replay_share.write(playback, path)` 写出的文件。`playback` 是 `arena_export.project()` 的结果，压缩过的也可以。只有原始录像时运行 `python -X utf8 tracks/replay_share.py 原始录像.json.gz 新文件.json.gz`。每场生成一次后直接发送文件，不要把原始录像或网页用的完整遥测接到这两个接口。没有回放返回 404，比赛未结束返回 409。
 
 ### 内嵌 3D 与剧场模式
 
