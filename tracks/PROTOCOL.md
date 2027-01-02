@@ -358,19 +358,16 @@ short 和 gp 使用 corridor-3。入口前 120 m 开始许可。抵达承诺点�
 
 - 独立程序从标准输入读取一行 UTF-8 JSON，向标准输出写一行指令并立即刷新。诊断只写 stderr。读到 EOF 退出。已冲线或退赛的车手不再接收新决策。单局选手进程在空临时目录启动。需要地图时请在开发阶段读取公开 JSON 或内嵌数据。
 - 本地支持 Python、单文件 C++17 和本机可执行文件。建议参赛用单线程 C++17 标准库。程序运行时不得联网、访问文件、派生子进程或另开线程。本地没有服务器沙箱，仅运行可信程序。
-- 本地训练可以在 tracks 目录执行以下 Python。进程内训练应在所有车读取同一帧后统一 step。外部评测使用 race.py 或 league.py，直接调用 Game 不检查耗时。
+- 本地训练可以在 tracks 目录执行以下 Python。进程内训练应在所有车读取同一帧后统一 step。外部评测使用 race.py，进程内直接运行不检查耗时。
 
 ```python
-from game import Game
+from direct import DirectSprint
+from drivers.free import Driver
 
-g = Game(2, 0)
+g = DirectSprint(1, 0, track="shanghai")
+driver = Driver(g.observe(0))
 while not g.done:
-    orders = {}
-    for i in range(2):
-        obs = g.observe(i)
-        target = min(obs["limits"][:3]) * 0.85
-        orders[i] = g.decode(i, f"{target} 0 0")
-    frame = g.step(orders)
+    g.step({0: g.decode(0, driver.command(g.observe(0)))})
 print(g.result())
 ```
 
@@ -389,7 +386,7 @@ print(g.result())
 | stdout | 每步一行，正文 ≤ 1000 字节，整局 ≤ 8 MiB | 超限结束进程 |
 | stderr | 前 16384 字节 | 其余丢弃，单局命令行可见，新回放不写入 stderr |
 
-超时和格式错误的动作都按空指令处理，以当前左偏为目标并制动。格式错误记 bad_action，独立累计 20 次结束进程，不增加 CPU 超时次数。进程结束后余下各步均为空指令，不影响其他车继续比赛。故障步号为输入 turn，从 0 开始，对应逐帧回放 frames[turn+1]，压缩回放按 result.bots 中的 faults 查看。实时模式从发车时启动进程，逐步限制与整局 CPU 同批测。因真人比赛约每 0.1 秒走一步，实时模式不设整局 35 秒墙钟上限。
+超时和格式错误的动作都按空指令处理，车辆回零舵并滑行。格式错误记 bad_action，独立累计 20 次结束进程，不增加 CPU 超时次数。进程结束后余下各步均为空指令，不影响其他车继续比赛。故障步号为输入 turn，从 0 开始，对应逐帧回放 frames[turn+1]，压缩回放按 result.bots 中的 faults 查看。实时模式从发车时启动进程，逐步限制与整局 CPU 同批测。因真人比赛约每 0.1 秒走一步，实时模式不设整局 35 秒墙钟上限。
 
 计时取进程累计 CPU 相邻回复之差，等待输入时主动计算也会占用预算。Windows 按校准后的进程 CPU 周期估算，Linux 读进程 CPU 时钟，macOS 读任务计时。建议常规步控制在 7 ms 内。同时关注整局预算，例如跑 1200 步且首步用了 1000 ms，之后平均每步只剩约 7.5 ms。每个车手的 first_ms 单列，avg_ms、p99_ms、max_ms 统计后续已计时回复，total_cpu_ms 包含启动，timeouts 为累计 CPU 超时次数。首步从进程启动起计，以后从发送请求至读取回复累计 response_wall_ms，包含休眠和管道等待。裁判先编码所有座位，再逐车发送。实时比赛没有整场墙钟截止，仍有单车限制。本机 CPU 只统计车手主进程。
 
@@ -424,18 +421,25 @@ C++ 源码要求 UTF-8，最多 262144 个 Unicode 码点、1 MiB，禁止 NUL�
 | nextCheckpoint | 下一道必过门的 turn（弯号，1 起）、phase（entry / apex / exit）、s、halfWidth、distance（距门米数）、maxOffset（推荐最大车心偏移绝对值，米）。全部通过后为 null |
 | curvature, halfWidth | 当前有符号曲率（左正，1/m）和半路宽（m） |
 | stride, preview | 前方采样间距约 10 m，31 组 [曲率, 半路宽, 坡度切向量的 Y 分量]，从当前位置所在采样点开始 |
-| layout | grip-3 起仅在 turn=0 提供整圈数组，每项为 [左向曲率, 推荐最大绝对偏移 m, 本车初始稳态弯速 m/s]，从 0 m 起等距采样，间隔为 length / len(layout)。胎况和交通变化仍须自行判断 |
-| limits | 与 preview 对齐的 31 个区间最低弯速上限（m/s），每段包含两端，跨计时线时循环 |
+| layout | 仅在 turn=0 提供整圈数组，每项为 [左向曲率, 半路宽 m]，从 0 m 起等距采样，间隔为 length / len(layout)。胎况和交通变化仍须自行判断 |
 
 ## 动作
 
+正赛和练习每步输出一行，例如全油门、向左打 0.02 弧度、不用电、不进站：
+
 ```text
-72.5 -1.25 1
+D 1 0.02 0 0
 ```
 
-三个空格分隔的数分别表示目标速度 0–96 m/s、目标横向位置 −9 至 +9 m、是否请求增压（0 或 1，可省略，默认 0）。示例表示向右侧 1.25 米走线，在有余量时增压加速至 72.5 m/s。统一车满电等价于 80 步常规全功率增压。实际消耗按释放功率积分，制动可回收。转向由赛道自动引导。
+各字段、排位多出的一项、`E` 用电和 `R` 倒挡见[车手指令](DIRECT.md)。
 
-grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座位的动作另含 `pedal`，正数请求油门、负数请求制动、0 表示滑行，范围 −1 到 1。按对应轮上力上限的比例请求，再受摩擦椭圆限制。真人动作的 `v` 用于区分加速、滑行与制动状态。AI 仍用上述速度目标，不接收踏板字段。
+### 旧引导协议
+
+`league.py`、真人驾驶和实时观赛使用旧引导协议，`race.py` 可用 `--legacy-guided` 选择。每步输出目标速度 0–96 m/s、目标横向位置 −9 至 +9 m、是否请求增压（0 或 1，可省略），例如 `72.5 -1.25 1`。转向由赛道自动引导，空指令以当前左偏为目标并制动。统一车满电等价于 80 步常规全功率增压，实际消耗按释放功率积分，制动可回收。
+
+该协议的 `layout` 每项为 [左向曲率, 推荐最大绝对偏移 m, 本车初始稳态弯速 m/s]，另有 `limits`，即与 preview 对齐的 31 个区间的最低弯速上限（m/s）。
+
+grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座位的动作另含 `pedal`，正数请求油门、负数请求制动、0 表示滑行，范围 −1 到 1。按对应轮上力上限的比例请求，再受摩擦椭圆限制。真人动作的 `v` 用于区分加速、滑行与制动状态。旧引导协议的 AI 仍用速度目标，不接收踏板字段。
 
 ## grip-13 重心、双车气流与 ERS
 
@@ -477,12 +481,12 @@ grip-6 起真人回放在顶层标注 `human_seats`。前 1 或 2 个真人座�
 | `car.aero_front`, `car.aero_rear` | 末子步前后轴下压力，N |
 | `car.wheel_load` | 四轮法向载荷，N，以下数组均按左前、右前、左后、右后排列 |
 | `car.stroke_mm` | 各轮相对静态预载位置的压缩行程，mm，正值表示压缩 |
-| `car.wheel_grip` | 各轮合力上限，N，含轮载敏感性和胎况。起步前、停车和撞墙重置时显示 0 |
+| `car.wheel_grip` | 仅旧引导协议。各轮合力上限，N，含轮载敏感性和胎况。起步前、停车和撞墙重置时显示 0 |
 | `car.slip_front`, `car.slip_rear` | grip-7 前后轴本步的额外滑磨强度，0–1，按四个子步平均。越界按两轴全额计算 |
-| `car.line_target` | 上步目标偏移，起步或重置时可省略 |
-| `brake_grip` | grip-8 的单圈和多圈均为当前轮胎制动倍率，已包含磨耗和温度。旧版单圈为 1 |
+| `car.line_target` | 仅旧引导协议。上步目标偏移，起步或重置时可省略 |
+| `brake_grip` | 仅旧引导协议。grip-8 的单圈和多圈均为当前轮胎制动倍率，已包含磨耗和温度。旧版单圈为 1 |
 | `car.travel`, `slip` | 估算累计轮胎行程 m、打滑或撞墙后的牵引损失状态 0–1，0 为正常 |
-| `brake` | 当前直线轮胎制动能力 m/s²，未含风阻、坡度和转弯占用的抓地力 |
+| `brake` | 仅旧引导协议。当前直线轮胎制动能力 m/s²，未含风阻、坡度和转弯占用的抓地力 |
 
 ## 碰撞与旗语
 
@@ -604,7 +608,7 @@ Grip-20 短赛与 GP 正赛按[同圈争位判据](DEFENSE.md)审查二次防守
 
 ## 赛道和回放
 
-seed % 4 依次对应 shanghai、monaco、barcelona、miami。赛道文件内 samples 每行依次为 [s, x, y, z, tx, ty, tz, halfWidth, curvatureLeft]，单位米，+X 朝东，+Y 朝上，−Z 朝北。中心线按约 2 m 间距采样，尾点接回首点。单位左向为 normalize([tz, 0, -tx])。赛车原点在地面，车头为局部 +Z。grid 存放 22 个发车位。静态 laps 为旧赛历参考值，比赛请读取 header.laps 和观测 total_laps。
+未指定赛道时，按 seed 对赛道数取余，从[赛道目录](circuits.json)中选择。赛道文件内 samples 每行依次为 [s, x, y, z, tx, ty, tz, halfWidth, curvatureLeft]，单位米，+X 朝东，+Y 朝上，−Z 朝北。中心线按约 2 m 间距采样，尾点接回首点。单位左向为 normalize([tz, 0, -tx])。赛车原点在地面，车头为局部 +Z。grid 存放 22 个发车位。静态 laps 为旧赛历参考值，比赛请读取 header.laps 和观测 total_laps。
 
 回放含 header、names、frames 和 result。frames[0] 为初始状态，随后每个状态快照含 turn、cars 和 actions。全程 GP 通常每 10 步保存一次状态（stride=10），天梯短赛通常只保存首尾状态（stride=0）。两者另在顶层 actions 记录每一步。用 `python -X utf8 tracks/verify.py --expand race.json.gz watch.json.gz` 可生成逐帧回放。使用 python tracks/verify.py 跟回放路径即可离线复算。实时人类输入也先转成相同目标指令。每次启动只运行命令行指定的本机程序，网页不提供上传执行程序的入口。
 

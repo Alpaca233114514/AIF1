@@ -277,6 +277,38 @@ try {
   const byline = garagePanel.locator('.livery-picker small')
   assert.equal(await byline.innerText(),'Alpaca233114514')
   assert.deepEqual(await panel.evaluate(el=>el.writes),[{botId:'B',livery:'saki'}])
+  assert.deepEqual(await page.evaluate(async url=>{
+    const garage=await import(url)
+    const draw=(id,livery,saveLivery)=>{
+      const slot=document.body.appendChild(document.createElement('div'))
+      garage.drawGarage(slot,{id,livery,saveLivery})
+      return slot
+    }
+    const shown=slot=>slot.querySelector('select').value
+    const settle=()=>new Promise(done=>setTimeout(done,50))
+    const writes=[],out={},save=async p=>{writes.push(p)}
+    // 旧选择只在本机时补传一次，服务器已有记录时不覆盖。 Migrate once, never overwrite the host.
+    localStorage.setItem('aif1.livery.old','saki')
+    out.local=shown(draw('old',null,save))
+    await settle()
+    draw('old',null,save)
+    localStorage.setItem('aif1.livery.kept','saki')
+    out.server=shown(draw('kept','astra',save))
+    await settle()
+    out.writes=writes
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}
+    const full=draw('full',null)
+    full.querySelector('[data-key="gpt"]').click()
+    await settle()
+    Storage.prototype.setItem=set
+    out.full=shown(full)
+    const note=full.querySelector('[role=status]')
+    out.warned=!note.hidden&&note.textContent.includes('刷新后会变回默认车衣')
+    document.querySelectorAll('body > div').forEach(el=>{if(el.querySelector('.garage-head'))el.remove()})
+    return out
+  },new URL('aif1-3d/arena-garage.js',origin).href),
+  {local:'saki',server:'astra',writes:[{botId:'old',livery:'saki'}],full:'gpt',warned:true})
   await paint.selectOption('botan')
   await garagePanel.getByText('车衣保存失败，请重试').waitFor()
   assert.equal(await paint.inputValue(),'saki')

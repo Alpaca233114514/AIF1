@@ -1,8 +1,8 @@
 # Formula Meow（FM）赛道与比赛
 
-**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看九站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
+**[轮胎、维修区和大奖赛](GP.md)** 在根目录按[构建说明](../README.md#观赛和驾驶)生成并双击 `AIF1-UHD.html` 看各站 12 圈示例。批测用 `python -X utf8 tracks/race.py --mode short`，完整大奖赛改为 `--mode gp`。下文的计算预算和单圈命令对应 sprint。天梯默认 12 圈，board、history、audit 可加 --six 查看旧六圈记录，--classic 访问原单圈周期。
 
-**[资格天梯与杯赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行，默认采用 [Grip-20](GRIP20.md)。九站赛历见[赛道目录](circuits.json)。
+**[资格天梯与杯赛](LADDER.md)** 通过 `./aif1.exe ladder` 运行，默认采用 [Grip-20](GRIP20.md)。赛历见[赛道目录](circuits.json)。
 
 **[TurboJudge 本地加速](turbojudge/README.md)** 用 `python -X utf8 tracks/bench_turbojudge.py` 运行公开样车的逐步对照和计时。需要 64 位 CPython 开发文件和 C++17 编译器，仅在本地显式启用。
 
@@ -111,7 +111,7 @@ python -X utf8 tracks/verify.py tmp/demo/回放
 python -X utf8 -m unittest discover -s tracks
 ```
 
-复算工具读取本版每步动作，对照全部车辆状态和最终得分。它检查相同裁判的复现性。上游赛程含本机路径，应在使用机器上新建赛事目录。改人数时优先用 league.py 自动保证八站覆盖。
+复算工具读取本版每步动作，对照全部车辆状态和最终得分。它检查相同裁判的复现性。上游赛程含本机路径，应在使用机器上新建赛事目录。改人数时优先用 league.py 自动覆盖全部天梯赛道。
 
 以下命令在已安装依赖的源码根目录运行，使用刚才的 12 场换位赛回放构建单圈观赛页。模型在打包时生成。需要单独的 GLB 时，可从观赛页下载。`node tracks/build.mjs` 会重写本地四组 GLB 和 JSON，仅在重新生成赛道时使用。
 
