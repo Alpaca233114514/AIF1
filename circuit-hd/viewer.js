@@ -383,7 +383,7 @@ async function choose(id,custom){
   if(shot&&mode==='model')seekShot(shot)
   $('#shots').replaceChildren(...['发车区',...shots[track.id].map(row=>row[0])].map((name,i)=>{
     const b=document.createElement('button')
-    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi'].includes(id)))seekShot(i);selectShot(i)}
+    b.textContent=name;b.onclick=()=>{if(!live&&(['baku','monza','silverstone','suzuka','spa','abudhabi','bahrain','nordschleife'].includes(id)))seekShot(i);selectShot(i)}
     return b
   }))
   updateMap();view(mode)
@@ -411,6 +411,8 @@ const shots={
   suzuka:[['连续 S 弯',1310,-100,52,66],['8 字立交',4925,-58,-37,36]],
   spa:[['红河上坡',1120,-112,-31,34],['双左弯',3910,-90,-44,45]],
   abudhabi:[['出站隧道',235,-42,-20,10],['滨海酒店',4320,-52,12,19]],
+  bahrain:[['T1 一号弯',563,-45,-24,20],['T10 发卡弯',2575,-54,32,26]],
+  nordschleife:[['T1 一号弯',185,-44,-21,22],['T10 弯道',2295,-58,27,31]],
   baku:[['T8 城堡弯',2739,-27,-14,11],['古城上坡',2772,-32,-11,17]]
 }
 function seekShot(i){
