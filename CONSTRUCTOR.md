@@ -37,7 +37,7 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/free.p
 | search | 按 --grid 的笛卡尔积试跑。candidates 从快到慢，含完整设计、报价、留电量、各站 laps 和 mean_s。未完赛排末位 | 组合数 × 站数 × 圈数，整批成功才扣 |
 | build | 先制造，后续按变更的结构部件整件计价。charge 为本次费用，quote 是再次提交该设计的费用 | 首次扣制造费，后续结构变更另扣 1 次升级 |
 | tune | 只接受已制造赛车的免费调校，改动结构会失败 | 0 |
-| advance | 进入下个阶段，分站结束后将赛车写入 locked。迈阿密结束即封赛 | 未用测试不结转，封存后不能回退 |
+| advance | 进入下个阶段，分站结束后将赛车写入 locked。最后一站结束即封赛 | 未用测试不结转，封存后不能回退 |
 
 - 设计来源可选 `--in 文件`、`--in -` 或 `--preset astra|swift|apex`。省略时用已登记赛车，没有则用 Astra。通过重复的 `--set 部件.字段=数值` 直接改车。车名用 `--set car_name=名字`。AI 不能直接设置极速、抓地、质量和圈速。参考 [完整样例](tracks/designs/astra.json)。只给翼展、翼角、通道深度、刚度、离地间隙、峰值功率和进气面积的九参数方案也可读入，其余字段取默认值。
 - `--grid rear_wing.angle=18,24,30` 可以与其他维度组合。单批至多 100 个组合。`--dry-run` 免费检查设计并返回所需次数和余额。`--track all` 只用于季前搜索。默认赛道为当前分站，季前默认为上海。所有排名都在本批候选中比较，跨站取等权平均秒数。
@@ -48,7 +48,7 @@ python -X utf8 tracks/race.py --track shanghai --team nova tracks/drivers/free.p
 
 ## 造车约束和物理模型
 
-每队一亿虚拟资金、季前 100 次测试、上海 → 摩纳哥 → 巴塞罗那 → 迈阿密各 20 次、3 次重大升级。结构成本由翼面面积、底板几何复杂度、动力与散热规格推导。整车首次制造另含 1500 万统一底盘和基础件。前后翼角、悬挂刚度、离地间隙、阻尼比、增压释放比例、前轴配重、重心高度微调、底板负荷和底板气动中心偏移共十项可免费调校。更换整件按新件计价，不折抵旧件。
+每队一亿虚拟资金、季前 100 次测试、按[赛道目录](tracks/circuits.json)的顺序每站 20 次、3 次重大升级。结构成本由翼面面积、底板几何复杂度、动力与散热规格推导。整车首次制造另含 1500 万统一底盘和基础件。前后翼角、悬挂刚度、离地间隙、阻尼比、增压释放比例、前轴配重、重心高度微调、底板负荷和底板气动中心偏移共十项可免费调校。更换整件按新件计价，不折抵旧件。
 
 grip-13 可用 `aif1 edit --set suspension.front_weight=49 --set suspension.cg_offset_mm=-15 --set floor.cp_offset_mm=-80 --set floor.load_pct=106` 生成设计。字段范围、气流和电量模型见[选手协议](tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。重心和气动中心都从前轴向后量，性能卡给出 `cg_mm`、`cg_height_mm` 和 200 km/h 时的 `cp_mm`。调校不会改写已封存的分站设计。
 
@@ -69,10 +69,10 @@ python -X utf8 tracks/race.py --shared --mode short --track shanghai --car track
 python -X utf8 tracks/league.py --car tracks/designs/swift.json --car tracks/designs/apex.json tracks/drivers/attack.py tracks/drivers/attack.py --workers 2
 ```
 
-每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时八站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
+每个座位按报名顺序给一份 --car 自由练习设计，或各给一个 --team 名称读取该站封存设计。联赛用 --team 时每站均需已封存。自由练习不消耗车队资源。只运行可信的本地车手程序。
 
 - `race.py --shared` 按[比赛周末规则](tracks/WEEKEND.md)组织同场排位和正赛。排位与正赛使用相同的车手、硬件和调校。`qualifying.entries` 按报名顺序排列，`qualifying.grid` 给出最终发车顺序，`stats.cars` 按发车位排列。`--weekend` 保留旧单车排位及热启动流程。
-- `league.py` 是轮换发车位的八站对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
+- `league.py` 是轮换发车位的全赛道对照，不含排位。省略全部 --car 和 --team 可跑统一规格的多人 sprint-4。
 - 用 `python -X utf8 tracks/verify.py 回放路径` 复算记录。车手协议和运行时限见 [PROTOCOL.md](tracks/PROTOCOL.md)。[同质化实验](tracks/CONVERGENCE.md) 记录了目前的局限。
 - 完整开发目录中的 AIF1-Design.cmd 是可选观察界面，需本地 Three.js 和车模。三维工坊仅对翼片与车身高度做近似变形，grip-5 起播放器同样映射车身高度及翼片的翼展、弦长和攻角，其他部件沿用统一车模。AI 包不含图形资源。
 
