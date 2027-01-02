@@ -1,6 +1,7 @@
 import {chromium} from 'playwright-core'
 import {readFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
+import {gzipSync,gunzipSync} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {ersLimits} from './arena-aero.js'
 
@@ -199,6 +200,33 @@ try {
   await visit('导出战报图')
   assert.equal(await pick('dialog[open] canvas').count(),1)
   await visit('关闭')
+  assert.equal(await panel.getByText('导出回放',{exact:true}).count(),0)
+  // 导出的回放只留公开状态，新增字段默认不外带。 Every private or unknown column must be dropped.
+  const keys=['v','left','yaw','compound','part_damage','steer','heave','aero_front','wheel_speed','energy_kj','gear',
+    'pit_request','life_u8','future_sensor']
+  const state=v=>[v,1.5,.1,'SOFT',[0,0],...keys.slice(5).map(()=>987654)]
+  await panel.evaluate((el,[data,playback])=>{
+    data.events[1].playback=playback
+    el.data=data
+  },[fixture,{names:teams,track:'shanghai',dt:.1,laps:2,physics:'grip-20',rules:'constructor-gp-11-short12',seed:987654,
+    designs:[design,design,design],timings:[{p99:987654}],score:[3,2,1],duration:.2,poseKeys:keys,
+    surface:{version:'surface-3',weather:'mixed'},moments:[],
+    packed:gzipSync(JSON.stringify({frames:[[0,0,-5,-10],[.1,1,-4,-9],[.2,3,-2,-7]],flags:['GREEN','VSC','GREEN'],
+      surface:{version:'surface-3',weather:'mixed',rain:[false,true,true]},
+      poses:[10,20,30].map(v=>teams.map(()=>state(v))),telemetry:[[[987654]]]})).toString('base64')}])
+  const saved=page.waitForEvent('download')
+  await visit('导出回放')
+  const shared=JSON.parse(gunzipSync(await readFile(await (await saved).path())))
+  const car=(s,v)=>({s,v,left:1.5,yaw:.1,compound:'SOFT',part_damage:[0,0]})
+  assert.deepEqual(shared,{
+    header:{format:'AIF1/1',track:'shanghai',length:400,dt:.1,physics:'grip-20',rules:'constructor-gp-11-short12',
+      laps:2,redacted:1,mode:'short',surface:{version:'surface-3',weather:'mixed'}},
+    names:teams,stride:1,result:{names:teams,score:[3,2,1]},
+    frames:[
+      {turn:0,control:{flag:'GREEN',vsc:false},cars:[0,-5,-10].map(s=>car(s,10)),surface:{raining:false}},
+      {turn:1,control:{flag:'VSC',vsc:true},cars:[1,-4,-9].map(s=>car(s,20)),surface:{raining:true}},
+      {turn:2,control:{flag:'GREEN',vsc:false},cars:[3,-2,-7].map(s=>car(s,30)),surface:{raining:true}}
+    ]})
   await panel.evaluate((el,data)=>{
     data.events[1].records[2].time=1.5
     data.events[1].cars[1].place=1

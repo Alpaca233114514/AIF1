@@ -2857,6 +2857,60 @@
     setTimeout(()=>URL.revokeObjectURL(a.href),1000)
   }
 
+  // 白名单只含对手赛中也看得到的状态，另加车身朝向和可见车损。 New pose fields stay private until listed here.
+  const SHARED = ['left','v','lateral_v','ax','ay','yaw','straight','lane','ghost','flag','finish','reason','lap',
+    'completed','lap_start','best_lap','last_lap','compound','age','stops','penalty_s','finish_adjustment_s','race_flag',
+    'blue_for','part_damage','fragments']
+
+  // 转成离线观赛页可导入的 AIF1/1。 Setup, pedals, tyres, energy and wheel loads are left out.
+  async function shareReplay(replay,layout) {
+    const dt=replay.dt || .1
+    const short=/-short\d*$/.test(replay.rules || '')
+    const columns=(replay.poseKeys || []).map((key,i)=>[key,i]).filter(([key])=>SHARED.includes(key))
+    const header={format:'AIF1/1',track:replay.track,length:layout.length,sectors:layout.sectors,dt,physics:replay.physics,
+      rules:replay.rules,laps:replay.laps,redacted:1}
+    if (replay.laps>1) header.mode=short?'short':'gp'
+    if (replay.pitLane) header.pit_lane=replay.pitLane
+    if (replay.surface) header.surface={version:replay.surface.version,weather:replay.surface.weather}
+    const row = (frame,i) => {
+      const flag=replay.flags?.[i] || 'GREEN'
+      const out={turn:Math.round(frame[0]/dt),control:{flag,vsc:flag.startsWith('VSC')},cars:frame.slice(1).map((s,seat)=>{
+        const car={s}, pose=replay.poses?.[i]?.[seat]
+        for (const [key,k] of columns) if (pose?.[k]!=null) car[key]=pose[k]
+        return car
+      })}
+      if (replay.surface?.rain) out.surface={raining:replay.surface.rain[i]}
+      return out
+    }
+    // 分块压缩，长距离比赛不拼成一个超长字符串。 Stream rows instead of building one huge string.
+    const zip=new CompressionStream('gzip'), writer=zip.writable.getWriter(), encoder=new TextEncoder()
+    const blob=new Response(zip.readable).blob()
+    const write = text => writer.write(encoder.encode(text))
+    await write(JSON.stringify({header,names:replay.names,stride:1,result:{names:replay.names,score:replay.score}}).slice(0,-1)+',"frames":[')
+    for (let i=0;i<replay.frames.length;i+=128)
+      await write((i?',':'')+replay.frames.slice(i,i+128).map((f,j)=>JSON.stringify(row(f,i+j))).join(','))
+    await write(']}')
+    await writer.close()
+    return blob
+  }
+
+  function shareButton(id,replay,layout,signal) {
+    const btn=button('导出回放',async()=>{
+      btn.disabled=true
+      btn.textContent='导出中…'
+      try {
+        const full=replay.packed || replay.archive ? await unpackRace(replay,signal) : replay
+        download('AIF1-'+String(id).replace(/[^\w-]+/g,'-')+'.json.gz',await shareReplay(full,layout))
+        btn.textContent='导出回放'
+      } catch {
+        btn.textContent='导出失败，点此重试'
+      }
+      btn.disabled=false
+    },'btn')
+    btn.title='用离线观赛页打开。不含调校、踏板、轮胎和电量数据。'
+    return btn
+  }
+
   function report(section,id,event,cars) {
     const dialog = node('dialog',null,'rk-report')
     const canvas = node('canvas')
@@ -2973,6 +3027,7 @@
     const replay = own && event.playback?.track && !event.playback.focus ?
       {...event.playback,focus:own.team} : event.playback
     const layout = ctx.data.layouts?.[event.track]
+    if (layout && replay?.track && window.CompressionStream) actions.append(shareButton(id,replay,layout,signal))
     const moments = [{time:0,label:'发车'},...(replay?.moments || [])]
     for (const r of event.records || []) moments.push({...r,wr:true,label:'世界纪录 · '+wrLabel(replay,r)})
     const duration = replay?.duration || replay?.frames?.at(-1)?.[0] || 0
