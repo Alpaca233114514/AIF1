@@ -221,7 +221,7 @@ Meow 的赛车侧视图与三维回放均保留空座舱。网页和单文件赛
 
 本人档案按所选版本展示左视图。优先读取 `versions[].design`，现役版本也可用榜单行的 `design`。否则取该版最近一场可回放比赛的 `playback.designs`，按 `names` 匹配座位。重导出时会从回放头按造车字段白名单取出车名与最多 20 项参数。旧版设计如 [Apex 样例](../tracks/designs/apex.json) 缺少的四项调校使用 [grip-13 默认值](../tracks/PROTOCOL.md#grip-13-重心双车气流与-ers)。
 
-车衣来自 [车库目录](../liveries.js)。本人选择按 Bot ID 保存在当前浏览器，回看历史比赛也使用当前选择。站方可按座位设置 `playback.liveries[]` 或提供榜单行的 `livery`，如 `astra` 或 `gpt`。未指定时按车队 ID 分配。3D 使用车库贴图，2D 标记与图例使用同款配色，序号仍表示座位。个人对局默认跟拍本人，显式 `playback.focus` 优先。
+车衣来自 [车库目录](../liveries.js)。本人的车衣优先采用站方提供的字段。站方没有记录时用当前浏览器保存的选择，接入 `saveLivery` 后首次打开「我的 Bot」会自动补传。站方可按座位设置 `playback.liveries[]` 或提供榜单行的 `livery`，如 `astra` 或 `gpt`。未指定时按车队 ID 分配。3D 使用车库贴图，2D 标记与图例使用同款配色，序号仍表示座位。个人对局默认跟拍本人，显式 `playback.focus` 优先。
 
 本机可用 `npm run pack:garage` 生成车库，再给 `arena_export.py` 指定 `--livery-art AIF1-Garage.html`。导出器仅取烘焙车衣，保留车队图案及车号，不复制原画或执行车库脚本。使用旧侧箱文件或个人涂装时仍可指定 WebP 目录。
 

@@ -8,13 +8,11 @@ const catalog = {...teams,...Object.fromEntries(custom.map(key=>[key,personal[ke
 const choices = new Map()
 const writes = new Map()
 const storage = id => 'aif1.livery.'+id
+const stored = id => {try {return localStorage.getItem(storage(id))} catch {}}
 
 export function livery(id,key,mine) {
-  if (mine) {
-    let saved = choices.get(id)
-    try { saved ??= localStorage.getItem(storage(id)) } catch {}
-    key = saved ?? key
-  }
+  // 服务器记录优先，本机记录只作补缺。 A pick made on this page beats both.
+  if (mine) key = choices.get(id) ?? (Object.hasOwn(catalog,key) ? key : stored(id))
   if (!Object.hasOwn(catalog,key)) {
     const name = String(id).toLowerCase()
     // 按车队分配默认车衣，发车位变化不换色。 Keep the same fallback across grids.
@@ -317,9 +315,10 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup,sa
         }
         choices.set(id,next)
         let persisted=true
-        try {localStorage.setItem(storage(id),next);choices.delete(id)} catch {persisted=false}
+        try {localStorage.setItem(storage(id),next)} catch {persisted=false}
         choose(next)
-        status.hidden=true
+        status.hidden=persisted||!!saveLivery
+        status.textContent='浏览器存储写不进去，刷新后会变回默认车衣。请清理本站数据后重选'
         return saveLivery?'已设为出战车衣':persisted?'已设为本机出战车衣':'仅本次会话生效'
       } catch {
         choose(livery(id,key,true).key)
@@ -391,5 +390,7 @@ export function drawGarage(slot,{id,version,design,livery:key,saved,saveSetup,sa
   select.onchange = ()=>save(select.value)
   choose(livery(id,key,true).key)
   writes.get(id)?.then(()=>{if(slot.isConnected)choose(livery(id,key,true).key)})
+  // 服务器还没有记录时，补传以前只存在本机的选择。 Upload a pick made before the host could store it.
+  if (saveLivery && !choices.has(id) && !Object.hasOwn(catalog,key) && Object.hasOwn(catalog,stored(id))) save(stored(id))
   addAero(slot,design,{saved,saveSetup,specs})
 }
