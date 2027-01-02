@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--output", type=Path)
     for number in ("08","09"):
         parser.add_argument("--s01-"+number, metavar="DRIVER", help="assign s01 model to this replay driver")
-    parser.add_argument("--workers",type=int,choices=(1,2),default=1,help="concurrent demo races")
+    parser.add_argument("--workers",type=int,choices=range(1,5),default=1,help="concurrent demo races")
     args = parser.parse_args()
     args.uhd = not (args.hd or args.standard)
     project = ROOT.parent

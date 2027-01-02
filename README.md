@@ -154,7 +154,7 @@ Windows 也可双击 [AIF1-Play.cmd](AIF1-Play.cmd) 进入单圈观赛、人机�
 ```powershell
 go test ./...
 go build -trimpath ./cmd/aif1
-python -X utf8 -m unittest discover -s tracks -v
+python -X utf8 tracks/run_tests.py
 npm run test:tracks
 npm test
 npm run test:studio
